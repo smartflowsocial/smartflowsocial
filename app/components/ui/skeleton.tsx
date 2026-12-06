@@ -47,7 +47,7 @@
  * individually-shimmering parts. The legacy default export `<Skeleton />`
  * keeps its own `animate-pulse` for backward compatibility.
  */
-import * as React from "react";
+import type * as React from "react";
 
 import { cn } from "~/lib/utils";
 
