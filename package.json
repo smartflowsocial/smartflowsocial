@@ -105,7 +105,7 @@
     "db:reseed-and-backfill-free:with-seed": "tsx scripts/reseed-and-backfill-free.ts --seed"
   },
   "dependencies": {
-    "@aws-sdk/client-s3": "^3.1173.0",
+    "@aws-sdk/client-s3": "^3.1184.0",
     "@gandlaf21/bolt11-decode": "^3.1.1",
     "@getalby/sdk": "^9.0.0",
     "@hookform/resolvers": "^7.0.7",
@@ -225,7 +225,7 @@
     "esbuild": "^0.28.2",
     "eslint": "^10.16.0",
     "eslint-config-prettier": "^10.1.9",
-    "eslint-import-resolver-typescript": "^4.4.5",
+    "eslint-import-resolver-typescript": "^4.4.6",
     "eslint-plugin-cypress": "^7.2.0",
     "eslint-plugin-import": "^2.32.0",
     "eslint-plugin-jest": "^29.17.2",
