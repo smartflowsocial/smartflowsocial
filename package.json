@@ -161,7 +161,7 @@
     "ioredis": "^6.0.0",
     "ipaddr.js": "^2.3.0",
     "isbot": "^5.2.3",
-    "lucide-react": "^1.75.0",
+    "lucide-react": "^1.87.0",
     "marked": "^18.2.1",
     "morgan": "^1.10.1",
     "nostr-fetch": "^0.17.0",
