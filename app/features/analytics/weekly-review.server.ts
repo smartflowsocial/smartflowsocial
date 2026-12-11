@@ -199,6 +199,10 @@ async function refreshWeeklyReview(
           `/api/v1/authors/${account.pubkey}/analytics/milestones`,
           { timeoutMs: 4800 }
         ),
+        nostrmashRequest(
+          `/api/v1/authors/${account.pubkey}/analytics/post-age`,
+          { timeoutMs: 4800 }
+        ),
       ]);
     }
   } catch (error) {

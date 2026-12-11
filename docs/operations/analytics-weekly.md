@@ -42,6 +42,12 @@ receipts.
   first-day, and first-week checkpoints are separate from lifetime counts. Cohort statistics require
   ten earlier notes with confirmed coverage. NostrMash saves checkpoints it can measure before raw
   interaction retention expires, so earlier history can have gaps.
+- Post age curves cover original kind-1 notes. NostrMash saves hourly cumulative values through hour
+  48 and daily values through day 30. A scheduled paid refresh captures at most 20 due series per
+  account from its recent 100 notes. Opening an individual note can fill its due checkpoints. The
+  chart displays gaps where a measurement is unavailable and draws a comparison only where at least
+  ten earlier same-format notes have verified coverage at that age. Raw-retention expiry freezes the
+  saved curve. Notes without a curve can still show their saved fixed checkpoints.
 - Audience stores one indexed follower observation per UTC day. An observed change needs at least
   two saved dates. Returning reply accounts and public supporters use covered preceding weeks.
 - Publishing dates apply to scheduled work and completed publications on their respective timelines.
