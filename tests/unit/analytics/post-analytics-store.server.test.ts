@@ -196,6 +196,7 @@ vi.mock("~/features/analytics/content-insights.server", () => ({
     .mockResolvedValue({ sends: [], sightings: null }),
   loadContentIdeas: vi.fn(),
   readContentMilestones: vi.fn(),
+  readContentPostAge: vi.fn().mockResolvedValue(null),
 }));
 
 import {

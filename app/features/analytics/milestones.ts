@@ -58,7 +58,7 @@ export function sameAgeComparison(
   };
 }
 
-function quantile(values: number[], fraction: number) {
+export function quantile(values: number[], fraction: number) {
   const rank = (values.length - 1) * fraction;
   const start = Math.floor(rank);
   const low = values[start] ?? 0;
