@@ -7,6 +7,7 @@ import {
   notesBackfillComplete,
 } from "./data/post-analytics-store.server";
 import { notePerformanceStatus, type NotePerformanceStatus } from "./status";
+import type { CountSource } from "./sweep";
 
 export interface AnalyticsCountView {
   reactions: number;
@@ -20,6 +21,7 @@ export interface AnalyticsHistoryPoint extends AnalyticsCountView {
   id: string;
   checkedAt: string;
   missingFromIndex: boolean;
+  countSource: CountSource | null;
 }
 
 export interface AnalyticsNoteView {
@@ -30,6 +32,8 @@ export interface AnalyticsNoteView {
   publishedInSmartFlow: boolean;
   status: NotePerformanceStatus;
   counts: AnalyticsCountView | null;
+  checkedAt: string | null;
+  countSource: CountSource | null;
 }
 
 export interface PostAnalyticsPageData {
@@ -85,7 +89,10 @@ export async function loadPostAnalyticsPage(args: {
 
   const noteViews: AnalyticsNoteView[] = notes.map((note) => {
     const latest = latestById.get(note.nostrEventId) ?? null;
-    const status = notePerformanceStatus(latest);
+    const status = notePerformanceStatus(
+      latest,
+      note.lastSnapshotAttemptAt !== null
+    );
     const showCounts = status === "counts" || status === "zero";
     return {
       nostrEventId: note.nostrEventId,
@@ -95,6 +102,8 @@ export async function loadPostAnalyticsPage(args: {
       publishedInSmartFlow: note.postId !== null,
       status,
       counts: showCounts && latest ? countsFrom(latest) : null,
+      checkedAt: formatUtc(latest?.checkedAt ?? note.lastSnapshotAttemptAt),
+      countSource: latest?.countSource ?? null,
     };
   });
 
@@ -114,6 +123,7 @@ export async function loadPostAnalyticsPage(args: {
         id: point.id,
         checkedAt: formatUtc(point.checkedAt) ?? "",
         missingFromIndex: point.missingFromIndex,
+        countSource: point.countSource,
         ...countsFrom(point),
       })),
     };

@@ -8,8 +8,6 @@ export interface DiscoveredEvent {
   kind: number;
   eventCreatedAt: Date | null;
   contentExcerpt: string;
-  /** Present when the author page included a full count object for this event. */
-  counts?: EventCountsSnapshot;
 }
 
 export interface AuthorPage {
@@ -74,14 +72,11 @@ function discoveredFromEvent(value: unknown): DiscoveredEvent | null {
     return null;
   }
   if (kind !== 1 && kind !== 30023) return null;
-  const nestedCounts = parseCounts(asRecord(event["counts"]));
-  const counts = nestedCounts ?? parseCounts(event);
   return {
     nostrEventId,
     kind,
     eventCreatedAt: eventCreatedAt(event["created_at"]),
     contentExcerpt: contentExcerpt(event["content"]),
-    ...(counts ? { counts } : {}),
   };
 }
 
@@ -119,14 +114,21 @@ export function parseAuthorPage(body: unknown): AuthorPage | null {
  * Counts can still be non-zero for an id the index does not have, so a 200
  * from `/counts` is not an existence check.
  */
-export function parseEventLookup(status: number, body: unknown): EventLookup {
+export function parseEventLookup(
+  status: number,
+  body: unknown,
+  expectedEventId?: string
+): EventLookup {
   if (status === 404) {
     const code = asRecord(asRecord(body)?.["error"])?.["code"];
     return code === "not_found" ? { status: "missing" } : { status: "error" };
   }
   if (status !== 200) return { status: "error" };
   const event = nostrEventRecord(asRecord(body)?.["event"]);
-  if (!event || !hex64(event["id"])) return { status: "error" };
+  const eventId = hex64(event?.["id"]);
+  if (!eventId || (expectedEventId && eventId !== expectedEventId)) {
+    return { status: "error" };
+  }
   return { status: "present" };
 }
 

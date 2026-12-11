@@ -17,6 +17,21 @@ function kindLabel(kind: number): string {
   return `Kind ${kind}`;
 }
 
+function countSourceLabel(
+  source: AnalyticsNoteView["countSource"]
+): string | null {
+  if (source === "NOSTRMASH") return "NostrMash";
+  if (source === "NOSTR_CACHE") return "Nostr cache";
+  return null;
+}
+
+function collectionStatus(status: AnalyticsNoteView["status"]): string | null {
+  if (status === "not_collected") return "Not collected yet";
+  if (status === "unavailable") return "Counts unavailable at last check";
+  if (status === "missing") return "Not in the index";
+  return null;
+}
+
 function CountGrid({
   status,
   counts,
@@ -24,12 +39,8 @@ function CountGrid({
   status: AnalyticsNoteView["status"];
   counts: AnalyticsCountView | null;
 }) {
-  if (status === "not_collected") {
-    return <p className="text-muted text-sm">Not collected yet</p>;
-  }
-  if (status === "missing") {
-    return <p className="text-muted text-sm">Not in the index</p>;
-  }
+  const message = collectionStatus(status);
+  if (message) return <p className="text-muted text-sm">{message}</p>;
   const value = counts ?? {
     reactions: 0,
     replies: 0,
@@ -57,6 +68,7 @@ function CountGrid({
 }
 
 function NoteSummary({ note }: { note: AnalyticsNoteView }) {
+  const source = countSourceLabel(note.countSource);
   return (
     <>
       <div className="flex flex-wrap items-center gap-2">
@@ -68,9 +80,14 @@ function NoteSummary({ note }: { note: AnalyticsNoteView }) {
           <span className="text-muted text-xs">{note.eventCreatedAt}</span>
         ) : null}
       </div>
-      <p className="mt-1 whitespace-pre-wrap">
+      <p className="mt-1 wrap-anywhere whitespace-pre-wrap">
         {note.contentExcerpt || "No text"}
       </p>
+      {note.checkedAt ? (
+        <p className="text-muted mt-1 text-xs">
+          {source ? `${source} · ` : ""}Checked {note.checkedAt}
+        </p>
+      ) : null}
     </>
   );
 }
@@ -82,17 +99,11 @@ function CountCells({
   status: AnalyticsNoteView["status"];
   counts: AnalyticsCountView | null;
 }) {
-  if (status === "not_collected") {
+  const message = collectionStatus(status);
+  if (message) {
     return (
       <td className="text-muted px-3 py-3" colSpan={5}>
-        Not collected yet
-      </td>
-    );
-  }
-  if (status === "missing") {
-    return (
-      <td className="text-muted px-3 py-3" colSpan={5}>
-        Not in the index
+        {message}
       </td>
     );
   }
@@ -119,8 +130,8 @@ export function PostAnalyticsPage({ data }: { data: PostAnalyticsPageData }) {
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-6">
       <PageHeader
         variant="library"
-        title="Post analytics"
-        subtitle="Reactions, replies, reposts, zaps, and sats saved while a paid plan is active."
+        title="Analytics"
+        subtitle="Engagement on your public notes and articles."
       />
 
       {data.collectionActive ? (
@@ -164,7 +175,7 @@ export function PostAnalyticsPage({ data }: { data: PostAnalyticsPageData }) {
                 <CountGrid status={note.status} counts={note.counts} />
                 <Link
                   className="text-link text-xs"
-                  to={`/dashboard/post-analytics?event=${note.nostrEventId}`}
+                  to={`/dashboard/analytics?event=${note.nostrEventId}`}
                   prefetch="intent"
                 >
                   History
@@ -195,7 +206,7 @@ export function PostAnalyticsPage({ data }: { data: PostAnalyticsPageData }) {
                       <NoteSummary note={note} />
                       <Link
                         className="text-link mt-1 inline-block text-xs"
-                        to={`/dashboard/post-analytics?event=${note.nostrEventId}`}
+                        to={`/dashboard/analytics?event=${note.nostrEventId}`}
                         prefetch="intent"
                       >
                         History
@@ -217,7 +228,10 @@ export function PostAnalyticsPage({ data }: { data: PostAnalyticsPageData }) {
         >
           <div className="flex items-baseline justify-between gap-3">
             <h2 className="text-h3">Stored history</h2>
-            <Link className="text-link text-sm" to="/dashboard/post-analytics">
+            <Link
+              className="text-link text-sm"
+              to="/dashboard/analytics?view=content"
+            >
               Close
             </Link>
           </div>
@@ -242,7 +256,14 @@ export function PostAnalyticsPage({ data }: { data: PostAnalyticsPageData }) {
                 <tbody>
                   {data.history.points.map((point) => (
                     <tr key={point.id} className="border-border border-t">
-                      <td className="px-3 py-2">{point.checkedAt}</td>
+                      <td className="px-3 py-2">
+                        {point.checkedAt}
+                        {point.countSource ? (
+                          <span className="text-muted block text-xs">
+                            {countSourceLabel(point.countSource)}
+                          </span>
+                        ) : null}
+                      </td>
                       {point.missingFromIndex ? (
                         <td className="text-muted px-3 py-2" colSpan={5}>
                           Not in the index

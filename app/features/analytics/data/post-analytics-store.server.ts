@@ -17,6 +17,7 @@ function observationData(row: ObservationInput) {
     repostCount: row.repostCount,
     zapCount: row.zapCount,
     zapMsats: row.zapMsats,
+    countSource: row.countSource,
     missingFromIndex: row.missingFromIndex,
     checkedAt: row.checkedAt,
   };
@@ -107,8 +108,12 @@ export function createAnalyticsDirectory(
         },
       });
     },
-    async oldestForSnapshot(userIds, limit, checkedBefore) {
+    async oldestForSnapshot(userIds, limit, checkedBefore, prioritizeRecent) {
       if (userIds.length === 0 || limit <= 0) return [];
+      const lastAttempt = Prisma.sql`GREATEST(t."lastSnapshotAttemptAt", l."checkedAt")`;
+      const recentFirst = prioritizeRecent
+        ? Prisma.sql`(l."reactionCount" IS NULL) DESC, t."eventCreatedAt" DESC NULLS LAST,`
+        : Prisma.empty;
       return prisma.$queryRaw<
         Array<{ userId: string; nostrEventId: string; postId: string | null }>
       >(Prisma.sql`
@@ -117,11 +122,25 @@ export function createAnalyticsDirectory(
         LEFT JOIN "PostPerformanceLatest" l
           ON l."userId" = t."userId" AND l."nostrEventId" = t."nostrEventId"
         WHERE t."userId" IN (${Prisma.join(userIds)})
-          AND (l."checkedAt" IS NULL OR l."checkedAt" < ${checkedBefore})
-        ORDER BY l."checkedAt" ASC NULLS FIRST, t."discoveredAt" ASC,
+          AND (${lastAttempt} IS NULL OR ${lastAttempt} < ${checkedBefore})
+        ORDER BY ${recentFirst} ${lastAttempt} ASC NULLS FIRST, t."discoveredAt" ASC,
           t."eventCreatedAt" DESC NULLS LAST, t."id" ASC
         LIMIT ${limit}
       `);
+    },
+    async claimSnapshot(target, checkedAt, checkedBefore) {
+      const { count } = await prisma.trackedAuthorEvent.updateMany({
+        where: {
+          userId: target.userId,
+          nostrEventId: target.nostrEventId,
+          OR: [
+            { lastSnapshotAttemptAt: null },
+            { lastSnapshotAttemptAt: { lt: checkedBefore } },
+          ],
+        },
+        data: { lastSnapshotAttemptAt: checkedAt },
+      });
+      return count === 1;
     },
     async appendObservation(row) {
       const data = observationData(row);
@@ -138,6 +157,16 @@ export function createAnalyticsDirectory(
             userId: row.userId,
             nostrEventId: row.nostrEventId,
             checkedAt: { lt: row.checkedAt },
+            ...(row.missingFromIndex
+              ? { missingFromIndex: true }
+              : row.countSource === "NOSTR_CACHE"
+                ? {
+                    OR: [
+                      { countSource: null },
+                      { countSource: { not: "NOSTRMASH" } },
+                    ],
+                  }
+                : {}),
           },
           data: {
             postId: data.postId,
@@ -146,6 +175,7 @@ export function createAnalyticsDirectory(
             repostCount: data.repostCount,
             zapCount: data.zapCount,
             zapMsats: data.zapMsats,
+            countSource: data.countSource,
             missingFromIndex: data.missingFromIndex,
             checkedAt: data.checkedAt,
           },

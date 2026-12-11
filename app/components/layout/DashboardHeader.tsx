@@ -139,6 +139,7 @@ const ENGAGEMENT_SECTION_ITEMS = [
 interface NavigationItemProps {
   to: string;
   feature: FeatureName;
+  availableWithoutSubscription?: boolean;
   icon: React.ReactNode;
   children: React.ReactNode;
   isActive?: boolean;
@@ -151,6 +152,7 @@ interface NavigationItemProps {
 function NavigationItem({
   to,
   feature,
+  availableWithoutSubscription = false,
   icon,
   children,
   isActive,
@@ -163,7 +165,8 @@ function NavigationItem({
 
   const isDashboardRoot = to === DASHBOARD_ROOT_PATH;
   // Browse-all: any child route is navigable once the user has a subscription (limits are action-level).
-  const hasAccess = isDashboardRoot ? true : hasAnySubscription;
+  const hasAccess =
+    isDashboardRoot || availableWithoutSubscription || hasAnySubscription;
 
   const handleClick = (e: React.MouseEvent) => {
     if (!hasAccess) {
@@ -370,9 +373,10 @@ function SidebarNavContent({
         Published
       </NavigationItem>
       <NavigationItem
-        to="/dashboard/post-analytics"
+        to="/dashboard/analytics"
         feature="published"
-        isActive={pathname.startsWith("/dashboard/post-analytics")}
+        availableWithoutSubscription
+        isActive={pathname.startsWith("/dashboard/analytics")}
         onUpgradeClick={onUpgradeClick}
         onActiveClick={onMobileNavActiveClick}
         icon={
@@ -383,7 +387,7 @@ function SidebarNavContent({
         }
         collapsed={collapsed}
       >
-        Post analytics
+        Analytics
       </NavigationItem>
       <ExpandableNavigationSection
         title="Engagement"

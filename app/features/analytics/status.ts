@@ -1,5 +1,5 @@
 export type NotePerformanceStatus =
-  "not_collected" | "missing" | "zero" | "counts";
+  "not_collected" | "unavailable" | "missing" | "zero" | "counts";
 
 export interface LatestCounts {
   missingFromIndex: boolean;
@@ -11,9 +11,10 @@ export interface LatestCounts {
 }
 
 export function notePerformanceStatus(
-  latest: LatestCounts | null
+  latest: LatestCounts | null,
+  attempted = false
 ): NotePerformanceStatus {
-  if (!latest) return "not_collected";
+  if (!latest) return attempted ? "unavailable" : "not_collected";
   if (latest.missingFromIndex) return "missing";
   if (
     latest.reactionCount === null ||

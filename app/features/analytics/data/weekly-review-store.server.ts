@@ -1,0 +1,196 @@
+import { prisma } from "~/lib/prisma.server";
+
+import type {
+  Focus,
+  ReviewWindow,
+  WeeklyEvidence,
+  WeeklyTotals,
+} from "../weekly-review";
+
+export function getAnalyticsUser(userId: string) {
+  return prisma.user.findUnique({
+    where: { id: userId },
+    select: { npub: true, timezone: true, analyticsFocus: true },
+  });
+}
+
+const DAY_MS = 86_400_000;
+
+export function requestWeeklyAnalytics(userId: string, key: string, now: Date) {
+  return prisma.$transaction([
+    prisma.user.updateMany({
+      where: {
+        id: userId,
+        OR: [
+          { analyticsReviewKey: null },
+          { analyticsReviewKey: { not: key } },
+        ],
+      },
+      data: {
+        analyticsReviewKey: key,
+        analyticsNextCheckAt: now,
+        analyticsRequestedAt: now,
+      },
+    }),
+    prisma.user.updateMany({
+      where: {
+        id: userId,
+        OR: [
+          { analyticsRequestedAt: null },
+          { analyticsRequestedAt: { lt: new Date(now.getTime() - DAY_MS) } },
+        ],
+      },
+      data: { analyticsRequestedAt: now },
+    }),
+  ]);
+}
+
+export async function claimWeeklyAnalytics(
+  userId: string,
+  key: string,
+  now: Date,
+  updateKey: boolean
+) {
+  const lease = new Date(now.getTime() + 15 * 60_000);
+  const { count } = await prisma.user.updateMany({
+    where: {
+      id: userId,
+      analyticsNextCheckAt: { lte: now },
+      ...(updateKey ? {} : { analyticsReviewKey: key }),
+    },
+    data: { analyticsReviewKey: key, analyticsNextCheckAt: lease },
+  });
+  return count ? lease : null;
+}
+
+export function finishWeeklyAnalytics(
+  userId: string,
+  key: string,
+  lease: Date,
+  next: Date
+) {
+  return prisma.user.updateMany({
+    where: { id: userId, analyticsReviewKey: key, analyticsNextCheckAt: lease },
+    data: { analyticsNextCheckAt: next },
+  });
+}
+
+export function listDueWeeklyAnalytics(now: Date) {
+  return prisma.user.findMany({
+    where: {
+      analyticsRequestedAt: { gte: new Date(now.getTime() - 30 * DAY_MS) },
+      analyticsNextCheckAt: { lte: now },
+    },
+    orderBy: [{ analyticsNextCheckAt: "asc" }, { id: "asc" }],
+    select: { id: true },
+    take: 16,
+  });
+}
+
+function reviewBounds(userId: string, window: ReviewWindow) {
+  return {
+    userId,
+    startAt: new Date(window.start * 1000),
+    endAt: new Date(window.end * 1000),
+  };
+}
+
+export async function saveWeeklyReview(
+  userId: string,
+  window: ReviewWindow,
+  source: WeeklyEvidence,
+  checkedAt: Date,
+  summary?: WeeklyTotals
+) {
+  const identity = {
+    ...reviewBounds(userId, window),
+    revision: summary ? `summary:${source.revision}` : source.revision,
+  };
+  await prisma.analyticsWeeklyReview.upsert({
+    where: { userId_startAt_endAt_revision: identity },
+    create: {
+      ...identity,
+      timezone: window.timezone,
+      evidence: summary ? { ...summary } : { ...source },
+      isDetailed: summary === undefined,
+      checkedAt,
+    },
+    update: {},
+  });
+  await prisma.analyticsWeeklyReview.updateMany({
+    where: { ...identity, checkedAt: { lt: checkedAt } },
+    data: { checkedAt },
+  });
+}
+
+export function findWeeklyReview(
+  userId: string,
+  window: ReviewWindow,
+  review: string | null,
+  detailed: boolean
+) {
+  return prisma.analyticsWeeklyReview.findFirst({
+    where: {
+      ...(review ? { userId, id: review } : reviewBounds(userId, window)),
+      isDetailed: detailed,
+    },
+    orderBy: [{ checkedAt: "desc" }, { id: "desc" }],
+  });
+}
+
+export function listWeeklyDismissals(userId: string, start: number) {
+  return prisma.analyticsWeeklyDismissal.findMany({
+    where: { userId, startAt: new Date(start * 1000) },
+    select: { candidate: true },
+  });
+}
+
+export function saveAnalyticsFocus(userId: string, focus: Focus) {
+  return prisma.user.update({
+    where: { id: userId },
+    data: { analyticsFocus: focus },
+  });
+}
+
+export function restoreWeeklyDismissals(userId: string, start: number) {
+  return prisma.analyticsWeeklyDismissal.deleteMany({
+    where: { userId, startAt: new Date(start * 1000) },
+  });
+}
+
+export function hideWeeklyFinding(
+  userId: string,
+  start: number,
+  candidate: string
+) {
+  return prisma.analyticsWeeklyDismissal.createMany({
+    data: [{ userId, startAt: new Date(start * 1000), candidate }],
+    skipDuplicates: true,
+  });
+}
+
+export async function pruneWeeklyAnalyticsHistory(
+  before: Date,
+  dismissalsBefore: Date
+) {
+  await prisma.analyticsWeeklyReview.deleteMany({
+    where: { endAt: { lt: before } },
+  });
+  await prisma.analyticsWeeklyDismissal.deleteMany({
+    where: { startAt: { lt: dismissalsBefore } },
+  });
+}
+
+export function listPreviousWeeklyReviews(userId: string, start: number) {
+  return prisma.analyticsWeeklyReview.findMany({
+    where: {
+      userId,
+      isDetailed: true,
+      startAt: { lt: new Date(start * 1000) },
+    },
+    orderBy: [{ startAt: "desc" }, { checkedAt: "desc" }, { id: "desc" }],
+    distinct: ["startAt", "endAt"],
+    select: { id: true, endAt: true, timezone: true },
+    take: 6,
+  });
+}

@@ -38,9 +38,36 @@ describe("post analytics source", () => {
     vi.unstubAllGlobals();
   });
 
+  it("uses the same note summary as the website without reading the raw counters", async () => {
+    fetchMock.mockResolvedValueOnce(
+      Response.json({
+        event: { id: EVENT_ID },
+        counts: {
+          reaction_count: 15,
+          reply_count: 1,
+          repost_count: 1,
+          zap_count: 2,
+          zap_msats: 15000,
+        },
+      })
+    );
+
+    await expect(source.readSnapshot(EVENT_ID)).resolves.toMatchObject({
+      status: "counts",
+      source: "NOSTRMASH",
+      counts: { reactionCount: 15, zapMsats: 15_000n },
+    });
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
+      `https://nostrmash.example/api/v1/notes/${EVENT_ID}/summary?include_activity=false&include_report_count=true`,
+      expect.any(Object)
+    );
+  });
+
   it("keeps a confirmed zero from the native counts endpoint", async () => {
     fetchMock
-      .mockResolvedValueOnce(Response.json({ event: { id: EVENT_ID } }))
+      .mockResolvedValueOnce(
+        Response.json({ event: { id: EVENT_ID }, partial: true })
+      )
       .mockResolvedValueOnce(
         Response.json({
           reaction_count: 0,
@@ -53,6 +80,7 @@ describe("post analytics source", () => {
 
     await expect(source.readSnapshot(EVENT_ID)).resolves.toEqual({
       status: "counts",
+      source: "NOSTRMASH",
       counts: {
         reactionCount: 0,
         replyCount: 0,
@@ -85,6 +113,7 @@ describe("post analytics source", () => {
 
     await expect(source.readSnapshot(EVENT_ID)).resolves.toEqual({
       status: "counts",
+      source: "NOSTR_CACHE",
       counts: {
         reactionCount: 8,
         replyCount: 2,

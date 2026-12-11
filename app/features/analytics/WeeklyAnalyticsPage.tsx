@@ -1,0 +1,831 @@
+import {
+  ArrowDownRight,
+  ArrowLeft,
+  ArrowRight,
+  MessageCircle,
+  UsersRound,
+  Zap,
+} from "lucide-react";
+import { useEffect, useRef } from "react";
+import { Link, useFetcher } from "react-router";
+
+import { PageHeader } from "~/components/layout/PageHeader";
+import { Button } from "~/components/ui/button";
+import { formatNpubShort } from "~/lib/nostr-conversion";
+import { cn } from "~/lib/utils";
+
+import type { Activity, Family, Reply } from "./weekly-review";
+import type {
+  BasicAnalyticsView,
+  WeeklyReviewView,
+} from "./weekly-review.server";
+
+const ANALYTICS_PATH = "/dashboard/analytics";
+const formatter = new Intl.NumberFormat();
+const zapSeriesLabel = "Sats in zap receipts by day";
+const replyNoun = "direct reply";
+const repliesNoun = "direct replies";
+const focusOptions = [
+  ["highlights", "Weekly highlights"],
+  ["conversations", "Conversations"],
+  ["support", "Support"],
+] as const;
+
+function measure(value: number, singular: string, plural = `${singular}s`) {
+  return `${formatter.format(value)} ${value === 1 ? singular : plural}`;
+}
+
+function sectionUrl(
+  data: WeeklyReviewView,
+  family: Family | "audience",
+  page = 1,
+  thread?: string
+) {
+  const params = new URLSearchParams({ view: family });
+  if (data.snapshot) params.set("review", data.snapshot);
+  if (thread) params.set("thread", thread);
+  if (page > 1) params.set("page", String(page));
+  return `${ANALYTICS_PATH}?${params}`;
+}
+
+function coverageText(family: WeeklyReviewView["support"]) {
+  return family === "limited"
+    ? "This week exceeds the indexed evidence limit."
+    : "Coverage check pending.";
+}
+
+function formatTime(data: Pick<WeeklyReviewView, "window">, value: Date) {
+  return new Intl.DateTimeFormat("en", {
+    timeZone: data.window.timezone,
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZoneName: "short",
+  }).format(value);
+}
+
+function ReviewSource({
+  data,
+}: {
+  data: Pick<WeeklyReviewView, "window" | "checkedAt"> & { stale?: boolean };
+}) {
+  if (!data.checkedAt) return null;
+  return (
+    <p className="text-muted text-xs">
+      Indexed public activity · NostrMash · Checked{" "}
+      {formatTime(data, new Date(data.checkedAt))}
+      {data.stale ? " · Saved data" : ""}
+    </p>
+  );
+}
+
+function ReviewChart({
+  buckets,
+  days,
+  unit,
+  title,
+  observed = false,
+}: {
+  buckets: number[];
+  days: WeeklyReviewView["window"]["days"];
+  unit: string;
+  title: string;
+  observed?: boolean;
+}) {
+  const maximum = Math.max(...buckets, 1);
+  return (
+    <figure className="bg-surface-raised border-border min-w-0 rounded-xl border p-3 sm:p-5">
+      <figcaption className="text-sm font-medium">{title}</figcaption>
+      <dl className="mt-3 grid grid-cols-7 gap-1">
+        {days.map((day, index) => {
+          const value = buckets[index] ?? 0;
+          const unknown = observed && value === 0;
+          return (
+            <div
+              className="flex min-w-0 flex-col items-center"
+              key={day.startsAt}
+            >
+              <dt className="text-muted order-3 text-xs">{day.label}</dt>
+              <dd className="order-1 text-xs tabular-nums">
+                <span aria-hidden="true">
+                  {unknown
+                    ? "—"
+                    : value >= 1000
+                      ? new Intl.NumberFormat("en", {
+                          notation: "compact",
+                        }).format(value)
+                      : formatter.format(value)}
+                </span>
+                <span className="sr-only">
+                  {unknown
+                    ? "No recorded activity"
+                    : `${formatter.format(value)} ${unit}`}
+                </span>
+              </dd>
+              <dd
+                className="order-2 flex h-16 w-full items-end px-1 pb-1 sm:h-24 sm:px-2"
+                aria-hidden="true"
+              >
+                <div
+                  className="bg-chart-2 w-full rounded-t-sm"
+                  style={{ height: `${(value / maximum) * 100}%` }}
+                />
+              </dd>
+            </div>
+          );
+        })}
+      </dl>
+      {observed ? (
+        <p className="text-muted mt-2 text-xs">
+          Observed activity. Index coverage is unconfirmed.
+        </p>
+      ) : null}
+      <details className="text-muted mt-2 text-xs">
+        <summary className="focus-ring w-fit py-2">Exact daily values</summary>
+        <p>
+          {days
+            .map(
+              (day, index) =>
+                `${day.label} ${observed && !buckets[index] ? "no recorded activity" : `${formatter.format(buckets[index] ?? 0)} ${unit}`}`
+            )
+            .join(" · ")}
+        </p>
+      </details>
+    </figure>
+  );
+}
+
+function ReviewExposure({ data }: { data: WeeklyReviewView }) {
+  const { submit } = useFetcher();
+  const last = useRef("");
+  const key = `${data.snapshot ?? ""}:${data.detail ?? data.lead?.id ?? ""}:${data.focus}`;
+  useEffect(() => {
+    if (!data.snapshot || last.current === key) return;
+    last.current = key;
+    void submit(
+      {
+        intent: data.detail ? "evidence" : "exposure",
+        review: data.snapshot,
+        section: data.detail ?? "",
+      },
+      { method: "post", action: ANALYTICS_PATH }
+    );
+  }, [data.snapshot, data.detail, key, submit]);
+  return null;
+}
+
+function FocusControl({ data }: { data: WeeklyReviewView }) {
+  const fetcher = useFetcher();
+  return (
+    <fetcher.Form
+      method="post"
+      className="flex flex-wrap gap-1.5"
+      aria-label="Weekly insight focus"
+    >
+      <input type="hidden" name="intent" value="focus" />
+      {focusOptions.map(([value, name]) => (
+        <Button
+          key={value}
+          type="submit"
+          name="focus"
+          value={value}
+          variant={data.focus === value ? "default" : "outline"}
+          aria-pressed={data.focus === value}
+          className="min-h-11"
+        >
+          {name}
+        </Button>
+      ))}
+    </fetcher.Form>
+  );
+}
+
+function ReviewFeedback({ data }: { data: WeeklyReviewView }) {
+  const fetcher = useFetcher<{ ok?: boolean }>();
+  if (!data.snapshot || !data.lead) return null;
+  return (
+    <fetcher.Form
+      method="post"
+      className="text-muted flex flex-wrap items-center gap-1 text-xs"
+    >
+      <input type="hidden" name="review" value={data.snapshot} />
+      <input type="hidden" name="candidate" value={data.lead.id} />
+      {fetcher.data?.ok ? (
+        <span role="status">Feedback saved</span>
+      ) : (
+        <>
+          <Button
+            type="submit"
+            variant="ghost"
+            size="sm"
+            name="intent"
+            value="useful"
+            className="min-h-11"
+          >
+            Useful
+          </Button>
+          <Button
+            type="submit"
+            variant="ghost"
+            size="sm"
+            name="intent"
+            value="irrelevant"
+            className="min-h-11"
+          >
+            Irrelevant
+          </Button>
+        </>
+      )}
+      <Button
+        type="submit"
+        variant="ghost"
+        size="sm"
+        name="intent"
+        value="hide"
+        className="min-h-11"
+      >
+        Hide finding
+      </Button>
+    </fetcher.Form>
+  );
+}
+
+function LeadInsight({
+  data,
+  lead,
+}: {
+  data: WeeklyReviewView;
+  lead: Activity;
+}) {
+  const support = lead.family === "support";
+  const heading = support
+    ? `Zap receipts reported ${measure(lead.sats, "sat")}.`
+    : `${measure(lead.accounts, "account")} replied in one conversation.`;
+  return (
+    <section
+      className="border-border bg-surface grid gap-4 rounded-2xl border p-4 sm:p-6 lg:grid-cols-[1.15fr_1fr] lg:gap-8"
+      aria-labelledby="weekly-finding"
+    >
+      <div className="min-w-0 space-y-3">
+        <div className="text-brand-text flex items-center gap-2 text-sm font-medium">
+          {support ? (
+            <Zap size={16} aria-hidden />
+          ) : (
+            <MessageCircle size={16} aria-hidden />
+          )}
+          {support ? "Support" : "Conversations"}
+        </div>
+        <h2 id="weekly-finding" className="text-h2 max-w-[25ch] text-balance">
+          {heading}
+        </h2>
+        <p className="text-muted line-clamp-2 text-sm wrap-anywhere">
+          {support
+            ? `${measure(lead.events, "indexed zap receipt")} over ${measure(lead.activeDays, "day")}.`
+            : `${measure(lead.events, replyNoun, repliesNoun)} over ${measure(lead.activeDays, "day")} · ${lead.name}`}
+        </p>
+        <Link
+          className="bg-action-primary text-action-primary-foreground focus-ring inline-flex min-h-11 items-center gap-2 rounded-lg px-4 text-sm font-medium"
+          to={sectionUrl(data, lead.family, 1, support ? undefined : lead.id)}
+          viewTransition
+        >
+          {support
+            ? `Inspect ${measure(lead.events, "receipt")}`
+            : `Read ${measure(lead.events, "reply", "replies")}`}
+          <ArrowDownRight aria-hidden size={16} />
+        </Link>
+        <ReviewSource data={data} />
+        <details className="text-muted text-sm">
+          <summary className="focus-ring w-fit py-2">Why this finding?</summary>
+          <p>
+            {lead.family === data.focus ? "This matches your focus. " : ""}
+            This activity met the threshold and ranks by active days, then by
+            the latest event.
+          </p>
+        </details>
+      </div>
+      <ReviewChart
+        buckets={lead.buckets}
+        observed={data[lead.family] === "observed"}
+        days={data.window.days}
+        unit={support ? "sats" : "replies"}
+        title={support ? zapSeriesLabel : "Replies to this thread by day"}
+      />
+    </section>
+  );
+}
+
+function EvidenceLinks({ data }: { data: WeeklyReviewView }) {
+  return (
+    <nav
+      aria-label="Explore weekly analytics"
+      className="grid gap-3 sm:grid-cols-3"
+    >
+      {focusOptions.slice(1).map(([family, title]) => {
+        if (family === "highlights") return null;
+        const support = family === "support";
+        const detail = support
+          ? data.sats === null
+            ? coverageText(data.support)
+            : `${measure(data.sats, "sat")} · ${measure(data.receiptCount ?? 0, "receipt")}`
+          : data.replyCount === null
+            ? coverageText(data.conversations)
+            : `${measure(data.replyCount, replyNoun, repliesNoun)} · ${measure(data.threadCount ?? 0, "thread")}`;
+        return (
+          <Link
+            className="border-border focus-ring hover:bg-surface-hover flex min-h-16 items-center gap-3 rounded-xl border px-4 py-3"
+            key={family}
+            to={sectionUrl(data, family)}
+            viewTransition
+          >
+            {support ? (
+              <Zap size={18} aria-hidden />
+            ) : (
+              <MessageCircle size={18} aria-hidden />
+            )}
+            <span className="min-w-0 flex-1">
+              <span className="block font-medium">{title}</span>
+              <span className="text-muted text-sm">{detail}</span>
+            </span>
+            <ArrowRight size={17} aria-hidden />
+          </Link>
+        );
+      })}
+      <Link
+        className="border-border focus-ring hover:bg-surface-hover flex min-h-16 items-center gap-3 rounded-xl border px-4 py-3"
+        to={sectionUrl(data, "audience")}
+        viewTransition
+      >
+        <UsersRound size={18} aria-hidden />
+        <span className="min-w-0 flex-1">
+          <span className="block font-medium">Audience</span>
+          <span className="text-muted text-sm">
+            {data.audience
+              ? measure(data.audience.active, "replying account")
+              : coverageText(data.conversations)}
+          </span>
+        </span>
+        <ArrowRight size={17} aria-hidden />
+      </Link>
+    </nav>
+  );
+}
+
+function EvidenceChart({
+  data,
+  section,
+}: {
+  data: WeeklyReviewView;
+  section: Family;
+}) {
+  const support = section === "support";
+  const buckets = support
+    ? data.totals?.satsDays
+    : (data.thread?.buckets ?? data.totals?.replyDays);
+  if (!buckets) return null;
+  return (
+    <ReviewChart
+      buckets={buckets}
+      days={data.window.days}
+      observed={data[section] === "observed"}
+      unit={support ? "sats" : "replies"}
+      title={support ? zapSeriesLabel : "Replies by day"}
+    />
+  );
+}
+
+function WeeklyEvidencePage({
+  data,
+  section,
+}: {
+  data: WeeklyReviewView;
+  section: Family;
+}) {
+  const support = section === "support";
+  const status = data[section];
+  const groupedReplies = new Map<string, Reply[]>();
+  for (const reply of data.replies) {
+    const group = groupedReplies.get(reply.root);
+    if (group) group.push(reply);
+    else groupedReplies.set(reply.root, [reply]);
+  }
+  const title = support ? "Support" : "Conversations";
+  const overview =
+    data.isHistorical && data.snapshot
+      ? `${ANALYTICS_PATH}?review=${data.snapshot}`
+      : ANALYTICS_PATH;
+  return (
+    <section className="space-y-4">
+      <Link
+        to={overview}
+        className="text-link focus-ring inline-flex min-h-11 items-center gap-2 text-sm"
+        viewTransition
+      >
+        <ArrowLeft aria-hidden size={16} /> Weekly review
+      </Link>
+      <h2 className="text-h2">{data.thread?.name ?? title}</h2>
+      <ReviewSource data={data} />
+      <EvidenceChart data={data} section={section} />
+      {status !== "covered" && status !== "observed" ? (
+        <p>{coverageText(status)}</p>
+      ) : support ? (
+        <>
+          <dl className="border-border bg-surface grid grid-cols-1 gap-3 rounded-xl border p-4 sm:grid-cols-3">
+            {(["profile", "work", "unknown"] as const).map((target) => (
+              <div key={target}>
+                <dt className="text-muted text-sm">
+                  {target === "profile"
+                    ? "Profile zaps"
+                    : target === "work"
+                      ? "Zaps to content"
+                      : "Unknown target"}
+                </dt>
+                <dd className="text-h3 tabular-nums">
+                  {measure(data.receiptTotals[target], "sat")}
+                </dd>
+              </div>
+            ))}
+          </dl>
+          <p className="text-sm">
+            {measure(data.sats ?? 0, "sat")} across{" "}
+            {measure(data.receiptCount ?? 0, "indexed receipt")}. Amounts come
+            from Nostr receipts.
+          </p>
+          <ul className="divide-border divide-y">
+            {data.receipts.map((receipt) => (
+              <li
+                key={receipt.id}
+                className="flex items-center justify-between gap-3 py-3"
+              >
+                <div>
+                  <span className="block font-medium">
+                    {receipt.target === "profile"
+                      ? "Profile zap"
+                      : receipt.target === "work"
+                        ? "Content zap"
+                        : "Target unavailable"}{" "}
+                    · {measure(receipt.sats, "sat")}
+                  </span>
+                  <span className="text-muted text-sm">
+                    {formatTime(data, new Date(receipt.at * 1000))}
+                  </span>
+                </div>
+                <a
+                  className="text-link focus-ring shrink-0 text-sm"
+                  href={`https://api.nostrmash.com/api/v1/events/${receipt.id}`}
+                >
+                  Open receipt
+                </a>
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : (
+        <>
+          <p className="text-sm">
+            {measure(
+              data.thread?.events ?? data.replyCount ?? 0,
+              "direct reply",
+              "direct replies"
+            )}{" "}
+            in this {data.thread ? "thread" : "week"}.
+          </p>
+          {Array.from(groupedReplies, ([root, replies]) => (
+            <section
+              key={root}
+              className="border-border rounded-xl border p-3 sm:p-4"
+            >
+              <a
+                className="text-link focus-ring line-clamp-2 text-sm font-medium wrap-anywhere"
+                href={`https://nostrmash.com/notes/${root}`}
+              >
+                {replies[0]?.parent_excerpt ?? "Open public thread"}
+              </a>
+              <ul className="divide-border mt-2 divide-y">
+                {replies.map((reply) => (
+                  <li key={reply.id} className="py-2">
+                    <p className="text-muted text-xs">
+                      {formatNpubShort(reply.actor)} ·{" "}
+                      {formatTime(data, new Date(reply.at * 1000))}
+                    </p>
+                    <p className="text-sm wrap-anywhere">
+                      {reply.excerpt || "Reply without a text preview"}
+                    </p>
+                    <div className="mt-1 flex flex-wrap gap-x-3">
+                      <a
+                        className="text-link focus-ring text-sm"
+                        href={`https://nostrmash.com/notes/${reply.id}`}
+                      >
+                        Open reply
+                      </a>
+                      {reply.parent !== root ? (
+                        <a
+                          className="text-link focus-ring text-sm"
+                          href={`https://nostrmash.com/notes/${reply.parent}`}
+                        >
+                          Open parent
+                        </a>
+                      ) : null}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
+        </>
+      )}
+      {data.page > 1 || data.hasNextPage ? (
+        <nav
+          className="flex items-center gap-4 text-sm"
+          aria-label="Evidence pages"
+        >
+          {data.page > 1 ? (
+            <Link
+              className="text-link focus-ring"
+              to={sectionUrl(data, section, data.page - 1, data.thread?.id)}
+            >
+              Previous page
+            </Link>
+          ) : null}
+          <span>Page {data.page}</span>
+          {data.hasNextPage ? (
+            <Link
+              className="text-link focus-ring"
+              to={sectionUrl(data, section, data.page + 1, data.thread?.id)}
+            >
+              Next page
+            </Link>
+          ) : null}
+        </nav>
+      ) : null}
+    </section>
+  );
+}
+
+function AudiencePage({ data }: { data: WeeklyReviewView }) {
+  const overview =
+    data.isHistorical && data.snapshot
+      ? `${ANALYTICS_PATH}?review=${data.snapshot}`
+      : ANALYTICS_PATH;
+  return (
+    <section className="space-y-4">
+      <Link
+        to={overview}
+        className="text-link focus-ring inline-flex min-h-11 items-center gap-2 text-sm"
+      >
+        <ArrowLeft size={16} aria-hidden /> Weekly review
+      </Link>
+      <h2 className="text-h2">Audience</h2>
+      <ReviewSource data={data} />
+      {data.audience ? (
+        <>
+          <dl className="border-border bg-surface grid gap-3 rounded-xl border p-4 sm:grid-cols-3">
+            <div>
+              <dt className="text-muted text-sm">Accounts that replied</dt>
+              <dd className="text-h3 tabular-nums">
+                {formatter.format(data.audience.active)}
+              </dd>
+            </div>
+            {data.audience.returning === null ? null : (
+              <div>
+                <dt className="text-muted text-sm">Also replied last week</dt>
+                <dd className="text-h3 tabular-nums">
+                  {formatter.format(data.audience.returning)}
+                </dd>
+              </div>
+            )}
+            {data.audience.onlyThisWeek === null ? null : (
+              <div>
+                <dt className="text-muted text-sm">Observed only this week</dt>
+                <dd className="text-h3 tabular-nums">
+                  {formatter.format(data.audience.onlyThisWeek)}
+                </dd>
+              </div>
+            )}
+          </dl>
+          <p className="text-muted text-sm">
+            {data.audience.returning === null
+              ? "The comparison appears when both weeks have complete indexed evidence."
+              : "Counts use distinct public keys across direct replies in the two completed weeks."}
+          </p>
+          <Link
+            className="text-link focus-ring inline-flex min-h-11 items-center gap-2 text-sm"
+            to={sectionUrl(data, "conversations")}
+          >
+            Read the conversations <ArrowRight size={16} aria-hidden />
+          </Link>
+        </>
+      ) : (
+        <p>{coverageText(data.conversations)}</p>
+      )}
+    </section>
+  );
+}
+
+function PreviousWeeklyReviews({ data }: { data: WeeklyReviewView }) {
+  if (data.history.length === 0) return null;
+  return (
+    <nav
+      className="border-border space-y-3 border-t pt-4"
+      aria-label="Previous weekly reviews"
+    >
+      <h2 className="font-medium">Previous weeks</h2>
+      <ul className="flex flex-wrap gap-2">
+        {data.history.map((week) => (
+          <li key={week.id}>
+            <Link
+              className="border-border hover:bg-surface-hover focus-ring inline-flex min-h-11 items-center gap-2 rounded-lg border px-3 text-sm"
+              to={`${ANALYTICS_PATH}?review=${week.id}`}
+              aria-current={week.id === data.snapshot ? "page" : undefined}
+            >
+              {week.label} <ArrowRight size={14} aria-hidden />
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  );
+}
+
+function WeeklyReviewStatus({ data }: { data: WeeklyReviewView }) {
+  return (
+    <section
+      className={cn(
+        "border-border bg-surface rounded-xl border p-4 sm:p-6",
+        data.reviewState === "pending" && "border-dashed"
+      )}
+    >
+      <h2 className="text-h3">
+        {data.reviewState === "pending"
+          ? "Weekly measurements pending"
+          : data.hasHidden
+            ? "Findings hidden"
+            : "No standout this week"}
+      </h2>
+      <p className="text-muted mb-2 text-sm">
+        {data.reviewState === "pending"
+          ? "Any saved measurements appear below with their last check."
+          : "Open Conversations or Support to inspect the week."}
+      </p>
+      <ReviewSource data={data} />
+    </section>
+  );
+}
+
+export function WeeklyAnalyticsPage({ data }: { data: WeeklyReviewView }) {
+  const undo = useFetcher();
+  return (
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 py-6 sm:gap-5">
+      {data.isHistorical ? null : <ReviewExposure data={data} />}
+      <PageHeader
+        title="Analytics"
+        subtitle={`Weekly review · ${data.window.label} · ${data.window.timezone}`}
+        meta={
+          <span className="text-muted text-xs">
+            {formatNpubShort(data.pubkey)}
+          </span>
+        }
+      />
+      {data.detail === "audience" ? (
+        <AudiencePage data={data} />
+      ) : data.detail ? (
+        <WeeklyEvidencePage data={data} section={data.detail} />
+      ) : (
+        <>
+          {data.isHistorical ? (
+            <Link
+              to={ANALYTICS_PATH}
+              className="text-link focus-ring w-fit text-sm"
+            >
+              ← Latest week
+            </Link>
+          ) : (
+            <FocusControl data={data} />
+          )}
+          {data.lead ? (
+            <LeadInsight data={data} lead={data.lead} />
+          ) : (
+            <WeeklyReviewStatus data={data} />
+          )}
+          <EvidenceLinks data={data} />
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <Link
+              className="text-link focus-ring inline-flex min-h-11 items-center gap-2 text-sm font-medium"
+              to={`${ANALYTICS_PATH}?view=content`}
+              viewTransition
+            >
+              Content and post history <ArrowRight aria-hidden size={16} />
+            </Link>
+            {data.isHistorical ? null : (
+              <ReviewFeedback key={data.lead?.id} data={data} />
+            )}
+            {!data.isHistorical && data.hasHidden ? (
+              <undo.Form method="post">
+                <Button
+                  type="submit"
+                  variant="outline"
+                  name="intent"
+                  value="restore"
+                  className="min-h-11"
+                >
+                  Restore hidden findings
+                </Button>
+              </undo.Form>
+            ) : null}
+          </div>
+          <PreviousWeeklyReviews data={data} />
+        </>
+      )}
+    </div>
+  );
+}
+
+function BasicMetric({
+  data,
+  section,
+}: {
+  data: BasicAnalyticsView;
+  section: Family;
+}) {
+  const support = section === "support";
+  const totals = data.totals;
+  const title = support ? "Support" : "Conversations";
+  const amount = support ? totals?.sats : totals?.replies;
+  const buckets = support ? totals?.satsDays : totals?.replyDays;
+  const status = totals?.[section] ?? "pending";
+  return (
+    <section
+      className="border-border bg-surface min-w-0 space-y-3 rounded-xl border p-4"
+      aria-label={title}
+    >
+      <div className="text-muted flex items-center gap-2 text-sm">
+        {support ? (
+          <Zap size={16} aria-hidden />
+        ) : (
+          <MessageCircle size={16} aria-hidden />
+        )}
+        {title}
+      </div>
+      {amount != null && buckets ? (
+        <>
+          <h2 className="text-h2 tabular-nums">
+            {support
+              ? measure(amount, "sat")
+              : measure(amount, replyNoun, repliesNoun)}
+          </h2>
+          {support ? (
+            <p className="text-muted text-sm">
+              {measure(totals?.receipts ?? 0, "indexed zap receipt")}
+            </p>
+          ) : null}
+          <ReviewChart
+            buckets={buckets}
+            observed={status === "observed"}
+            days={data.window.days}
+            unit={support ? "sats" : "replies"}
+            title={support ? zapSeriesLabel : "Replies by day"}
+          />
+        </>
+      ) : (
+        <p>{coverageText(status)}</p>
+      )}
+    </section>
+  );
+}
+
+export function BasicAnalyticsPage({ data }: { data: BasicAnalyticsView }) {
+  const { window } = data;
+  return (
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-5 px-4 py-6">
+      <PageHeader
+        title="Analytics"
+        subtitle={`Weekly overview · ${window.label} · ${window.timezone}`}
+        meta={
+          <span className="text-muted text-xs">
+            {formatNpubShort(data.pubkey)}
+          </span>
+        }
+      />
+      <div className="grid gap-4 md:grid-cols-2">
+        <BasicMetric data={data} section="conversations" />
+        <BasicMetric data={data} section="support" />
+      </div>
+      <ReviewSource data={data} />
+      <div className="border-border flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4">
+        <div>
+          <h2 className="font-medium">Explore in-depth Analytics</h2>
+          <p className="text-muted text-sm">
+            Paid plans include personalized findings, conversation and zap
+            breakdowns, and post history.
+          </p>
+        </div>
+        <Link
+          to="/plans"
+          className="text-link focus-ring inline-flex min-h-11 items-center gap-2 text-sm font-medium"
+        >
+          View plans <ArrowRight size={16} aria-hidden />
+        </Link>
+      </div>
+    </div>
+  );
+}

@@ -49,11 +49,25 @@ export function createPostAnalyticsSource(
   return {
     listAuthorPage: native.listAuthorPage,
     async readSnapshot(eventId) {
-      const lookup = await native.lookupEvent(eventId);
+      const summary = await native.readNoteSummary(eventId);
+      if (summary.counts) {
+        return {
+          status: "counts",
+          counts: summary.counts,
+          source: "NOSTRMASH",
+        };
+      }
+      const lookup =
+        summary.lookup.status === "error"
+          ? await native.lookupEvent(eventId)
+          : summary.lookup;
       const nativeCounts =
         lookup.status === "present" ? await native.readCounts(eventId) : null;
-      const counts = nativeCounts ?? (await readThreadCounts(eventId));
-      if (counts) return { status: "counts", counts };
+      if (nativeCounts) {
+        return { status: "counts", counts: nativeCounts, source: "NOSTRMASH" };
+      }
+      const counts = await readThreadCounts(eventId);
+      if (counts) return { status: "counts", counts, source: "NOSTR_CACHE" };
       return {
         status: lookup.status === "missing" ? "missing" : "unavailable",
       };

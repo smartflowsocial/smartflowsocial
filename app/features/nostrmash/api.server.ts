@@ -8,6 +8,7 @@ import { logWarning } from "~/lib/error-logger.server";
 setDefaultResultOrder("ipv4first");
 
 import {
+  asRecord,
   parseAuthorPage,
   parseCounts,
   parseEventLookup,
@@ -29,6 +30,10 @@ export interface NostrMashAnalyticsClient {
     cursor: string | null
   ): Promise<AuthorPage | null>;
   lookupEvent(eventId: string): Promise<EventLookup>;
+  readNoteSummary(eventId: string): Promise<{
+    lookup: EventLookup;
+    counts: EventCountsSnapshot | null;
+  }>;
   readCounts(eventId: string): Promise<EventCountsSnapshot | null>;
 }
 
@@ -126,7 +131,20 @@ export function createNostrMashAnalyticsClient(options?: {
         { timeoutMs }
       );
       if (!response) return { status: "error" };
-      return parseEventLookup(response.status, response.body);
+      return parseEventLookup(response.status, response.body, eventId);
+    },
+    async readNoteSummary(eventId) {
+      const response = await nostrmashRequest(
+        `/api/v1/notes/${encodeURIComponent(eventId)}/summary?include_activity=false&include_report_count=true`,
+        { timeoutMs }
+      );
+      const body = asRecord(response?.body);
+      const lookup = parseEventLookup(response?.status ?? 0, body, eventId);
+      const counts =
+        lookup.status === "present" && body?.["partial"] !== true
+          ? parseCounts(body?.["counts"])
+          : null;
+      return { lookup, counts };
     },
     async readCounts(eventId) {
       const response = await nostrmashRequest(

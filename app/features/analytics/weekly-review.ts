@@ -1,0 +1,189 @@
+export type Focus = "highlights" | "conversations" | "support";
+export type Family = Exclude<Focus, "highlights">;
+
+export function isFocus(value: unknown): value is Focus {
+  return (
+    value === "highlights" || value === "conversations" || value === "support"
+  );
+}
+
+export interface Reply {
+  id: string;
+  at: number;
+  actor: string;
+  root: string;
+  parent: string;
+  excerpt: string;
+  parent_excerpt: string;
+}
+
+export interface Receipt {
+  id: string;
+  at: number;
+  sats: number;
+  target: "profile" | "work" | "unknown";
+  target_id: string;
+}
+
+export type Evidence<T> =
+  | { status: "covered" | "observed"; count: number; items: T[] }
+  | { status: "pending" | "limited"; count: null; items: [] };
+
+export interface WeeklyEvidence {
+  pubkey: string;
+  start: number;
+  end: number;
+  revision: string;
+  coverage_start: number;
+  conversations: Evidence<Reply>;
+  support: Evidence<Receipt>;
+}
+
+export interface Activity {
+  id: string;
+  family: Family;
+  name: string;
+  events: number;
+  accounts: number;
+  sats: number;
+  buckets: number[];
+  activeDays: number;
+  latest: number;
+}
+
+export interface ReviewWindow {
+  timezone: string;
+  days: Array<{ startsAt: number; label: string }>;
+  start: number;
+  end: number;
+  label: string;
+}
+
+export const WEEKLY_RULE_VERSION = 1;
+
+export function weeklyActivities(
+  evidence: WeeklyEvidence,
+  window: ReviewWindow
+): Activity[] {
+  const groups = new Map<string, Reply[]>();
+  for (const reply of evidence.conversations.items) {
+    const group = groups.get(reply.root);
+    if (group) group.push(reply);
+    else groups.set(reply.root, [reply]);
+  }
+  const bucketsFor = <T extends { at: number }>(
+    items: T[],
+    measure: (item: T) => number
+  ) => {
+    const buckets = Array<number>(7).fill(0);
+    for (const item of items) {
+      const index = window.days.findLastIndex((day) => day.startsAt <= item.at);
+      if (index >= 0) buckets[index] = (buckets[index] ?? 0) + measure(item);
+    }
+    return buckets;
+  };
+  const activities = Array.from(groups, ([id, replies]): Activity => {
+    const buckets = bucketsFor(replies, () => 1);
+    const parent = replies.find((reply) => reply.parent === id) ?? replies[0];
+    return {
+      id,
+      family: "conversations",
+      name: parent?.parent_excerpt.trim()
+        ? parent.parent_excerpt.trim()
+        : "Nostr conversation",
+      buckets,
+      events: replies.length,
+      accounts: new Set(replies.map((reply) => reply.actor)).size,
+      sats: 0,
+      activeDays: buckets.filter(Boolean).length,
+      latest: Math.max(...replies.map((reply) => reply.at)),
+    };
+  });
+  const receipts = evidence.support.items;
+  if (receipts.length > 0) {
+    const buckets = bucketsFor(receipts, (receipt) => receipt.sats);
+    activities.push({
+      id: "support",
+      family: "support",
+      name: "Zaps received",
+      buckets,
+      events: receipts.length,
+      accounts: 0,
+      sats: buckets.reduce((total, number) => total + number, 0),
+      activeDays: buckets.filter(Boolean).length,
+      latest: Math.max(...receipts.map((receipt) => receipt.at)),
+    });
+  }
+  return activities;
+}
+
+export function selectWeeklyInsight(
+  activities: Activity[],
+  focus: Focus,
+  dismissed: string[],
+  allow: { conversations: boolean; support: boolean }
+) {
+  const ranked = activities.filter((item) => {
+    if (!allow[item.family] || dismissed.includes(item.id)) return false;
+    const signal = item.family === "support" ? item.events : item.accounts;
+    return signal >= (focus === item.family ? 1 : 2);
+  });
+  const newestFirst = (a: Activity, b: Activity) =>
+    b.latest - a.latest || a.id.localeCompare(b.id);
+  const recency = [...ranked].sort(newestFirst)[0]?.id ?? null;
+  ranked.sort(
+    (a, b) =>
+      Number(b.family === focus) - Number(a.family === focus) ||
+      Math.min(b.activeDays, 3) - Math.min(a.activeDays, 3) ||
+      newestFirst(a, b)
+  );
+  return { ranked, recency };
+}
+
+export function weeklyTotals(data: WeeklyEvidence, window: ReviewWindow) {
+  const countByDay = (items: Array<{ at: number; value: number }>) =>
+    window.days.map((day, index) => {
+      const end = window.days[index + 1]?.startsAt ?? window.end;
+      return items.reduce(
+        (total, item) =>
+          item.at >= day.startsAt && item.at < end ? total + item.value : total,
+        0
+      );
+    });
+  const replyDays =
+    data.conversations.count !== null
+      ? countByDay(
+          data.conversations.items.map((item) => ({ at: item.at, value: 1 }))
+        )
+      : null;
+  const satsDays =
+    data.support.count !== null
+      ? countByDay(
+          data.support.items.map((item) => ({ at: item.at, value: item.sats }))
+        )
+      : null;
+  return {
+    conversations: data.conversations.status,
+    support: data.support.status,
+    replyDays,
+    satsDays,
+    replies: data.conversations.count,
+    receipts: data.support.count,
+    sats: satsDays?.reduce((total, value) => total + value, 0) ?? null,
+  };
+}
+
+export type WeeklyTotals = ReturnType<typeof weeklyTotals>;
+
+export function weeklyAudience(current: Reply[], previous: Reply[] | null) {
+  const active = new Set(current.map((reply) => reply.actor));
+  if (!previous)
+    return { active: active.size, returning: null, onlyThisWeek: null };
+  const lastWeek = new Set(previous.map((reply) => reply.actor));
+  const returning = [...active].filter((actor) => lastWeek.has(actor)).length;
+  return {
+    active: active.size,
+    returning,
+    onlyThisWeek: active.size - returning,
+  };
+}

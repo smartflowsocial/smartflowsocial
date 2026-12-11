@@ -1,0 +1,518 @@
+import { createHash } from "node:crypto";
+
+import { z } from "zod";
+
+import { nostrmashRequest } from "~/features/nostrmash/api.server";
+import { isSubscriptionActiveForGating } from "~/features/payments";
+import { logInfo, logWarning } from "~/lib/error-logger.server";
+import { convertToHex } from "~/lib/nostr-conversion";
+
+import {
+  findWeeklyReview,
+  getAnalyticsUser,
+  hideWeeklyFinding,
+  claimWeeklyAnalytics,
+  finishWeeklyAnalytics,
+  listDueWeeklyAnalytics,
+  listPreviousWeeklyReviews,
+  requestWeeklyAnalytics,
+  listWeeklyDismissals,
+  pruneWeeklyAnalyticsHistory,
+  restoreWeeklyDismissals,
+  saveAnalyticsFocus,
+  saveWeeklyReview,
+} from "./data/weekly-review-store.server";
+import {
+  isFocus,
+  selectWeeklyInsight,
+  weeklyActivities,
+  weeklyAudience,
+  weeklyTotals,
+  WEEKLY_RULE_VERSION,
+  type Activity,
+  type Family,
+  type ReviewWindow,
+} from "./weekly-review";
+import { weeklyWindow } from "./weekly-window.server";
+
+const hex = z.string().regex(/^[0-9a-f]{64}$/);
+const instant = z.int().nonnegative();
+const reply = z.object({
+  id: hex,
+  at: instant,
+  actor: hex,
+  root: hex,
+  parent: hex,
+  excerpt: z.string().max(720),
+  parent_excerpt: z.string().max(720),
+});
+const receipt = z.object({
+  id: hex,
+  at: instant,
+  sats: z
+    .int()
+    .positive()
+    .max(Math.floor(Number.MAX_SAFE_INTEGER / 1000)),
+  target: z.enum(["profile", "work", "unknown"]),
+  target_id: z.union([hex, z.literal("")]),
+});
+function evidence<T extends z.ZodType>(item: T) {
+  return z.union([
+    z.object({
+      status: z.enum(["covered", "observed"]),
+      count: z.int().nonnegative(),
+      items: z.array(item).max(1000),
+    }),
+    z.object({
+      status: z.enum(["pending", "limited"]),
+      count: z.null(),
+      items: z.tuple([]),
+    }),
+  ]);
+}
+const weeklySchema = z.object({
+  pubkey: hex,
+  start: instant,
+  end: instant,
+  revision: hex,
+  coverage_start: instant,
+  conversations: evidence(reply),
+  support: evidence(receipt),
+});
+
+const REFRESH_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+const RETENTION_MS = 45 * REFRESH_MAX_AGE_MS;
+const PAGE_SIZE = 25;
+
+export function parseWeeklyEvidence(
+  body: unknown,
+  pubkey: string,
+  window: ReviewWindow
+) {
+  const parsed = weeklySchema.safeParse(body);
+  if (!parsed.success) return null;
+  const data = parsed.data;
+  if (
+    data.pubkey !== pubkey ||
+    data.start !== window.start ||
+    data.end !== window.end
+  )
+    return null;
+  for (const { status, count, items } of [data.conversations, data.support]) {
+    if (count === null) continue;
+    if (
+      (status === "covered" && data.coverage_start > window.start) ||
+      (status === "observed" && count === 0) ||
+      count !== items.length
+    )
+      return null;
+    const ids = new Set(items.map((item) => item.id));
+    if (
+      ids.size !== count ||
+      items.some((item) => item.at < window.start || item.at >= window.end)
+    )
+      return null;
+  }
+  return data;
+}
+
+export async function getAnalyticsAccount(userId: string) {
+  const [user, paid] = await Promise.all([
+    getAnalyticsUser(userId),
+    isSubscriptionActiveForGating(userId),
+  ]);
+  const pubkey = convertToHex(user?.npub);
+  if (!user || !pubkey || !hex.safeParse(pubkey).success) return null;
+  return {
+    pubkey,
+    paid,
+    timezone: user.timezone,
+    focus: isFocus(user.analyticsFocus)
+      ? user.analyticsFocus
+      : ("highlights" as const),
+  };
+}
+
+type AnalyticsAccount = NonNullable<
+  Awaited<ReturnType<typeof getAnalyticsAccount>>
+>;
+
+function reviewKey(window: ReviewWindow, paid: boolean) {
+  return `${window.start}:${window.end}:${paid ? "detailed" : "basic"}`;
+}
+
+async function refreshWeeklyReview(
+  userId: string,
+  account: AnalyticsAccount,
+  window: ReviewWindow,
+  background: boolean
+) {
+  const now = new Date();
+  const key = reviewKey(window, account.paid);
+  const lease = await claimWeeklyAnalytics(userId, key, now, background);
+  if (!lease) return;
+  let delayMinutes = 15;
+  try {
+    const params = new URLSearchParams({
+      start: String(window.start),
+      end: String(window.end),
+    });
+    const response = await nostrmashRequest(
+      `/api/v1/authors/${account.pubkey}/analytics/weekly?${params}`,
+      { timeoutMs: background ? 6500 : 1800 }
+    );
+    const data =
+      response?.status === 200
+        ? parseWeeklyEvidence(response.body, account.pubkey, window)
+        : null;
+    if (!data) {
+      logWarning("Weekly analytics evidence unavailable", {
+        userId,
+        status: response?.status,
+      });
+      return;
+    }
+    await saveWeeklyReview(
+      userId,
+      window,
+      data,
+      now,
+      account.paid ? undefined : weeklyTotals(data, window)
+    );
+    if (
+      data.conversations.status === "covered" &&
+      data.support.status === "covered"
+    ) {
+      delayMinutes = account.paid ? 60 : 360;
+    }
+  } catch (error) {
+    logWarning("Weekly analytics refresh failed", {
+      userId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  } finally {
+    await finishWeeklyAnalytics(
+      userId,
+      key,
+      lease,
+      new Date(now.getTime() + delayMinutes * 60_000)
+    );
+  }
+}
+
+export async function sweepWeeklyAnalytics(now = new Date()) {
+  const users = await listDueWeeklyAnalytics(now);
+  // Limit pressure on NostrMash even when many accounts become due together.
+  for (let offset = 0; offset < users.length; offset += 4) {
+    await Promise.all(
+      users.slice(offset, offset + 4).map(async ({ id }) => {
+        try {
+          const account = await getAnalyticsAccount(id);
+          if (!account) return;
+          await refreshWeeklyReview(
+            id,
+            account,
+            weeklyWindow(account.timezone, now),
+            true
+          );
+        } catch (error) {
+          logWarning("Weekly analytics account refresh failed", {
+            userId: id,
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
+      })
+    );
+  }
+}
+
+export function pruneAnalyticsHistory(now = new Date()) {
+  return pruneWeeklyAnalyticsHistory(
+    new Date(now.getTime() - RETENTION_MS),
+    new Date(now.getTime() - RETENTION_MS - 8 * REFRESH_MAX_AGE_MS)
+  );
+}
+
+async function findCurrentWeeklyReview(
+  userId: string,
+  account: AnalyticsAccount,
+  window: ReviewWindow,
+  now: Date
+) {
+  await requestWeeklyAnalytics(userId, reviewKey(window, account.paid), now);
+  const stored = await findWeeklyReview(userId, window, null, account.paid);
+  if (stored) return stored;
+  await refreshWeeklyReview(userId, account, window, false);
+  return findWeeklyReview(userId, window, null, account.paid);
+}
+
+const totalStatus = z.enum(["covered", "observed", "pending", "limited"]);
+const days = z.array(instant).length(7).nullable();
+const basicSchema = z.object({
+  conversations: totalStatus,
+  support: totalStatus,
+  replyDays: days,
+  satsDays: days,
+  replies: instant.nullable(),
+  receipts: instant.nullable(),
+  sats: instant.nullable(),
+});
+
+export async function loadBasicAnalytics(
+  userId: string,
+  account: AnalyticsAccount,
+  now = new Date()
+) {
+  const window = weeklyWindow(account.timezone, now);
+  const stored = await findCurrentWeeklyReview(userId, account, window, now);
+  const basic = basicSchema.safeParse(stored?.evidence);
+  // A recent paid snapshot can supply the free aggregates after a downgrade.
+  const previous = basic.success
+    ? null
+    : await findWeeklyReview(userId, window, null, true);
+  const previousEvidence = parseWeeklyEvidence(
+    previous?.evidence,
+    account.pubkey,
+    window
+  );
+  const totals = basic.success
+    ? basic.data
+    : previousEvidence
+      ? weeklyTotals(previousEvidence, window)
+      : null;
+  const checkedAt = stored?.checkedAt ?? previous?.checkedAt ?? null;
+  return {
+    window,
+    totals,
+    checkedAt: checkedAt?.toISOString() ?? null,
+    pubkey: account.pubkey,
+  };
+}
+
+export type BasicAnalyticsView = Awaited<ReturnType<typeof loadBasicAnalytics>>;
+
+async function loadAudience(
+  userId: string,
+  account: AnalyticsAccount,
+  window: ReviewWindow,
+  data: ReturnType<typeof parseWeeklyEvidence>,
+  includeComparison: boolean
+) {
+  if (data?.conversations.count == null) return null;
+  let previousReplies = null;
+  if (includeComparison && data.conversations.status === "covered") {
+    const previousWindow = weeklyWindow(
+      window.timezone,
+      new Date(window.start * 1000)
+    );
+    const previous = await findWeeklyReview(userId, previousWindow, null, true);
+    const evidence = parseWeeklyEvidence(
+      previous?.evidence,
+      account.pubkey,
+      previousWindow
+    );
+    if (evidence?.conversations.status === "covered") {
+      previousReplies = evidence.conversations.items;
+    }
+  }
+  return weeklyAudience(data.conversations.items, previousReplies);
+}
+
+export async function loadWeeklyReview(
+  userId: string,
+  account: AnalyticsAccount,
+  search: URLSearchParams,
+  now = new Date()
+) {
+  if (!account.paid)
+    throw new Response("Paid Analytics required", { status: 403 });
+  const currentWindow = weeklyWindow(account.timezone, now);
+  let window = currentWindow;
+  const review = search.get("review");
+  const section = search.get("view");
+  const detail: Family | "audience" | null =
+    section === "support" ||
+    section === "conversations" ||
+    section === "audience"
+      ? section
+      : null;
+  const page = Math.max(
+    1,
+    Math.min(40, Number.parseInt(search.get("page") ?? "", 10) || 1)
+  );
+  const snapshot = review
+    ? await findWeeklyReview(userId, window, review, true)
+    : await findCurrentWeeklyReview(userId, account, window, now);
+  if (review && !snapshot)
+    throw new Response("Weekly review unavailable", { status: 404 });
+  if (snapshot && review)
+    window = weeklyWindow(snapshot.timezone, snapshot.endAt);
+  const isHistorical = window.start < currentWindow.start;
+  const [hidden, past] = await Promise.all([
+    listWeeklyDismissals(userId, window.start),
+    detail ? [] : listPreviousWeeklyReviews(userId, currentWindow.start),
+  ]);
+  const data = parseWeeklyEvidence(snapshot?.evidence, account.pubkey, window);
+  const stale =
+    snapshot && !isHistorical
+      ? now.getTime() - snapshot.checkedAt.getTime() > REFRESH_MAX_AGE_MS
+      : false;
+  const dismissed = hidden.map((row) => row.candidate);
+  const allowed = {
+    conversations: !stale && data?.conversations.count != null,
+    support: !stale && data?.support.count != null,
+  };
+  const activities = data ? weeklyActivities(data, window) : [];
+  const { ranked, recency } = selectWeeklyInsight(
+    activities,
+    account.focus,
+    dismissed,
+    allowed
+  );
+  const [lead] = ranked;
+  const allReplies = data?.conversations.items ?? [];
+  const audience = await loadAudience(
+    userId,
+    account,
+    window,
+    data,
+    detail === "audience"
+  );
+  const root = search.get("thread");
+  const filteredReplies = root
+    ? allReplies.filter((item) => item.root === root)
+    : allReplies;
+  const receipts = data?.support.items ?? [];
+  const receiptTotals = { profile: 0, work: 0, unknown: 0 };
+  for (const item of receipts) receiptTotals[item.target] += item.sats;
+  const offset = (page - 1) * PAGE_SIZE;
+  const thread = root
+    ? (activities.find(
+        (item) => item.family === "conversations" && item.id === root
+      ) ?? null)
+    : null;
+  return {
+    window,
+    isHistorical,
+    history: past.map((row) => ({
+      id: row.id,
+      label: weeklyWindow(row.timezone, row.endAt).label,
+    })),
+    detail,
+    audience,
+    totals: detail && data ? weeklyTotals(data, window) : null,
+    page,
+    thread,
+    focus: account.focus,
+    pubkey: account.pubkey,
+    snapshot: snapshot?.id ?? null,
+    checkedAt: snapshot?.checkedAt.toISOString() ?? null,
+    capturedAt: snapshot?.capturedAt.toISOString() ?? null,
+    stale,
+    reviewState: lead
+      ? "finding"
+      : data?.conversations.status === "covered" &&
+          data.support.status === "covered" &&
+          !stale
+        ? "quiet"
+        : "pending",
+    lead: lead ?? null,
+    recency,
+    runnersUp: ranked.slice(1).map((item) => item.id),
+    hasHidden: dismissed.length > 0,
+    conversations: data?.conversations.status ?? "pending",
+    support: data?.support.status ?? "pending",
+    replyCount: data?.conversations.count ?? null,
+    threadCount:
+      data?.conversations.count != null
+        ? activities.filter((item) => item.family === "conversations").length
+        : null,
+    receiptCount: data?.support.count ?? null,
+    sats:
+      data?.support.count != null
+        ? receiptTotals.profile + receiptTotals.work + receiptTotals.unknown
+        : null,
+    receiptTotals,
+    replies:
+      detail === "conversations"
+        ? filteredReplies.slice(offset, offset + PAGE_SIZE)
+        : [],
+    receipts:
+      detail === "support" ? receipts.slice(offset, offset + PAGE_SIZE) : [],
+    hasNextPage:
+      (detail === "conversations" ? filteredReplies.length : receipts.length) >
+      offset + PAGE_SIZE,
+  };
+}
+
+export type WeeklyReviewView = Awaited<ReturnType<typeof loadWeeklyReview>>;
+
+export async function updateWeeklyReview(
+  userId: string,
+  account: AnalyticsAccount,
+  form: FormData
+) {
+  if (!account.paid) return false;
+  const intent = form.get("intent");
+  const start = weeklyWindow(account.timezone, new Date()).start;
+  if (intent === "focus") {
+    const focus = form.get("focus");
+    if (!isFocus(focus)) return false;
+    await saveAnalyticsFocus(userId, focus);
+    return true;
+  }
+  if (intent === "restore") {
+    await restoreWeeklyDismissals(userId, start);
+    return true;
+  }
+  if (
+    intent !== "hide" &&
+    intent !== "exposure" &&
+    intent !== "evidence" &&
+    intent !== "useful" &&
+    intent !== "irrelevant"
+  )
+    return false;
+  const current = await loadWeeklyReview(
+    userId,
+    account,
+    new URLSearchParams()
+  );
+  if (form.get("review") !== current.snapshot || current.snapshot === null)
+    return false;
+  if (intent === "hide") {
+    const candidate = current.lead?.id;
+    if (!candidate || form.get("candidate") !== candidate) return false;
+    await hideWeeklyFinding(userId, start, candidate);
+  }
+  logInfo("Weekly analytics interaction", {
+    userId,
+    week: current.window.start,
+    intent,
+    focus: current.focus,
+    section:
+      form.get("section") === "support"
+        ? "support"
+        : form.get("section") === "conversations"
+          ? "conversations"
+          : undefined,
+    candidate: anonymizeCandidate(current.lead),
+    review: current.snapshot,
+    recency: hashID(current.recency),
+    runnersUp: current.runnersUp.map((id) => hashID(id)),
+    rule: WEEKLY_RULE_VERSION,
+  });
+  return true;
+}
+
+function hashID(id: string | null) {
+  return id === null
+    ? null
+    : createHash("sha256").update(id).digest("hex").slice(0, 16);
+}
+
+function anonymizeCandidate(item: Activity | null) {
+  return item
+    ? { id: hashID(item.id), family: item.family, activeDays: item.activeDays }
+    : null;
+}

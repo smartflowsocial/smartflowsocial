@@ -30,12 +30,15 @@ export interface ObservationInput {
   repostCount: number | null;
   zapCount: number | null;
   zapMsats: bigint | null;
+  countSource: CountSource | null;
   missingFromIndex: boolean;
   checkedAt: Date;
 }
 
+export type CountSource = "NOSTRMASH" | "NOSTR_CACHE";
+
 export type SnapshotRead =
-  | { status: "counts"; counts: EventCountsSnapshot }
+  | { status: "counts"; counts: EventCountsSnapshot; source: CountSource }
   | { status: "missing" }
   | { status: "unavailable" };
 
@@ -68,8 +71,14 @@ export interface AnalyticsDirectory {
   oldestForSnapshot(
     userIds: string[],
     limit: number,
-    checkedBefore: Date
+    checkedBefore: Date,
+    prioritizeRecent?: boolean
   ): Promise<SnapshotTarget[]>;
+  claimSnapshot(
+    target: SnapshotTarget,
+    checkedAt: Date,
+    checkedBefore: Date
+  ): Promise<boolean>;
   appendObservation(row: ObservationInput): Promise<void>;
 }
 
@@ -173,11 +182,10 @@ async function discoverAuthorPage(
   source: PostAnalyticsSource,
   directory: AnalyticsDirectory,
   userId: string,
-  checkedAt: Date,
   forcedStream?: AuthorStream
 ): Promise<
   | { ok: false; reason: "no_pubkey" | "unavailable" }
-  | { ok: true; discovered: number; snapshotted: number }
+  | { ok: true; discovered: number }
 > {
   const pubkey = await directory.pubkeyHex(userId);
   if (!pubkey) return { ok: false, reason: "no_pubkey" };
@@ -194,24 +202,9 @@ async function discoverAuthorPage(
     });
     return { ok: false, reason: "unavailable" };
   }
-  let snapshotted = 0;
   for (const event of page.events) {
     const postId = await directory.postIdForEvent(userId, event.nostrEventId);
     await directory.upsertTracked({ userId, event, postId });
-    if (!event.counts) continue;
-    await directory.appendObservation({
-      userId,
-      nostrEventId: event.nostrEventId,
-      postId,
-      reactionCount: event.counts.reactionCount,
-      replyCount: event.counts.replyCount,
-      repostCount: event.counts.repostCount,
-      zapCount: event.counts.zapCount,
-      zapMsats: event.counts.zapMsats,
-      missingFromIndex: false,
-      checkedAt,
-    });
-    snapshotted += 1;
   }
   if (!forcedStream || (!previous?.nextCursor && !previous?.backfillComplete)) {
     const backfillComplete = pick.refresh || page.nextCursor === null;
@@ -220,15 +213,18 @@ async function discoverAuthorPage(
       backfillComplete,
     });
   }
-  return { ok: true, discovered: page.events.length, snapshotted };
+  return { ok: true, discovered: page.events.length };
 }
 
 async function snapshotOne(
   source: PostAnalyticsSource,
   directory: AnalyticsDirectory,
   target: SnapshotTarget,
-  checkedAt: Date
+  checkedAt: Date,
+  checkedBefore: Date
 ): Promise<"miss" | "snapshot" | "skip"> {
+  if (!(await directory.claimSnapshot(target, checkedAt, checkedBefore)))
+    return "skip";
   const snapshot = await source.readSnapshot(target.nostrEventId);
   if (snapshot.status === "unavailable") return "skip";
   const counts = snapshot.status === "counts" ? snapshot.counts : null;
@@ -239,6 +235,7 @@ async function snapshotOne(
     repostCount: counts?.repostCount ?? null,
     zapCount: counts?.zapCount ?? null,
     zapMsats: counts?.zapMsats ?? null,
+    countSource: snapshot.status === "counts" ? snapshot.source : null,
     missingFromIndex: snapshot.status === "missing",
     checkedAt,
   });
@@ -274,22 +271,24 @@ export async function collectUserPostAnalytics(
   const discovery =
     options.discover === false
       ? null
-      : await discoverAuthorPage(
-          source,
-          directory,
-          userId,
-          checkedAt,
-          options.stream
-        );
+      : await discoverAuthorPage(source, directory, userId, options.stream);
   const limit = Math.max(0, Math.floor(options.snapshotLimit));
+  const checkedBefore = options.checkedBefore ?? checkedAt;
   const targets = await directory.oldestForSnapshot(
     [userId],
     limit,
-    options.checkedBefore ?? checkedAt
+    checkedBefore,
+    true
   );
-  let snapshotted = discovery?.ok ? discovery.snapshotted : 0;
+  let snapshotted = 0;
   await mapPool(targets, options.concurrency ?? 4, async (target) => {
-    const outcome = await snapshotOne(source, directory, target, checkedAt);
+    const outcome = await snapshotOne(
+      source,
+      directory,
+      target,
+      checkedAt,
+      checkedBefore
+    );
     if (outcome === "snapshot") snapshotted += 1;
   });
   return {
@@ -363,18 +362,12 @@ export async function runPostAnalyticsSweep(
   await mapPool(discoverUsers, options.concurrency, async (userId) => {
     try {
       await directory.indexPublished(userId);
-      const discovered = await discoverAuthorPage(
-        source,
-        directory,
-        userId,
-        checkedAt
-      );
+      const discovered = await discoverAuthorPage(source, directory, userId);
       if (!discovered.ok) {
         result.skipped += 1;
         return;
       }
       result.discovered += discovered.discovered;
-      result.snapshotted += discovered.snapshotted;
     } catch {
       result.skipped += 1;
     }
@@ -389,7 +382,13 @@ export async function runPostAnalyticsSweep(
   );
   await mapPool(targets, options.concurrency, async (target) => {
     try {
-      const outcome = await snapshotOne(source, directory, target, checkedAt);
+      const outcome = await snapshotOne(
+        source,
+        directory,
+        target,
+        checkedAt,
+        checkedAt
+      );
       if (outcome === "miss") result.misses += 1;
       else if (outcome === "snapshot") result.snapshotted += 1;
       else result.skipped += 1;

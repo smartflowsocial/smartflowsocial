@@ -894,21 +894,12 @@ Reusable hashtag collections.
 - **In Queues**: Assign to queue
 - **Combining**: Use multiple presets
 
-### Post Analytics
+### Analytics
 
-Track post performance (if available).
-
-**Metrics:**
-
-- **Engagement**: Likes, replies, reposts
-- **Reach**: Views, impressions
-- **Timing**: Best posting times
-
-**Access:**
-
-- View in Posted section
-- Click on post for details
-- See engagement metrics
+Open **Analytics** in the dashboard for the latest completed week. All accounts can see direct
+replies, zap receipts, sats, and daily activity. Paid plans include detailed conversations, support
+and audience breakdowns, previous weekly reviews, and the Content ledger. Choose **History** on a
+post to review its saved measurements.
 
 ---
 
