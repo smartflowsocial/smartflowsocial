@@ -1,4 +1,5 @@
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense } from "react";
+import { Link } from "react-router";
 
 import { Button } from "~/components/ui/button";
 
@@ -18,14 +19,18 @@ export function PostAgeCurve({
   curve,
   checkpoints,
   metric,
+  requestedHorizon,
+  rangeLink,
 }: {
   curve: PostAgeComparison | null;
   checkpoints: Milestone[];
   metric: MilestoneMetric;
+  requestedHorizon: 48 | 720 | null;
+  rangeLink: (horizon: 48 | 720) => string;
 }) {
-  const [horizon, setHorizon] = useState<48 | 720>(
-    curve && (curve.series.points.at(-1)?.hour ?? 0) <= 48 ? 48 : 720
-  );
+  const horizon =
+    requestedHorizon ??
+    (curve && (curve.series.points.at(-1)?.hour ?? 0) <= 48 ? 48 : 720);
   const rows = postAgeRows(curve, checkpoints, metric, horizon);
   const latest = rows.findLast((row) => row.value !== null);
   const hasCohort = rows.some((row) => row.typical !== null);
@@ -33,7 +38,10 @@ export function PostAgeCurve({
   if (!curve && checkpoints.length === 0) return null;
 
   return (
-    <div className="border-border min-w-0 space-y-3 border-y py-4">
+    <div
+      id="post-age-curve"
+      className="border-border min-w-0 scroll-mt-24 space-y-3 border-y py-4"
+    >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h4 className="font-medium">Engagement by post age</h4>
         <div
@@ -42,24 +50,30 @@ export function PostAgeCurve({
           aria-label="Post age chart range"
         >
           <Button
-            type="button"
+            asChild
             size="sm"
             variant={horizon === 48 ? "default" : "outline"}
             className="min-h-11"
-            aria-pressed={horizon === 48}
-            onClick={() => setHorizon(48)}
           >
-            First 48 hours
+            <Link
+              to={rangeLink(48)}
+              aria-current={horizon === 48 ? "true" : undefined}
+            >
+              First 48 hours
+            </Link>
           </Button>
           <Button
-            type="button"
+            asChild
             size="sm"
             variant={horizon === 720 ? "default" : "outline"}
             className="min-h-11"
-            aria-pressed={horizon === 720}
-            onClick={() => setHorizon(720)}
           >
-            First 30 days
+            <Link
+              to={rangeLink(720)}
+              aria-current={horizon === 720 ? "true" : undefined}
+            >
+              First 30 days
+            </Link>
           </Button>
         </div>
       </div>

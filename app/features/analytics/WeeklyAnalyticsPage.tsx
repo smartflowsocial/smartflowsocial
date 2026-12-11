@@ -903,6 +903,12 @@ export function WeeklyAnalyticsPage({ data }: { data: WeeklyReviewView }) {
             </Link>
             <Link
               className="text-link focus-ring inline-flex min-h-11 items-center gap-2 text-sm font-medium"
+              to={`${ANALYTICS_PATH}?view=engagement`}
+            >
+              Engagement over time <ArrowRight size={16} aria-hidden />
+            </Link>
+            <Link
+              className="text-link focus-ring inline-flex min-h-11 items-center gap-2 text-sm font-medium"
               to={`${ANALYTICS_PATH}?view=content`}
               viewTransition
             >
