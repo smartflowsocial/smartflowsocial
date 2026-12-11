@@ -15,10 +15,14 @@ export default function PostAgeChart({
   rows,
   horizon,
   unit,
+  compare = false,
 }: {
-  rows: ReturnType<typeof postAgeRows>;
+  rows: Array<
+    ReturnType<typeof postAgeRows>[number] & { second?: number | null }
+  >;
   horizon: 48 | 720;
   unit: string;
+  compare?: boolean;
 }) {
   const scale = horizon === 48 ? 1 : 24;
   const ticks = horizon === 48 ? [6, 12, 24, 36, 48] : [24, 168, 336, 504, 720];
@@ -61,30 +65,46 @@ export default function PostAgeChart({
               fontSize: "0.75rem",
             }}
           />
-          <Area
-            dataKey="range"
-            name="Middle half of earlier notes"
-            unit={` ${unit}`}
-            fill="var(--color-brand)"
-            fillOpacity={0.18}
-            stroke="none"
-            connectNulls={false}
-            isAnimationActive={false}
-          />
-          <Line
-            dataKey="typical"
-            name="Earlier-note median"
-            unit={` ${unit}`}
-            stroke="var(--color-text-secondary)"
-            strokeDasharray="5 5"
-            strokeWidth={2}
-            dot={false}
-            connectNulls={false}
-            isAnimationActive={false}
-          />
+          {compare ? (
+            <Line
+              dataKey="second"
+              name="Second note"
+              unit={` ${unit}`}
+              stroke="var(--color-chart-2)"
+              strokeDasharray="5 5"
+              strokeWidth={2}
+              dot={{ r: 2, strokeWidth: 0, fill: "var(--color-chart-2)" }}
+              connectNulls={false}
+              isAnimationActive={false}
+            />
+          ) : (
+            <>
+              <Area
+                dataKey="range"
+                name="Middle half of earlier notes"
+                unit={` ${unit}`}
+                fill="var(--color-brand)"
+                fillOpacity={0.18}
+                stroke="none"
+                connectNulls={false}
+                isAnimationActive={false}
+              />
+              <Line
+                dataKey="typical"
+                name="Earlier-note median"
+                unit={` ${unit}`}
+                stroke="var(--color-text-secondary)"
+                strokeDasharray="5 5"
+                strokeWidth={2}
+                dot={false}
+                connectNulls={false}
+                isAnimationActive={false}
+              />
+            </>
+          )}
           <Line
             dataKey="value"
-            name="This note"
+            name={compare ? "First note" : "This note"}
             unit={` ${unit}`}
             stroke="var(--color-brand-strong)"
             strokeWidth={2.5}
