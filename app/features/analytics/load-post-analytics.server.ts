@@ -12,6 +12,7 @@ import {
   readContentMilestones,
   readContentPostAge,
 } from "./content-insights.server";
+import type { ContentPreview } from "./content-preview";
 import { readContentPreviews } from "./content-preview.server";
 import {
   getTrackedContent,
@@ -63,7 +64,7 @@ export interface PostAnalyticsPageData {
   /** The latest notes check got no answer from NostrMash. */
   indexUnavailable: boolean;
   notes: AnalyticsNoteView[];
-  previews: ReturnType<typeof readContentPreviews> | null;
+  previews: Record<string, ContentPreview>;
   filters: ContentFilters;
   dateError: string | null;
   queues: Awaited<ReturnType<typeof listContentQueues>>;
@@ -173,7 +174,8 @@ export async function loadPostAnalyticsPage(args: {
         args.pubkey,
         selected
           ? [selected.nostrEventId]
-          : notes.map((note) => note.nostrEventId)
+          : notes.map((note) => note.nostrEventId),
+        selected !== null
       )
     : null;
   const ids = new Set(notes.map((note) => note.nostrEventId));
@@ -253,7 +255,7 @@ export async function loadPostAnalyticsPage(args: {
     notesIndexChecked: noteViews.length > 0 || notesChecked,
     indexUnavailable: args.indexUnavailable === true && noteViews.length === 0,
     notes: noteViews,
-    previews,
+    previews: (await previews) ?? {},
     filters,
     dateError: range?.error ?? null,
     queues,

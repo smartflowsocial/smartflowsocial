@@ -1,12 +1,11 @@
-import { lazy, Suspense } from "react";
 import { Link } from "react-router";
 
 import { Button } from "~/components/ui/button";
 
 import type { Milestone, MilestoneMetric } from "./milestones";
 import { ageLabel, postAgeRows, type PostAgeComparison } from "./post-age";
+import { PostAgePlot } from "./PostAgePlot";
 
-const PostAgeChart = lazy(() => import("./PostAgeChart"));
 const count = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
 
 export function PostAgeCurve({
@@ -77,15 +76,7 @@ export function PostAgeCurve({
             {count.format(latest.value)} {metric} by {ageLabel(latest.hour)}
             {latest.covered ? "" : " · indexed observations"}
           </p>
-          <Suspense
-            fallback={
-              <div className="text-muted h-56 text-sm sm:h-64">
-                Loading chart…
-              </div>
-            }
-          >
-            <PostAgeChart rows={rows} horizon={horizon} unit={metric} />
-          </Suspense>
+          <PostAgePlot rows={rows} horizon={horizon} unit={metric} />
           {hasCohort ? (
             <ul className="text-muted flex flex-wrap gap-x-4 gap-y-1 text-xs">
               <li>

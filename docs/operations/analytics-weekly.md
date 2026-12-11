@@ -59,11 +59,12 @@ receipts.
   signed direct replies and quotes, keeps one evidence row per event, and shows up to six works.
   Quote addresses attach to the current edition. Counts and empty results describe indexed
   observations in the sampled catalog.
-- Content previews use one deferred NostrMash event batch per visible catalog page or open post.
-  SmartFlow checks the requested IDs and author before using the public captions, article titles,
-  media descriptions, and content warnings. Photo thumbnails load from the configured Blossom
-  origin. Other media uses a compact label, and the post counters are readable during a preview
-  refresh or upstream failure.
+- Content previews use one bounded NostrMash event batch per visible catalog page and a canonical
+  event read for the opened post. SmartFlow checks the requested IDs and author before using the
+  public captions, article titles, media descriptions, and content warnings. Photo thumbnails load
+  from a known Blossom origin. Other media uses a compact label. The initial page response includes
+  the preview and a chart that works before JavaScript is active. Upstream preview failures use the
+  catalog excerpt.
 - Compare two notes reads measurements for two events scoped to the current creator. The headline
   uses the latest age with a measurement for both. The chart and exact values keep each note’s
   unavailable points and observed coverage visible. Copied links recheck account and plan access.

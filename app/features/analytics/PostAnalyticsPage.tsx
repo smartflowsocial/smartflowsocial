@@ -1,6 +1,5 @@
 import { BarChart3, Image, Play } from "lucide-react";
-import { Suspense } from "react";
-import { Await, Form, Link, useSearchParams } from "react-router";
+import { Form, Link, useSearchParams } from "react-router";
 
 import { PageHeader } from "~/components/layout/PageHeader";
 import { Badge } from "~/components/ui/badge";
@@ -167,19 +166,8 @@ function NotePreview({
   excerpt: string;
   previews: PostAnalyticsPageData["previews"];
 }) {
-  const fallback = buildContentPreview(kind, excerpt);
-  if (!previews) return <PreviewBody preview={fallback} />;
   return (
-    <Suspense fallback={<PreviewBody preview={fallback} />}>
-      <Await
-        resolve={previews}
-        errorElement={<PreviewBody preview={fallback} />}
-      >
-        {(resolved: Record<string, ContentPreview>) => (
-          <PreviewBody preview={resolved[id] ?? fallback} />
-        )}
-      </Await>
-    </Suspense>
+    <PreviewBody preview={previews[id] ?? buildContentPreview(kind, excerpt)} />
   );
 }
 
