@@ -46,7 +46,7 @@ export function buildContentPreview(
   kind: number,
   content: string,
   tags: ReadonlyArray<readonly string[]> = [],
-  thumbnailOrigin: string | null = null
+  thumbnailOrigins: readonly string[] = []
 ): ContentPreview {
   const notice = tags.find((tag) => tag[0] === "content-warning");
   const base = kind === 30023 ? "Article" : "Note";
@@ -107,8 +107,8 @@ export function buildContentPreview(
   for (const [src, attachment] of attachments) {
     const url = safeURL(src);
     if (
-      thumbnailOrigin &&
-      url?.origin === thumbnailOrigin &&
+      url &&
+      thumbnailOrigins.includes(url.origin) &&
       attachment.format === "photo" &&
       /^\/[0-9a-f]{64}(?:\.(?:png|jpe?g|gif|webp|avif))?$/i.test(
         url.pathname
