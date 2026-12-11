@@ -1,7 +1,7 @@
-import { redirect, type LoaderFunctionArgs } from "react-router";
+import { redirectDocument, type LoaderFunctionArgs } from "react-router";
 
 export function loader({ url }: LoaderFunctionArgs) {
-  return redirect(`/dashboard/analytics${url.search}`);
+  return redirectDocument(`/dashboard/analytics${url.search}`);
 }
 
 export default function DashboardPostAnalyticsRedirect() {

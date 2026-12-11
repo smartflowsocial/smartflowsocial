@@ -2,9 +2,11 @@ import { isSubscriptionActiveForGating } from "~/features/payments/subscriptions
 import { env } from "~/lib/env.server";
 import { logWarning } from "~/lib/error-logger.server";
 
+import { getTrackedContent } from "./data/content-catalog.server";
 import { createAnalyticsDirectory } from "./data/post-analytics-store.server";
 import { createPostAnalyticsSource } from "./post-analytics-source.server";
 import {
+  collectTrackedSnapshot,
   collectUserPostAnalytics,
   runPostAnalyticsSweep,
   type SweepResult,
@@ -32,16 +34,41 @@ export function postAnalyticsConcurrency(): number {
 
 const VIEWER_SNAPSHOT_LIMIT = 4;
 const VIEWER_RETRY_MS = 15 * 60_000;
+const DETAIL_RETRY_MS = 60_000;
 
 /**
  * Check a bounded set of tracked notes when the viewer opens the page.
  */
 export async function collectViewerPostAnalytics(
-  userId: string
+  userId: string,
+  selected: string | null = null
 ): Promise<boolean> {
   try {
     if (!(await isSubscriptionActiveForGating(userId))) return false;
     const directory = createAnalyticsDirectory(isSubscriptionActiveForGating);
+    const source = createPostAnalyticsSource({
+      pageLimit: 30,
+      timeoutMs: 2_000,
+    });
+    if (selected) {
+      const target = await getTrackedContent(userId, selected);
+      if (target) {
+        const now = new Date(Date.now());
+        return (
+          (await collectTrackedSnapshot(
+            source,
+            directory,
+            {
+              userId,
+              nostrEventId: target.nostrEventId,
+              postId: target.postId,
+            },
+            now,
+            new Date(now.getTime() - DETAIL_RETRY_MS)
+          )) === "unavailable"
+        );
+      }
+    }
     const notesSync = await directory.getSync(userId, "notes");
     const checkedBefore = new Date(Date.now() - VIEWER_RETRY_MS);
     const discover =
@@ -50,18 +77,13 @@ export async function collectViewerPostAnalytics(
         !notesSync.nextCursor &&
         notesSync.updatedAt < checkedBefore.getTime());
     const concurrency = postAnalyticsConcurrency();
-    const result = await collectUserPostAnalytics(
-      createPostAnalyticsSource({ pageLimit: 30, timeoutMs: 2_000 }),
-      directory,
-      userId,
-      {
-        snapshotLimit: Math.min(VIEWER_SNAPSHOT_LIMIT, concurrency),
-        concurrency,
-        checkedBefore,
-        discover,
-        stream: "notes",
-      }
-    );
+    const result = await collectUserPostAnalytics(source, directory, userId, {
+      snapshotLimit: Math.min(VIEWER_SNAPSHOT_LIMIT, concurrency),
+      concurrency,
+      checkedBefore,
+      discover,
+      stream: "notes",
+    });
     return result.unavailable;
   } catch (error) {
     logWarning("Viewer post analytics collection failed", {

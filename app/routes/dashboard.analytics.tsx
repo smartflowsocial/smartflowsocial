@@ -93,7 +93,7 @@ export async function loader({ request, url }: LoaderFunctionArgs) {
       weekly: await loadWeeklyReview(userId, account, url.searchParams),
     };
   }
-  const indexUnavailable = await collectViewerPostAnalytics(userId);
+  const indexUnavailable = await collectViewerPostAnalytics(userId, selected);
   return {
     ...additionalViews,
     posts: await loadPostAnalyticsPage({
