@@ -21,6 +21,12 @@ export interface PostAgeComparison {
 const hourly = Array.from({ length: 48 }, (_, index) => index + 1);
 const daily = Array.from({ length: 28 }, (_, index) => (index + 3) * 24);
 
+export function ageLabel(hour: number) {
+  if (hour < 24) return `${hour} ${hour === 1 ? "hour" : "hours"}`;
+  if (hour % 24 === 0) return `${hour / 24} ${hour === 24 ? "day" : "days"}`;
+  return `${hour} hours`;
+}
+
 export const isPostAgeCheckpoint = (hour: number) =>
   Number.isInteger(hour) &&
   ((hour >= 1 && hour <= 48) || (hour >= 72 && hour <= 720 && hour % 24 === 0));

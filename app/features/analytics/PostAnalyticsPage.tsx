@@ -223,6 +223,14 @@ export function PostAnalyticsPage({ data }: { data: PostAnalyticsPageData }) {
         title="Content analytics"
         subtitle="Engagement on your public notes and articles."
       />
+      {data.history ? null : (
+        <Link
+          className="text-link focus-ring inline-flex min-h-11 w-fit items-center text-sm font-medium"
+          to="/dashboard/analytics?view=compare"
+        >
+          Compare two notes
+        </Link>
+      )}
 
       {data.collectionActive ? (
         <p className="text-muted text-sm">
@@ -267,6 +275,14 @@ export function PostAnalyticsPage({ data }: { data: PostAnalyticsPageData }) {
             >
               Open in NostrMash
             </a>
+            {data.history.kind === 1 ? (
+              <Link
+                className="text-link focus-ring inline-flex min-h-11 items-center text-sm font-medium"
+                to={`/dashboard/analytics?view=compare&left=${data.history.nostrEventId}`}
+              >
+                Compare with another note
+              </Link>
+            ) : null}
           </div>
           <ContentMilestones
             history={data.history}

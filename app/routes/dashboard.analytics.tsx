@@ -7,12 +7,14 @@ import {
   type ShouldRevalidateFunctionArgs,
 } from "react-router";
 
+import { AnalyticsComparePage } from "~/features/analytics/AnalyticsComparePage";
 import { AnalyticsConversationsPage } from "~/features/analytics/AnalyticsConversationsPage";
 import { AnalyticsEngagementPage } from "~/features/analytics/AnalyticsEngagementPage";
 import { AnalyticsPatternsPage } from "~/features/analytics/AnalyticsPatternsPage";
 import { AnalyticsPublishingPage } from "~/features/analytics/AnalyticsPublishingPage";
 import { AnalyticsResurfacedPage } from "~/features/analytics/AnalyticsResurfacedPage";
 import { AnalyticsTrendsPage } from "~/features/analytics/AnalyticsTrendsPage";
+import { loadNoteComparison } from "~/features/analytics/compare-notes.server";
 import { readContentFilters } from "~/features/analytics/content-catalog";
 import { createAnalyticsFollowUp } from "~/features/analytics/content-insights.server";
 import { loadContentPatterns } from "~/features/analytics/content-patterns.server";
@@ -44,6 +46,7 @@ export async function loader({ request, url }: LoaderFunctionArgs) {
     throw new Response("Analytics account unavailable", { status: 404 });
   const additionalViews = {
     activity: null,
+    comparison: null,
     resurfaced: null,
     engagement: null,
     trends: null,
@@ -83,6 +86,16 @@ export async function loader({ request, url }: LoaderFunctionArgs) {
       engagement: await loadEngagementCalendar(
         account.pubkey,
         account.timezone,
+        url.searchParams
+      ),
+    };
+  }
+  if (view === "compare") {
+    return {
+      ...additionalViews,
+      comparison: await loadNoteComparison(
+        userId,
+        account.pubkey,
         url.searchParams
       ),
     };
@@ -197,6 +210,7 @@ export default function DashboardAnalyticsRoute() {
   const data = useLoaderData<typeof loader>();
   if (data.trends) return <AnalyticsTrendsPage data={data.trends} />;
   if (data.activity) return <AnalyticsConversationsPage data={data.activity} />;
+  if (data.comparison) return <AnalyticsComparePage data={data.comparison} />;
   if (data.resurfaced)
     return <AnalyticsResurfacedPage data={data.resurfaced} />;
   if (data.engagement)

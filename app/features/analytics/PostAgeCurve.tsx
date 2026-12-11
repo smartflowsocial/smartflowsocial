@@ -4,16 +4,10 @@ import { Link } from "react-router";
 import { Button } from "~/components/ui/button";
 
 import type { Milestone, MilestoneMetric } from "./milestones";
-import { postAgeRows, type PostAgeComparison } from "./post-age";
+import { ageLabel, postAgeRows, type PostAgeComparison } from "./post-age";
 
 const PostAgeChart = lazy(() => import("./PostAgeChart"));
 const count = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
-
-function ageLabel(hour: number) {
-  if (hour < 24) return `${hour} ${hour === 1 ? "hour" : "hours"}`;
-  if (hour % 24 === 0) return `${hour / 24} ${hour === 24 ? "day" : "days"}`;
-  return `${hour} hours`;
-}
 
 export function PostAgeCurve({
   curve,
