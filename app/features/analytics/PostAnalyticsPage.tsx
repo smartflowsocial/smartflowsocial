@@ -19,6 +19,7 @@ import {
   type Milestone,
   type MilestoneMetric,
 } from "./milestones";
+import { PostAgeCurve } from "./PostAgeCurve";
 
 function kindLabel(kind: number): string {
   if (kind === 1) return "Note";
@@ -609,7 +610,7 @@ function ContentMilestones({
       <h3 className="text-h3">Performance at the same age</h3>
       <div className="grid gap-3 sm:grid-cols-3">
         <label className="text-sm">
-          Post age
+          Comparison age
           <select
             className={filterInput}
             value={hours}
@@ -655,6 +656,13 @@ function ContentMilestones({
           </select>
         </label>
       </div>
+      <PostAgeCurve
+        curve={history.postAge}
+        checkpoints={history.milestones.filter(
+          (row) => row.id === history.nostrEventId
+        )}
+        metric={metric}
+      />
       {view ? (
         <div className="space-y-3" aria-live="polite">
           <div className="grid gap-3 sm:grid-cols-2">

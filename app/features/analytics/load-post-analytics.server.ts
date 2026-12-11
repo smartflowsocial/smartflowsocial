@@ -10,6 +10,7 @@ import {
   loadContentIdeas,
   readContentDistribution,
   readContentMilestones,
+  readContentPostAge,
 } from "./content-insights.server";
 import {
   getTrackedContent,
@@ -72,6 +73,7 @@ export interface PostAnalyticsPageData {
     points: AnalyticsHistoryPoint[];
     distribution: Awaited<ReturnType<typeof readContentDistribution>>;
     milestones: Awaited<ReturnType<typeof readContentMilestones>>;
+    postAge: Awaited<ReturnType<typeof readContentPostAge>>;
     canRecycle: boolean;
     followUps: Array<{
       id: string;
@@ -160,14 +162,19 @@ export async function loadPostAnalyticsPage(args: {
 
   let history: PostAnalyticsPageData["history"] = null;
   if (selected) {
-    const [points, distribution, milestones, linked] = await Promise.all([
-      listPerformanceObservations(args.userId, selected.nostrEventId),
-      readContentDistribution(args.userId, selected.nostrEventId),
-      args.pubkey && selected.kind === 1
-        ? readContentMilestones(args.pubkey, selected.nostrEventId)
-        : [],
-      listAnalyticsFollowUps(args.userId, selected.nostrEventId),
-    ]);
+    const originalNote = selected.kind === 1 ? args.pubkey : undefined;
+    const [points, distribution, milestones, postAge, linked] =
+      await Promise.all([
+        listPerformanceObservations(args.userId, selected.nostrEventId),
+        readContentDistribution(args.userId, selected.nostrEventId),
+        originalNote
+          ? readContentMilestones(originalNote, selected.nostrEventId)
+          : [],
+        originalNote
+          ? readContentPostAge(originalNote, selected.nostrEventId)
+          : null,
+        listAnalyticsFollowUps(args.userId, selected.nostrEventId),
+      ]);
     const linkedMeasurements =
       args.pubkey && linked.some((post) => post.nostrEventId)
         ? await readContentMilestones(args.pubkey)
@@ -177,6 +184,7 @@ export async function loadPostAnalyticsPage(args: {
       contentExcerpt: selected.contentExcerpt,
       distribution,
       milestones,
+      postAge,
       canRecycle: selected.post?.isRecyclable === true,
       followUps: linked.map((post) => {
         const observed = post.nostrEventId

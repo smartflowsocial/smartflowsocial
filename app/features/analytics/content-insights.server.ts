@@ -10,6 +10,7 @@ import {
   linkAnalyticsDraft,
   listContentAcks,
 } from "./data/content-catalog.server";
+import { isPostAgeCheckpoint } from "./post-age";
 
 const eventId = z.string().regex(/^[0-9a-f]{64}$/);
 const seenOn = z.object({
@@ -154,4 +155,67 @@ export async function readContentMilestones(pubkey: string, selected = "") {
     parsed.data.selected === selected
     ? parsed.data.items
     : [];
+}
+
+const agePoint = z.object({
+  hour: z.int().refine(isPostAgeCheckpoint),
+  covered: z.boolean(),
+  replies: z.int().nonnegative(),
+  reactions: z.int().nonnegative(),
+  reposts: z.int().nonnegative(),
+  zaps: z.int().nonnegative(),
+  sats: z.int().nonnegative(),
+});
+
+const ageSeries = z.object({
+  id: eventId,
+  created_at: z.int().positive(),
+  format: z.enum(["text", "image", "link", "video"]),
+  captured_at: z.iso.datetime({ offset: true }).nullable(),
+  points: z
+    .array(agePoint)
+    .max(76)
+    .refine((points) =>
+      points.every(
+        (point, index) =>
+          index === 0 || point.hour > (points[index - 1]?.hour ?? 0)
+      )
+    ),
+});
+
+export async function readContentPostAge(pubkey: string, selected: string) {
+  const response = await nostrmashRequest(
+    `/api/v1/authors/${pubkey}/analytics/post-age?event=${selected}`,
+    { timeoutMs: 2000 }
+  );
+  const parsed = z
+    .object({
+      pubkey: eventId,
+      series: ageSeries,
+      peers: z.array(ageSeries).max(24),
+    })
+    .safeParse(response?.status === 200 ? response.body : null);
+  if (
+    !parsed.success ||
+    parsed.data.pubkey !== pubkey ||
+    parsed.data.series.id !== selected
+  )
+    return null;
+  const { series, peers } = parsed.data;
+  return {
+    series,
+    peers: [
+      ...new Map(
+        peers
+          .filter(
+            (peer) =>
+              peer.id !== series.id &&
+              peer.format === series.format &&
+              peer.created_at < series.created_at &&
+              peer.created_at >= series.created_at - 90 * 86_400
+          )
+          .map((peer) => [peer.id, peer])
+      ).values(),
+    ],
+  };
 }
