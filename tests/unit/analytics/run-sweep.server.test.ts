@@ -7,6 +7,7 @@ import {
   runPaidPostAnalyticsSweep,
 } from "~/features/analytics/run-sweep.server";
 import {
+  collectTrackedSnapshot,
   collectUserPostAnalytics,
   runPostAnalyticsSweep,
   type AnalyticsDirectory,
@@ -15,6 +16,7 @@ import { isSubscriptionActiveForGating } from "~/features/payments/subscriptions
 
 const fixtures = vi.hoisted(() => ({
   directory: { getSync: vi.fn<AnalyticsDirectory["getSync"]>() },
+  getTrackedContent: vi.fn(),
   source: {},
   env: {
     POST_ANALYTICS_BATCH_SIZE: undefined as string | undefined,
@@ -22,6 +24,9 @@ const fixtures = vi.hoisted(() => ({
   },
 }));
 
+vi.mock("~/features/analytics/data/content-catalog.server", () => ({
+  getTrackedContent: fixtures.getTrackedContent,
+}));
 vi.mock("~/features/analytics/data/post-analytics-store.server", () => ({
   createAnalyticsDirectory: vi.fn(() => fixtures.directory),
 }));
@@ -29,6 +34,7 @@ vi.mock("~/features/analytics/post-analytics-source.server", () => ({
   createPostAnalyticsSource: vi.fn(() => fixtures.source),
 }));
 vi.mock("~/features/analytics/sweep", () => ({
+  collectTrackedSnapshot: vi.fn(),
   collectUserPostAnalytics: vi.fn(),
   runPostAnalyticsSweep: vi.fn(),
 }));
@@ -110,6 +116,43 @@ describe("post analytics entry points", () => {
     await expect(collectViewerPostAnalytics("viewer")).resolves.toBe(false);
     expect(createAnalyticsDirectory).not.toHaveBeenCalled();
     expect(collect).not.toHaveBeenCalled();
+  });
+
+  it("refreshes the selected tracked note ahead of the catalog batch", async () => {
+    fixtures.getTrackedContent.mockResolvedValueOnce({
+      nostrEventId: "selected",
+      postId: "post",
+    });
+    vi.mocked(collectTrackedSnapshot).mockResolvedValueOnce("snapshot");
+
+    await expect(
+      collectViewerPostAnalytics("viewer", "selected")
+    ).resolves.toBe(false);
+
+    expect(fixtures.getTrackedContent).toHaveBeenCalledWith(
+      "viewer",
+      "selected"
+    );
+    expect(collectTrackedSnapshot).toHaveBeenCalledWith(
+      fixtures.source,
+      fixtures.directory,
+      { userId: "viewer", nostrEventId: "selected", postId: "post" },
+      now,
+      new Date(now.getTime() - 60_000)
+    );
+    expect(collect).not.toHaveBeenCalled();
+  });
+
+  it("leaves untracked events out of the selected-note refresh", async () => {
+    fixtures.getTrackedContent.mockResolvedValueOnce(null);
+    fixtures.directory.getSync.mockResolvedValue(null);
+
+    await expect(
+      collectViewerPostAnalytics("viewer", "other-account-event")
+    ).resolves.toBe(false);
+
+    expect(collectTrackedSnapshot).not.toHaveBeenCalled();
+    expect(collect).toHaveBeenCalledOnce();
   });
 
   it("reports a failed collection so the page can still load stored analytics", async () => {
