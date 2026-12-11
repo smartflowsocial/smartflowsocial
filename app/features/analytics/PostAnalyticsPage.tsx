@@ -1,15 +1,24 @@
 import { BarChart3 } from "lucide-react";
-import { Link } from "react-router";
+import { useState } from "react";
+import { Form, Link } from "react-router";
 
 import { PageHeader } from "~/components/layout/PageHeader";
 import { Badge } from "~/components/ui/badge";
+import { Button } from "~/components/ui/button";
 import { EmptyState } from "~/components/ui/empty-state";
 
+import { contentUrl } from "./content-catalog";
 import type {
   AnalyticsCountView,
   AnalyticsNoteView,
   PostAnalyticsPageData,
 } from "./load-post-analytics.server";
+import {
+  milestoneMetrics,
+  sameAgeComparison,
+  type Milestone,
+  type MilestoneMetric,
+} from "./milestones";
 
 function kindLabel(kind: number): string {
   if (kind === 1) return "Note";
@@ -130,7 +139,7 @@ export function PostAnalyticsPage({ data }: { data: PostAnalyticsPageData }) {
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-6">
       <PageHeader
         variant="library"
-        title="Analytics"
+        title="Content analytics"
         subtitle="Engagement on your public notes and articles."
       />
 
@@ -146,98 +155,41 @@ export function PostAnalyticsPage({ data }: { data: PostAnalyticsPageData }) {
         </p>
       )}
 
-      {data.notes.length === 0 ? (
-        <EmptyState
-          icon={<BarChart3 />}
-          title={
-            data.collectionActive ? "Nothing indexed yet" : "No saved analytics"
-          }
-          description={
-            data.collectionActive
-              ? data.indexUnavailable
-                ? "NostrMash did not answer, so this profile was not indexed. Open the page again once it is back."
-                : data.notesIndexChecked
-                  ? "NostrMash has no notes or articles listed for this profile."
-                  : "The next check will list notes and articles NostrMash still has for this profile."
-              : "A paid plan collects this history. This account has no saved checks."
-          }
-        />
-      ) : (
-        <>
-          <div className="flex flex-col gap-3 md:hidden">
-            {data.notes.map((note) => (
-              <article
-                key={note.nostrEventId}
-                className="border-border flex flex-col gap-3 rounded-lg border p-3"
-                data-testid={`analytics-note-${note.status}`}
-              >
-                <NoteSummary note={note} />
-                <CountGrid status={note.status} counts={note.counts} />
-                <Link
-                  className="text-link text-xs"
-                  to={`/dashboard/analytics?event=${note.nostrEventId}`}
-                  prefetch="intent"
-                >
-                  History
-                </Link>
-              </article>
-            ))}
-          </div>
-          <div className="border-border hidden overflow-x-auto rounded-lg border md:block">
-            <table className="w-full min-w-[720px] text-left text-sm">
-              <thead className="bg-surface-hover text-muted">
-                <tr>
-                  <th className="px-3 py-2 font-medium">Post</th>
-                  <th className="px-3 py-2 font-medium">Reactions</th>
-                  <th className="px-3 py-2 font-medium">Replies</th>
-                  <th className="px-3 py-2 font-medium">Reposts</th>
-                  <th className="px-3 py-2 font-medium">Zaps</th>
-                  <th className="px-3 py-2 font-medium">Sats</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.notes.map((note) => (
-                  <tr
-                    key={note.nostrEventId}
-                    className="border-border border-t align-top"
-                    data-testid={`analytics-note-${note.status}`}
-                  >
-                    <td className="px-3 py-3">
-                      <NoteSummary note={note} />
-                      <Link
-                        className="text-link mt-1 inline-block text-xs"
-                        to={`/dashboard/analytics?event=${note.nostrEventId}`}
-                        prefetch="intent"
-                      >
-                        History
-                      </Link>
-                    </td>
-                    <CountCells status={note.status} counts={note.counts} />
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </>
-      )}
-
+      <ContentFilters data={data} />
+      {data.showIdeas ? <RecycleIdeas data={data} /> : null}
+      {data.selectionMissing ? (
+        <p className="text-muted text-sm">
+          This event is unavailable in your catalog.
+        </p>
+      ) : null}
       {data.history ? (
         <section
           className="flex flex-col gap-3"
           data-testid="analytics-history"
         >
           <div className="flex items-baseline justify-between gap-3">
-            <h2 className="text-h3">Stored history</h2>
-            <Link
-              className="text-link text-sm"
-              to="/dashboard/analytics?view=content"
-            >
+            <h2 className="text-h3">Post history</h2>
+            <Link className="text-link text-sm" to={contentUrl(data.filters)}>
               Close
             </Link>
           </div>
           <p className="text-muted max-w-2xl text-sm">
             {data.history.contentExcerpt || "No text"}
           </p>
+          <div className="flex flex-wrap items-center gap-3">
+            <a
+              className="text-link focus-ring text-sm"
+              href={`https://nostrmash.com/notes/${data.history.nostrEventId}`}
+            >
+              Open in NostrMash
+            </a>
+          </div>
+          <ContentMilestones
+            history={data.history}
+            key={data.history.nostrEventId}
+          />
+          <FollowUps history={data.history} />
+          <Distribution data={data.history.distribution} />
           {data.history.points.length === 0 ? (
             <p className="text-sm">Not collected yet</p>
           ) : (
@@ -295,6 +247,574 @@ export function PostAnalyticsPage({ data }: { data: PostAnalyticsPageData }) {
           )}
         </section>
       ) : null}
+      {!data.history ? (
+        data.notes.length === 0 ? (
+          <EmptyState
+            icon={<BarChart3 />}
+            title={
+              data.collectionActive
+                ? "Nothing indexed yet"
+                : "No saved analytics"
+            }
+            description={
+              data.collectionActive
+                ? data.indexUnavailable
+                  ? "NostrMash did not answer, so this profile was not indexed. Open the page again once it is back."
+                  : data.notesIndexChecked
+                    ? "NostrMash has no notes or articles listed for this profile."
+                    : "The next check will list notes and articles NostrMash still has for this profile."
+                : "A paid plan collects this history. This account has no saved checks."
+            }
+          />
+        ) : (
+          <>
+            <div className="flex flex-col gap-3 md:hidden">
+              {data.notes.map((note) => (
+                <article
+                  key={note.nostrEventId}
+                  className="border-border flex flex-col gap-3 rounded-lg border p-3"
+                  data-testid={`analytics-note-${note.status}`}
+                >
+                  <NoteSummary note={note} />
+                  <CountGrid status={note.status} counts={note.counts} />
+                  <Link
+                    className="text-link text-xs"
+                    to={contentUrl(data.filters, { event: note.nostrEventId })}
+                    prefetch="intent"
+                  >
+                    History
+                  </Link>
+                </article>
+              ))}
+            </div>
+            <div className="border-border hidden overflow-x-auto rounded-lg border md:block">
+              <table className="w-full min-w-[720px] text-left text-sm">
+                <thead className="bg-surface-hover text-muted">
+                  <tr>
+                    <th className="px-3 py-2 font-medium">Post</th>
+                    <th className="px-3 py-2 font-medium">Reactions</th>
+                    <th className="px-3 py-2 font-medium">Replies</th>
+                    <th className="px-3 py-2 font-medium">Reposts</th>
+                    <th className="px-3 py-2 font-medium">Zaps</th>
+                    <th className="px-3 py-2 font-medium">Sats</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.notes.map((note) => (
+                    <tr
+                      key={note.nostrEventId}
+                      className="border-border border-t align-top"
+                      data-testid={`analytics-note-${note.status}`}
+                    >
+                      <td className="px-3 py-3">
+                        <NoteSummary note={note} />
+                        <Link
+                          className="text-link mt-1 inline-block text-xs"
+                          to={contentUrl(data.filters, {
+                            event: note.nostrEventId,
+                          })}
+                          prefetch="intent"
+                        >
+                          History
+                        </Link>
+                      </td>
+                      <CountCells status={note.status} counts={note.counts} />
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )
+      ) : null}
+
+      {!data.history ? <ContentPagination data={data} /> : null}
     </div>
+  );
+}
+
+const filterInput =
+  "border-border bg-surface focus-ring min-h-11 w-full rounded-lg border px-3 text-sm";
+
+function ContentFilters({ data }: { data: PostAnalyticsPageData }) {
+  const { filters } = data;
+  return (
+    <div className="space-y-3">
+      <Form
+        method="get"
+        className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[2fr_1fr_1fr_1fr_auto]"
+        key={JSON.stringify(filters)}
+      >
+        <input type="hidden" name="view" value="content" />
+        <label className="text-sm">
+          Search previews
+          <input
+            type="search"
+            className={filterInput}
+            name="q"
+            maxLength={100}
+            defaultValue={filters.query}
+          />
+        </label>
+        <label className="text-sm">
+          Format
+          <select
+            className={filterInput}
+            name="format"
+            defaultValue={filters.format}
+          >
+            <option value="">All formats</option>
+            <option value="note">Notes</option>
+            <option value="article">Articles</option>
+          </select>
+        </label>
+        <label className="text-sm">
+          Queue
+          <select
+            className={filterInput}
+            name="queue"
+            defaultValue={filters.queue}
+          >
+            <option value="">All queues</option>
+            {data.queues.map((queue) => (
+              <option key={queue.id} value={queue.id}>
+                {queue.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="text-sm">
+          Sort
+          <select
+            className={filterInput}
+            name="sort"
+            defaultValue={filters.sort}
+          >
+            <option value="newest">Newest</option>
+            <option value="oldest">Oldest</option>
+            <option value="replies">Replies</option>
+            <option value="reactions">Reactions</option>
+            <option value="reposts">Reposts</option>
+            <option value="sats">Sats</option>
+          </select>
+        </label>
+        <div className="grid grid-cols-2 gap-3 sm:col-span-2 lg:col-start-1 lg:row-start-2">
+          <label className="min-w-0 text-sm">
+            Published from
+            <input
+              type="date"
+              name="from"
+              className={filterInput}
+              defaultValue={filters.from}
+            />
+          </label>
+          <label className="min-w-0 text-sm">
+            Published through
+            <input
+              type="date"
+              name="to"
+              className={filterInput}
+              defaultValue={filters.to}
+            />
+          </label>
+        </div>
+        <Button type="submit" className="min-h-11 self-end">
+          Apply filters
+        </Button>
+      </Form>
+      {data.dateError ? (
+        <p role="alert" className="text-sm">
+          {data.dateError}
+        </p>
+      ) : null}
+      <div className="flex flex-wrap gap-4">
+        <a
+          className="text-link focus-ring text-sm"
+          href={contentUrl(filters, { export: true })}
+        >
+          Export filtered content
+        </a>
+        <Link
+          className="text-link focus-ring text-sm"
+          to="/dashboard/analytics?view=recycle"
+        >
+          Find posts to revisit
+        </Link>
+      </div>
+    </div>
+  );
+}
+
+function ContentPagination({ data }: { data: PostAnalyticsPageData }) {
+  if (data.filters.page === 1 && !data.hasMore) return null;
+  return (
+    <nav className="flex items-center gap-4 text-sm" aria-label="Content pages">
+      {data.filters.page > 1 ? (
+        <Link
+          className="text-link focus-ring"
+          to={contentUrl(data.filters, { page: data.filters.page - 1 })}
+        >
+          Previous page
+        </Link>
+      ) : null}
+      <span>Page {data.filters.page}</span>
+      {data.hasMore ? (
+        <Link
+          className="text-link focus-ring"
+          to={contentUrl(data.filters, { page: data.filters.page + 1 })}
+        >
+          Next page
+        </Link>
+      ) : null}
+    </nav>
+  );
+}
+
+function RecycleIdeas({ data }: { data: PostAnalyticsPageData }) {
+  return (
+    <section className="border-border bg-surface space-y-3 rounded-xl border p-4">
+      <h2 className="text-h3">Posts to revisit</h2>
+      <p className="text-muted text-sm">
+        NostrMash ranks these older notes using indexed engagement in the last
+        30 days.
+      </p>
+      {data.ideas === null ? (
+        <p className="text-sm">Candidate data is unavailable.</p>
+      ) : data.ideas.length === 0 ? (
+        <p className="text-sm">No candidates matched the current window.</p>
+      ) : (
+        <ul className="divide-border divide-y">
+          {data.ideas.map((idea) => (
+            <li className="space-y-1 py-3" key={idea.event_id}>
+              <Link
+                className="text-link focus-ring line-clamp-2 wrap-anywhere"
+                to={contentUrl(data.filters, { event: idea.event_id })}
+              >
+                {idea.content || "Open note"}
+              </Link>
+              <p className="text-muted text-xs">
+                {new Date(idea.created_at * 1000).toISOString().slice(0, 10)} ·{" "}
+                {idea.reply_count} replies · {Math.floor(idea.zap_msats / 1000)}{" "}
+                sats
+              </p>
+            </li>
+          ))}
+        </ul>
+      )}
+      <Link
+        className="text-link focus-ring text-sm"
+        to="/dashboard/recyclables"
+      >
+        Open your recycling queue
+      </Link>
+    </section>
+  );
+}
+
+function Distribution({
+  data,
+}: {
+  data: NonNullable<PostAnalyticsPageData["history"]>["distribution"];
+}) {
+  return (
+    <section
+      className="border-border space-y-3 rounded-lg border p-4"
+      aria-label="Relay distribution"
+    >
+      <h3 className="font-medium">Relay distribution</h3>
+      <div className="grid gap-4 md:grid-cols-2">
+        <RelayEvidence
+          title="Latest SFS publish responses"
+          empty="No saved publish responses for this event."
+          rows={data.sends}
+        />
+        <RelayEvidence
+          title="Public sightings from NostrMash"
+          empty={
+            data.sightings
+              ? "No indexed relay sightings."
+              : "Relay sightings are unavailable."
+          }
+          rows={data.sightings ?? []}
+        />
+      </div>
+    </section>
+  );
+}
+
+function RelayEvidence({
+  title,
+  empty,
+  rows,
+}: {
+  title: string;
+  empty: string;
+  rows: Array<{ url: string; at: string; status?: string }>;
+}) {
+  const labels: Record<string, string> = {
+    ACCEPTED: "Accepted",
+    FAILED: "Failed",
+    PENDING: "No response recorded",
+    TIMEOUT: "Timed out",
+  };
+  return (
+    <div className="min-w-0">
+      <h4 className="text-sm font-medium">{title}</h4>
+      {rows.length ? (
+        <ul className="divide-border divide-y text-sm">
+          {rows.map((row) => (
+            <li key={`${row.url}:${row.at}`} className="py-2">
+              <p className="wrap-anywhere">{row.url}</p>
+              <p className="text-muted text-xs">
+                {row.status ? `${labels[row.status] ?? row.status} · ` : ""}
+                <time dateTime={row.at}>
+                  {new Date(row.at)
+                    .toISOString()
+                    .slice(0, 16)
+                    .replace("T", " ")}{" "}
+                  UTC
+                </time>
+              </p>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-muted mt-2 text-sm">{empty}</p>
+      )}
+    </div>
+  );
+}
+
+function ContentMilestones({
+  history,
+}: {
+  history: NonNullable<PostAnalyticsPageData["history"]>;
+}) {
+  const [hours, setHours] = useState<Milestone["hours"]>(24);
+  const [metric, setMetric] = useState<MilestoneMetric>("replies");
+  const [allFormats, setAllFormats] = useState(false);
+  const view = sameAgeComparison(
+    history.milestones,
+    history.nostrEventId,
+    hours,
+    metric,
+    allFormats
+  );
+  const measure = new Intl.NumberFormat(undefined, {
+    maximumFractionDigits: 2,
+  });
+  const max = Math.max(1, view?.subject[metric] ?? 0, view?.upper ?? 0);
+  return (
+    <section className="border-border bg-surface space-y-3 rounded-xl border p-4">
+      <h3 className="text-h3">Performance at the same age</h3>
+      <div className="grid gap-3 sm:grid-cols-3">
+        <label className="text-sm">
+          Post age
+          <select
+            className={filterInput}
+            value={hours}
+            onChange={(e) => {
+              const value = Number(e.currentTarget.value);
+              if (value === 1 || value === 24 || value === 168) setHours(value);
+            }}
+          >
+            <option value={1}>First hour</option>
+            <option value={24}>First day</option>
+            <option value={168}>First week</option>
+          </select>
+        </label>
+        <label className="text-sm">
+          Metric
+          <select
+            className={filterInput}
+            value={metric}
+            onChange={(e) => {
+              const value = milestoneMetrics.find(
+                (name) => name === e.currentTarget.value
+              );
+              if (value) setMetric(value);
+            }}
+          >
+            {milestoneMetrics.map((name) => (
+              <option key={name} value={name}>
+                {name[0]?.toUpperCase()}
+                {name.slice(1)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="text-sm">
+          Compare with
+          <select
+            className={filterInput}
+            value={allFormats ? "all" : "same"}
+            onChange={(e) => setAllFormats(e.currentTarget.value === "all")}
+          >
+            <option value="same">Same format</option>
+            <option value="all">All original notes</option>
+          </select>
+        </label>
+      </div>
+      {view ? (
+        <div className="space-y-3" aria-live="polite">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <p className="text-muted text-sm">This note</p>
+              <p className="text-h2 tabular-nums">
+                {measure.format(view.subject[metric])} {metric}
+              </p>
+            </div>
+            {view.typical === null ? null : (
+              <div>
+                <p className="text-muted text-sm">
+                  Median across {view.peers.length} earlier notes
+                </p>
+                <p className="text-h2 tabular-nums">
+                  {measure.format(view.typical)} {metric}
+                </p>
+                <p className="text-muted text-xs">
+                  Middle half: {measure.format(view.lower ?? 0)}–
+                  {measure.format(view.upper ?? 0)}
+                </p>
+              </div>
+            )}
+          </div>
+          {view.typical !== null &&
+          view.lower !== null &&
+          view.upper !== null ? (
+            <div aria-hidden className="bg-muted/15 relative h-6 rounded-full">
+              <span
+                className="bg-primary/20 absolute inset-y-0 rounded-full"
+                style={{
+                  insetInlineStart: `${(view.lower / max) * 100}%`,
+                  inlineSize: `${((view.upper - view.lower) / max) * 100}%`,
+                }}
+              />
+              <span
+                className="absolute inset-y-0 -translate-x-1/2 border-s-2 border-dashed border-current"
+                style={{
+                  insetInlineStart: `${(view.typical / max) * 100}%`,
+                }}
+              />
+              <span
+                className="bg-primary absolute top-1/2 size-4 -translate-1/2 rounded-full"
+                style={{
+                  insetInlineStart: `${(view.subject[metric] / max) * 100}%`,
+                }}
+              />
+            </div>
+          ) : null}
+          <p className="text-muted text-sm">
+            {view.subject.covered
+              ? "Indexed coverage confirmed."
+              : "Indexed observations. Coverage is unconfirmed."}{" "}
+            {view.subject.covered && view.typical === null
+              ? `Found ${view.peers.length} comparable notes. The median requires at least 10.`
+              : ""}
+          </p>
+          {view.peers.length ? (
+            <details className="space-y-2">
+              <summary className="focus-ring text-sm">
+                Inspect comparable notes
+              </summary>
+              <ul className="divide-border divide-y">
+                {view.peers.map((peer) => (
+                  <li
+                    className="flex items-center justify-between gap-4 py-2 text-sm"
+                    key={peer.id}
+                  >
+                    <a
+                      className="text-link focus-ring"
+                      href={`https://nostrmash.com/notes/${peer.id}`}
+                    >
+                      Note from{" "}
+                      {new Date(peer.created_at * 1000)
+                        .toISOString()
+                        .slice(0, 10)}{" "}
+                      · {peer.format}
+                    </a>
+                    <span className="tabular-nums">
+                      {measure.format(peer[metric])}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          ) : null}
+        </div>
+      ) : (
+        <p className="text-muted text-sm">
+          A measurement for this post age is unavailable.
+        </p>
+      )}
+      <Form
+        method="post"
+        action="/dashboard/analytics"
+        className="flex flex-wrap gap-2"
+      >
+        <input type="hidden" name="event" value={history.nostrEventId} />
+        <input type="hidden" name="hours" value={hours} />
+        <input type="hidden" name="metric" value={metric} />
+        <Button
+          type="submit"
+          name="intent"
+          value="analytics-follow-up"
+          variant="outline"
+        >
+          Draft a follow-up
+        </Button>
+        {history.canRecycle ? (
+          <Button
+            type="submit"
+            name="intent"
+            value="analytics-recycle"
+            variant="outline"
+          >
+            Recycle as a draft
+          </Button>
+        ) : null}
+      </Form>
+    </section>
+  );
+}
+
+function FollowUps({
+  history,
+}: {
+  history: NonNullable<PostAnalyticsPageData["history"]>;
+}) {
+  if (history.followUps.length === 0) return null;
+  return (
+    <section className="border-border space-y-3 rounded-lg border p-4">
+      <h3 className="font-medium">Linked follow-ups</h3>
+      <ul className="divide-border divide-y text-sm">
+        {history.followUps.map((item) => (
+          <li key={item.id} className="space-y-1 py-2">
+            {item.eventId ? (
+              <Link
+                className="text-link focus-ring"
+                to={`/dashboard/analytics?view=content&event=${item.eventId}`}
+              >
+                Inspect published follow-up
+              </Link>
+            ) : item.state === "DRAFT" ? (
+              <Link
+                className="text-link focus-ring"
+                to={`/dashboard/compose?type=post&mode=edit_draft&id=${encodeURIComponent(item.id)}`}
+              >
+                Open follow-up draft
+              </Link>
+            ) : (
+              <p>{item.state.toLowerCase()}</p>
+            )}
+            <p className="text-muted">
+              {item.result === null
+                ? `Goal: ${item.goalMetric} in the first ${item.goalHours} hours`
+                : `${item.result} ${item.goalMetric} in the first ${item.goalHours} hours`}
+            </p>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

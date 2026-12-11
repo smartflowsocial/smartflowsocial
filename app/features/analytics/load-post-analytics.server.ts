@@ -1,9 +1,25 @@
 import { satsFromMsats } from "~/features/nostrmash/parse";
 
+import { contentDateRange } from "./analytics-range.server";
+import {
+  CONTENT_PAGE_SIZE,
+  readContentFilters,
+  type ContentFilters,
+} from "./content-catalog";
+import {
+  loadContentIdeas,
+  readContentDistribution,
+  readContentMilestones,
+} from "./content-insights.server";
+import {
+  getTrackedContent,
+  listAnalyticsFollowUps,
+  listContentPage,
+  listContentQueues,
+} from "./data/content-catalog.server";
 import {
   listPerformanceLatest,
   listPerformanceObservations,
-  listTrackedAuthorEvents,
   notesBackfillComplete,
 } from "./data/post-analytics-store.server";
 import { notePerformanceStatus, type NotePerformanceStatus } from "./status";
@@ -43,10 +59,28 @@ export interface PostAnalyticsPageData {
   /** The latest notes check got no answer from NostrMash. */
   indexUnavailable: boolean;
   notes: AnalyticsNoteView[];
+  filters: ContentFilters;
+  dateError: string | null;
+  queues: Awaited<ReturnType<typeof listContentQueues>>;
+  hasMore: boolean;
+  ideas: Awaited<ReturnType<typeof loadContentIdeas>>;
+  showIdeas: boolean;
+  selectionMissing: boolean;
   history: {
     nostrEventId: string;
     contentExcerpt: string;
     points: AnalyticsHistoryPoint[];
+    distribution: Awaited<ReturnType<typeof readContentDistribution>>;
+    milestones: Awaited<ReturnType<typeof readContentMilestones>>;
+    canRecycle: boolean;
+    followUps: Array<{
+      id: string;
+      eventId: string | null;
+      state: string;
+      goalHours: number;
+      goalMetric: string;
+      result: number | null;
+    }>;
   } | null;
 }
 
@@ -55,7 +89,7 @@ function formatUtc(date: Date | null): string | null {
   return `${date.toISOString().replace("T", " ").slice(0, 16)} UTC`;
 }
 
-function countsFrom(row: {
+export function countsFrom(row: {
   reactionCount: number | null;
   replyCount: number | null;
   repostCount: number | null;
@@ -76,11 +110,28 @@ export async function loadPostAnalyticsPage(args: {
   collectionActive: boolean;
   selectedEventId: string | null;
   indexUnavailable?: boolean;
+  filters?: ContentFilters;
+  pubkey?: string;
+  ideasPubkey?: string;
+  timezone?: string | null;
 }): Promise<PostAnalyticsPageData> {
-  const [notes, notesChecked] = await Promise.all([
-    listTrackedAuthorEvents(args.userId),
+  const filters = args.filters ?? readContentFilters(new URLSearchParams());
+  const range = contentDateRange(args.timezone ?? null, filters);
+  const [page, notesChecked, selected, queues, ideas] = await Promise.all([
+    listContentPage(
+      args.userId,
+      filters,
+      undefined,
+      range?.error ? null : range
+    ),
     notesBackfillComplete(args.userId),
+    args.selectedEventId
+      ? getTrackedContent(args.userId, args.selectedEventId)
+      : null,
+    listContentQueues(args.userId),
+    args.ideasPubkey ? loadContentIdeas(args.ideasPubkey) : null,
   ]);
+  const notes = page.slice(0, CONTENT_PAGE_SIZE);
   const latestRows = await listPerformanceLatest(
     args.userId,
     notes.map((note) => note.nostrEventId)
@@ -107,18 +158,53 @@ export async function loadPostAnalyticsPage(args: {
     };
   });
 
-  const selected = args.selectedEventId
-    ? notes.find((note) => note.nostrEventId === args.selectedEventId)
-    : undefined;
   let history: PostAnalyticsPageData["history"] = null;
   if (selected) {
-    const points = await listPerformanceObservations(
-      args.userId,
-      selected.nostrEventId
-    );
+    const [points, distribution, milestones, linked] = await Promise.all([
+      listPerformanceObservations(args.userId, selected.nostrEventId),
+      readContentDistribution(args.userId, selected.nostrEventId),
+      args.pubkey && selected.kind === 1
+        ? readContentMilestones(args.pubkey, selected.nostrEventId)
+        : [],
+      listAnalyticsFollowUps(args.userId, selected.nostrEventId),
+    ]);
+    const linkedMeasurements =
+      args.pubkey && linked.some((post) => post.nostrEventId)
+        ? await readContentMilestones(args.pubkey)
+        : [];
     history = {
       nostrEventId: selected.nostrEventId,
       contentExcerpt: selected.contentExcerpt,
+      distribution,
+      milestones,
+      canRecycle: selected.post?.isRecyclable === true,
+      followUps: linked.map((post) => {
+        const observed = post.nostrEventId
+          ? linkedMeasurements.find(
+              (point) =>
+                point.id === post.nostrEventId && point.hours === post.goalHours
+            )
+          : undefined;
+        const metric = post.goalMetric ?? "replies";
+        const result =
+          metric === "reactions"
+            ? observed?.reactions
+            : metric === "reposts"
+              ? observed?.reposts
+              : metric === "zaps"
+                ? observed?.zaps
+                : metric === "sats"
+                  ? observed?.sats
+                  : observed?.replies;
+        return {
+          id: post.id,
+          eventId: post.nostrEventId,
+          state: post.currentState,
+          goalHours: post.goalHours ?? 24,
+          goalMetric: metric,
+          result: result ?? null,
+        };
+      }),
       points: points.map((point) => ({
         id: point.id,
         checkedAt: formatUtc(point.checkedAt) ?? "",
@@ -134,6 +220,13 @@ export async function loadPostAnalyticsPage(args: {
     notesIndexChecked: noteViews.length > 0 || notesChecked,
     indexUnavailable: args.indexUnavailable === true && noteViews.length === 0,
     notes: noteViews,
+    filters,
+    dateError: range?.error ?? null,
+    queues,
+    hasMore: page.length > CONTENT_PAGE_SIZE,
+    ideas,
+    showIdeas: Boolean(args.ideasPubkey),
+    selectionMissing: Boolean(args.selectedEventId && !selected),
     history,
   };
 }

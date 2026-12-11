@@ -183,6 +183,21 @@ const db = vi.hoisted(() => {
 
 vi.mock("~/lib/prisma.server", () => ({ prisma: db.prisma }));
 
+const catalog = vi.hoisted(() => ({
+  listContentPage: vi.fn(),
+  getTrackedContent: vi.fn(),
+  listContentQueues: vi.fn().mockResolvedValue([]),
+  listAnalyticsFollowUps: vi.fn().mockResolvedValue([]),
+}));
+vi.mock("~/features/analytics/data/content-catalog.server", () => catalog);
+vi.mock("~/features/analytics/content-insights.server", () => ({
+  readContentDistribution: vi
+    .fn()
+    .mockResolvedValue({ sends: [], sightings: null }),
+  loadContentIdeas: vi.fn(),
+  readContentMilestones: vi.fn(),
+}));
+
 import {
   createAnalyticsDirectory,
   indexPublishedAuthorEvents,
@@ -519,7 +534,11 @@ describe("published and stored analytics rows", () => {
       contentExcerpt: "note",
       lastSnapshotAttemptAt: snapshot.checkedAt,
     };
-    db.prisma.trackedAuthorEvent.findMany.mockResolvedValueOnce([
+    catalog.getTrackedContent.mockResolvedValueOnce({
+      ...tracked,
+      nostrEventId: EVENT_A,
+    });
+    catalog.listContentPage.mockResolvedValueOnce([
       { ...tracked, nostrEventId: EVENT_A },
       { ...tracked, nostrEventId: EVENT_B },
       { ...tracked, nostrEventId: "e".repeat(64), lastSnapshotAttemptAt: null },
