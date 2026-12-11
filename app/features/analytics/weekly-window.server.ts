@@ -1,0 +1,42 @@
+import { Temporal } from "@js-temporal/polyfill";
+
+import type { ReviewWindow } from "./weekly-review";
+
+export function weeklyWindow(timezone: string | null, now: Date): ReviewWindow {
+  let local = Temporal.Instant.fromEpochMilliseconds(
+    now.getTime()
+  ).toZonedDateTimeISO("UTC");
+  try {
+    local = local.withTimeZone(timezone ?? "UTC");
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+  }
+  const end = local.subtract({ days: local.dayOfWeek - 1 }).startOfDay();
+  const start = end.subtract({ days: 7 }).startOfDay();
+  const timeZone = start.timeZoneId;
+  const seconds = (value: Temporal.ZonedDateTime) =>
+    value.epochMilliseconds / 1000;
+  const weekday = new Intl.DateTimeFormat("en", { weekday: "short", timeZone });
+  const date = new Intl.DateTimeFormat("en", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    timeZone,
+  });
+  return {
+    timezone: timeZone,
+    start: seconds(start),
+    end: seconds(end),
+    label: date.formatRange(
+      start.epochMilliseconds,
+      end.subtract({ days: 1 }).epochMilliseconds
+    ),
+    days: Array.from({ length: 7 }, (_, index) => {
+      const day = start.add({ days: index }).startOfDay();
+      return {
+        startsAt: seconds(day),
+        label: weekday.format(day.epochMilliseconds),
+      };
+    }),
+  };
+}

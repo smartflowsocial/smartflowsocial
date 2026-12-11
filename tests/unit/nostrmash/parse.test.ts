@@ -38,7 +38,7 @@ describe("NostrMash response parsing", () => {
     ]);
   });
 
-  it("keeps nested counts that travel with a kind-1 note", () => {
+  it("ignores author-feed counts when cataloging a note", () => {
     const page = parseAuthorPage({
       events: [
         {
@@ -64,13 +64,7 @@ describe("NostrMash response parsing", () => {
       ],
     });
     expect(page?.events).toHaveLength(1);
-    expect(page?.events[0]?.counts).toEqual({
-      reactionCount: 8,
-      replyCount: 0,
-      repostCount: 0,
-      zapCount: 0,
-      zapMsats: 0n,
-    });
+    expect(page?.events[0]).not.toHaveProperty("counts");
   });
 
   it("reads reply items", () => {

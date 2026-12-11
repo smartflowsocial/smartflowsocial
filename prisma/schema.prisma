@@ -64,6 +64,10 @@ model User {
   landingNoticeSeenAt        DateTime?
   // Account-level theme preference; null = no account override (use device/local default)
   themePreference            String?
+  analyticsFocus             String?
+  analyticsReviewKey         String?
+  analyticsRequestedAt       DateTime?
+  analyticsNextCheckAt       DateTime?
   /// Set for the duration of the account-deletion transaction. Uploads take the same row lock and then fail.
   deletionStartedAt          DateTime?
   // Child/parent self-relation via npub
@@ -73,6 +77,8 @@ model User {
   children                   User[]         @relation("UserChildrenByNpub")
   pendingParentRequests      String[]       @default([])
 
+  analyticsWeeklyReviews AnalyticsWeeklyReview[]
+  analyticsWeeklyDismissals AnalyticsWeeklyDismissal[]
   hashTagPresets HashTagPreset[]
   longFormPosts  LongFormPost[]
   Payment        Payment[]
@@ -116,6 +122,7 @@ model User {
   postPerformanceLatests   PostPerformanceLatest[]
 
   @@index([parentNpub])
+  @@index([analyticsNextCheckAt])
 }
 
 enum ProductSessionDeviceCoarse {
@@ -1608,6 +1615,7 @@ model TrackedAuthorEvent {
   contentExcerpt String    @default("")
   postId         String?
   discoveredAt   DateTime  @default(now())
+  lastSnapshotAttemptAt DateTime?
   user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   post           Post?     @relation("TrackedAuthorEventPost", fields: [postId], references: [id], onDelete: SetNull)
 
@@ -1631,6 +1639,11 @@ model AuthorEventSync {
 }
 
 // Append-only performance checks. A miss stores null counts, not zeros.
+enum PostPerformanceCountSource {
+  NOSTRMASH
+  NOSTR_CACHE
+}
+
 model PostPerformanceObservation {
   id               String   @id @default(cuid())
   userId           String
@@ -1641,6 +1654,7 @@ model PostPerformanceObservation {
   repostCount      Int?
   zapCount         Int?
   zapMsats         BigInt?
+  countSource      PostPerformanceCountSource?
   missingFromIndex Boolean
   checkedAt        DateTime @default(now())
   user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -1662,6 +1676,7 @@ model PostPerformanceLatest {
   repostCount      Int?
   zapCount         Int?
   zapMsats         BigInt?
+  countSource      PostPerformanceCountSource?
   missingFromIndex Boolean
   checkedAt        DateTime
   user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -1673,6 +1688,34 @@ model PostPerformanceLatest {
 }
 
 // Push notification subscriptions for PWA
+model AnalyticsWeeklyReview {
+  id         String   @id @default(cuid())
+  userId     String
+  timezone   String
+  startAt    DateTime
+  endAt      DateTime
+  revision   String
+  isDetailed Boolean  @default(true)
+  evidence   Json
+  checkedAt  DateTime
+  capturedAt DateTime @default(now())
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, startAt, endAt, revision])
+  @@index([userId, startAt, endAt, checkedAt])
+  @@index([endAt])
+}
+
+model AnalyticsWeeklyDismissal {
+  userId    String
+  startAt   DateTime
+  candidate String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, startAt, candidate])
+  @@index([startAt])
+}
+
 model PushSubscription {
   id        String   @id @default(cuid())
   userId    String

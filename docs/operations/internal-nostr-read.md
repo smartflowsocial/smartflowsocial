@@ -52,10 +52,11 @@ old socket client accepted them. Nothing in this repository calls them today.
 | `parametrized_replaceable_event`      | naddr search                                | NostrMash socket                                 | Primal                                                                                   | 30s       | 5s           |
 | `mutelist`                            | mute list                                   | NostrMash socket                                 | Primal. Empty is valid                                                                   | 60s       | 10s          |
 
-Paid post analytics discover authors' posts and fetch counts from the NostrMash HTTP API. The
-collector also tracks posts published in SmartFlow directly. If a tracked post's native count read
-fails, analytics uses this reader's `thread_view` and saves counts only when the thread supplies
-complete statistics for that post.
+Paid post analytics discover authors’ posts and track posts published in SmartFlow directly.
+Snapshots prefer the NostrMash note summary used by its website. If the summary lacks counts,
+analytics can use NostrMash’s event counts or this reader’s `thread_view` for complete statistics.
+The dashboard shows the snapshot time and its source when recorded. A cache check or a missing event
+cannot replace a saved NostrMash total.
 
 NostrMash statistics frames are unsigned. They set `synthetic: true`, an empty `id`, and an empty
 `sig`. Callers that need a signed Nostr event must ignore those frames. `isSyntheticCacheEvent`

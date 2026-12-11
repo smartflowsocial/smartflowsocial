@@ -32,6 +32,10 @@ import {
 } from "./app/infra/watchdog-heartbeat.server";
 import { runRunwayLowNotifications } from "./app/features/posts/runway/runway-low-notifications.server";
 import { runPaidPostAnalyticsSweep } from "./app/features/analytics/run-sweep.server";
+import {
+  pruneAnalyticsHistory,
+  sweepWeeklyAnalytics,
+} from "./app/features/analytics/weekly-review.server";
 import { checkAndRenewSubscriptions } from "./app/features/payments/services/subscription-renewal.server";
 import { purgeRetainedRecords } from "./app/features/user/data/account-data.server";
 import { processDueOwnedObjectDeletions } from "./app/features/user/data/account-object-cleanup.server";
@@ -239,8 +243,17 @@ const runPostAnalyticsSweep = () => {
   postAnalyticsInFlight = true;
   void (async () => {
     try {
-      const result = await runPaidPostAnalyticsSweep();
-      logInfo("Post analytics sweep completed", { ...result });
+      const [posts, prune] = await Promise.allSettled([
+        runPaidPostAnalyticsSweep(),
+        pruneAnalyticsHistory(),
+      ]);
+      if (prune.status === "rejected") {
+        logWarning("Weekly analytics history cleanup failed", {
+          error: String(prune.reason),
+        });
+      }
+      if (posts.status === "rejected") throw posts.reason;
+      logInfo("Post analytics sweep completed", { ...posts.value });
     } catch (error) {
       logWarning("Post analytics sweep failed", {
         error: error instanceof Error ? error.message : String(error),
@@ -269,6 +282,19 @@ if (
     "Post analytics scheduler disabled (POST_ANALYTICS_INTERVAL_MINUTES=0)"
   );
 }
+
+let weeklyAnalyticsInFlight = false;
+const weeklyAnalyticsInterval = setInterval(() => {
+  if (weeklyAnalyticsInFlight) return;
+  weeklyAnalyticsInFlight = true;
+  void sweepWeeklyAnalytics()
+    .catch((error: unknown) =>
+      logWarning("Weekly analytics sweep failed", { error: String(error) })
+    )
+    .finally(() => {
+      weeklyAnalyticsInFlight = false;
+    });
+}, 60_000);
 
 const financialRecordPurgeIntervalHours = parseInt(
   env.FINANCIAL_RECORD_PURGE_INTERVAL_HOURS ?? "24",
@@ -509,6 +535,7 @@ function shutdownWorker(signal: "SIGTERM" | "SIGINT"): void {
   if (ownedObjectDeletionInterval) {
     clearInterval(ownedObjectDeletionInterval);
   }
+  clearInterval(weeklyAnalyticsInterval);
   clearInterval(relayMetricsInterval);
   clearInterval(queueBacklogMetricsInterval);
   clearInterval(blossomReservationCleanupInterval);

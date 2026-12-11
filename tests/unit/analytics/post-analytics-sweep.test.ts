@@ -60,6 +60,7 @@ function syncKey(userId: string, stream: AuthorStream): string {
 }
 
 function createDirectory(memory: Memory): AnalyticsDirectory {
+  const attempts = new Map<string, number>();
   return {
     async listCandidateUserIds() {
       return [...memory.pubkeys.keys()];
@@ -95,9 +96,13 @@ function createDirectory(memory: Memory): AnalyticsDirectory {
       });
     },
     async oldestForSnapshot(userIds, limit, checkedBefore) {
-      const latest = new Map<string, number>();
+      const latest = new Map(attempts);
       memory.observations.forEach((row) => {
-        latest.set(key(row.userId, row.nostrEventId), row.checkedAt.getTime());
+        const eventKey = key(row.userId, row.nostrEventId);
+        latest.set(
+          eventKey,
+          Math.max(latest.get(eventKey) ?? 0, row.checkedAt.getTime())
+        );
       });
       return [...memory.tracked.values()]
         .filter((row) => userIds.includes(row.userId))
@@ -120,6 +125,13 @@ function createDirectory(memory: Memory): AnalyticsDirectory {
           postId,
         }));
     },
+    async claimSnapshot(target, checkedAt, checkedBefore) {
+      const eventKey = key(target.userId, target.nostrEventId);
+      if ((attempts.get(eventKey) ?? 0) >= checkedBefore.getTime())
+        return false;
+      attempts.set(eventKey, checkedAt.getTime());
+      return true;
+    },
     async appendObservation(row) {
       memory.observations.push(row);
       const tracked = memory.tracked.get(key(row.userId, row.nostrEventId));
@@ -138,6 +150,7 @@ function createClient(pages: AuthorPage[]): PostAnalyticsSource & {
   const readSnapshot = vi.fn(async () => ({
     status: "counts" as const,
     counts: counts(1),
+    source: "NOSTRMASH" as const,
   }));
   return { listAuthorPage, readSnapshot };
 }
@@ -264,6 +277,7 @@ describe("paid post analytics sweep", () => {
     first.readSnapshot.mockResolvedValue({
       status: "counts",
       counts: counts(2),
+      source: "NOSTRMASH",
     });
     await runPostAnalyticsSweep(first, directory, {
       batchSize: 10,
@@ -277,6 +291,7 @@ describe("paid post analytics sweep", () => {
     second.readSnapshot.mockResolvedValue({
       status: "counts",
       counts: counts(9),
+      source: "NOSTRMASH",
     });
     await runPostAnalyticsSweep(second, directory, {
       batchSize: 10,
@@ -447,7 +462,7 @@ describe("paid post analytics sweep", () => {
     expect(memory.observations[0]?.userId).toBe("b-user");
   });
 
-  it("keeps counts that arrived with the author page", async () => {
+  it("uses the note snapshot instead of the counters embedded in an author page", async () => {
     const memory: Memory = {
       active: new Set(["b-user"]),
       pubkeys: new Map([["b-user", "d".repeat(64)]]),
@@ -471,8 +486,8 @@ describe("paid post analytics sweep", () => {
       snapshotted: 1,
       unavailable: false,
     });
-    expect(client.readSnapshot).not.toHaveBeenCalled();
-    expect(memory.observations[0]?.reactionCount).toBe(8);
+    expect(client.readSnapshot).toHaveBeenCalledWith(EVENT_A);
+    expect(memory.observations[0]?.reactionCount).toBe(1);
     expect(memory.tracked.has(`b-user:${EVENT_A}`)).toBe(true);
   });
 
@@ -557,6 +572,7 @@ describe("paid post analytics sweep", () => {
           repostCount: null,
           zapCount: null,
           zapMsats: null,
+          countSource: null,
           missingFromIndex: true,
           checkedAt: new Date("2026-01-01T00:00:00Z"),
         },
@@ -586,6 +602,41 @@ describe("paid post analytics sweep", () => {
       reactionCount: 1,
       missingFromIndex: false,
     });
+  });
+
+  it("gives other posts a turn when an earlier snapshot is unavailable", async () => {
+    const userId = "paid";
+    const memory: Memory = {
+      active: new Set([userId]),
+      pubkeys: new Map([[userId, PUBKEY]]),
+      posts: new Map(),
+      syncs: new Map(),
+      tracked: new Map(),
+      observations: [],
+      clock: 0,
+    };
+    const directory = createDirectory(memory);
+    const source = createClient([
+      { events: [event(EVENT_A), event(EVENT_B)], nextCursor: null },
+    ]);
+    source.readSnapshot.mockResolvedValueOnce({ status: "unavailable" });
+
+    const initial = await runPostAnalyticsSweep(source, directory, {
+      batchSize: 2,
+      concurrency: 1,
+      now: new Date("2026-01-01T01:00:00Z"),
+    });
+    expect(initial.snapshotted).toBe(0);
+    expect(memory.observations).toHaveLength(0);
+
+    const next = await runPostAnalyticsSweep(source, directory, {
+      batchSize: 2,
+      concurrency: 1,
+      now: new Date("2026-01-01T02:00:00Z"),
+    });
+    expect(next.snapshotted).toBe(1);
+    expect(source.readSnapshot.mock.calls).toEqual([[EVENT_A], [EVENT_B]]);
+    expect(memory.observations[0]?.nostrEventId).toBe(EVENT_B);
   });
 });
 

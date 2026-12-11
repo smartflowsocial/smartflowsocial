@@ -70,4 +70,5 @@ COPY --from=build /myapp/app/lib/prisma-command-url.ts /myapp/app/lib/prisma-com
 
 EXPOSE 3000
 
-CMD ["pnpm", "start"]
+# Apply pending migrations before the default hosted process starts serving.
+CMD ["sh", "-c", "pnpm exec prisma migrate deploy && exec pnpm start"]

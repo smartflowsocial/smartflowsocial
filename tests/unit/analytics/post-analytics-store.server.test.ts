@@ -46,24 +46,14 @@ interface ObservationRow {
   repostCount: number | null;
   zapCount: number | null;
   zapMsats: bigint | null;
-  missingFromIndex: boolean;
-  checkedAt: Date;
-}
-
-interface LatestUpdate {
-  postId: string | null;
-  reactionCount: number | null;
-  replyCount: number | null;
-  repostCount: number | null;
-  zapCount: number | null;
-  zapMsats: bigint | null;
+  countSource: CountSource | null;
   missingFromIndex: boolean;
   checkedAt: Date;
 }
 
 interface LatestUpdateArgs {
-  where: { userId: string; nostrEventId: string; checkedAt: { lt: Date } };
-  data: LatestUpdate;
+  where: Record<string, unknown>;
+  data: Omit<ObservationRow, "userId" | "nostrEventId">;
 }
 
 interface TxClient {
@@ -155,6 +145,9 @@ const db = vi.hoisted(() => {
         ),
       },
       trackedAuthorEvent: {
+        updateMany: vi.fn(async (_args: Record<string, unknown>) => ({
+          count: 1,
+        })),
         upsert: vi.fn(
           async (_args: {
             where: {
@@ -198,6 +191,8 @@ import {
   listTrackedAuthorEvents,
   notesBackfillComplete,
 } from "~/features/analytics/data/post-analytics-store.server";
+import { loadPostAnalyticsPage } from "~/features/analytics/load-post-analytics.server";
+import type { CountSource } from "~/features/analytics/sweep";
 import type { AuthorStream, DiscoveredEvent } from "~/features/nostrmash/parse";
 
 const EVENT_A = "a".repeat(64);
@@ -224,6 +219,7 @@ function observation(overrides: Partial<ObservationRow> = {}): ObservationRow {
     repostCount: 0,
     zapCount: 3,
     zapMsats: 4n,
+    countSource: "NOSTRMASH",
     missingFromIndex: false,
     checkedAt: new Date("2099-01-03T00:00:00.000Z"),
     ...overrides,
@@ -412,6 +408,41 @@ describe("analytics directory", () => {
     expect(query.strings.join("")).toContain("LIMIT ");
   });
 
+  it("puts newer uncollected notes first in the dashboard and claims an attempt once", async () => {
+    const checkedAt = new Date("2099-01-03T00:15:00Z");
+    const checkedBefore = new Date("2099-01-03T00:00:00Z");
+    const row = { userId: "user-1", nostrEventId: EVENT_A, postId: "post-1" };
+    await directory.oldestForSnapshot([row.userId], 4, checkedBefore, true);
+    const query = db.prisma.$queryRaw.mock.calls[0]?.[0];
+    expect(query?.strings.join(" ")).toContain(
+      '(l."reactionCount" IS NULL) DESC, t."eventCreatedAt" DESC'
+    );
+    expect(query?.strings.join(" ")).toContain(
+      'GREATEST(t."lastSnapshotAttemptAt", l."checkedAt")'
+    );
+
+    db.prisma.trackedAuthorEvent.updateMany
+      .mockResolvedValueOnce({ count: 1 })
+      .mockResolvedValueOnce({ count: 0 });
+    await expect(
+      directory.claimSnapshot(row, checkedAt, checkedBefore)
+    ).resolves.toBe(true);
+    await expect(
+      directory.claimSnapshot(row, checkedAt, checkedBefore)
+    ).resolves.toBe(false);
+    expect(db.prisma.trackedAuthorEvent.updateMany).toHaveBeenCalledWith({
+      where: {
+        userId: row.userId,
+        nostrEventId: row.nostrEventId,
+        OR: [
+          { lastSnapshotAttemptAt: null },
+          { lastSnapshotAttemptAt: { lt: checkedBefore } },
+        ],
+      },
+      data: { lastSnapshotAttemptAt: checkedAt },
+    });
+  });
+
   it("writes an observation and the latest row in one transaction", async () => {
     const row = observation();
     await directory.appendObservation(row);
@@ -435,6 +466,7 @@ describe("analytics directory", () => {
         repostCount: 0,
         zapCount: 3,
         zapMsats: 4n,
+        countSource: "NOSTRMASH",
         missingFromIndex: false,
         checkedAt: row.checkedAt,
       },
@@ -453,11 +485,73 @@ describe("analytics directory", () => {
       "write string"
     );
   });
+
+  it("preserves NostrMash totals across fallback checks and preserves good totals across misses", async () => {
+    await directory.appendObservation(
+      observation({ countSource: "NOSTR_CACHE" })
+    );
+    expect(
+      db.tx.postPerformanceLatest.updateMany.mock.lastCall?.[0].where
+    ).toMatchObject({
+      OR: [{ countSource: null }, { countSource: { not: "NOSTRMASH" } }],
+    });
+
+    await directory.appendObservation(
+      observation({ countSource: null, missingFromIndex: true })
+    );
+    expect(
+      db.tx.postPerformanceLatest.updateMany.mock.lastCall?.[0].where
+    ).toMatchObject({ missingFromIndex: true });
+  });
 });
 
 describe("published and stored analytics rows", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  it("shows when a snapshot was checked and distinguishes attempted notes with no counts", async () => {
+    const snapshot = observation();
+    const tracked = {
+      postId: "post-1",
+      kind: 1,
+      eventCreatedAt: null,
+      contentExcerpt: "note",
+      lastSnapshotAttemptAt: snapshot.checkedAt,
+    };
+    db.prisma.trackedAuthorEvent.findMany.mockResolvedValueOnce([
+      { ...tracked, nostrEventId: EVENT_A },
+      { ...tracked, nostrEventId: EVENT_B },
+      { ...tracked, nostrEventId: "e".repeat(64), lastSnapshotAttemptAt: null },
+    ]);
+    db.prisma.postPerformanceLatest.findMany.mockResolvedValueOnce([snapshot]);
+    db.prisma.postPerformanceObservation.findMany.mockResolvedValueOnce([
+      { ...snapshot, id: "snapshot" },
+    ]);
+
+    const view = await loadPostAnalyticsPage({
+      userId: "user-1",
+      collectionActive: true,
+      selectedEventId: EVENT_A,
+    });
+
+    expect(view.notes).toMatchObject([
+      {
+        status: "counts",
+        countSource: "NOSTRMASH",
+        checkedAt: "2099-01-03 00:00 UTC",
+      },
+      {
+        status: "unavailable",
+        counts: null,
+        checkedAt: "2099-01-03 00:00 UTC",
+      },
+      { status: "not_collected", counts: null, checkedAt: null },
+    ]);
+    expect(view.history?.points[0]).toMatchObject({
+      countSource: "NOSTRMASH",
+      reactions: 2,
+    });
   });
 
   it("reports whether the notes backfill is complete", async () => {
