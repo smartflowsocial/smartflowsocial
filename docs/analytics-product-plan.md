@@ -248,12 +248,12 @@ and high-volume accounts.
    shows an individual revision. Document exact rules with executable fixtures from both clients.
    Return the measurement source, projection version, per-metric availability, time covered, and
    last processed time. A recent SFS HTTP check is a separate timestamp.
-2. **Account history.** When Audience enters development, start dated follower snapshots and daily
-   profile activity for its opt-in cohort. Test the existing dated zap series against retained
-   receipts before exposing period totals. Add explicit profile, content, and unknown attribution.
-   Deduplicate distinct accounts across events and sections. Verify a week with zero new
-   publications, a change in indexed relay coverage, and a profile zap with no note target. Flag
-   incomplete lookback when inferring returning participation.
+2. **Account history.** Collect dated follower snapshots and daily profile activity for accounts
+   with access to Audience. Test the existing dated zap series against retained receipts before
+   exposing period totals. Add explicit profile, content, and unknown attribution. Deduplicate
+   distinct accounts across events and sections. Verify a week with zero new publications, a change
+   in indexed relay coverage, and a profile zap with no note target. Flag incomplete lookback when
+   inferring returning participation.
 3. **Durable post-age measurements.** Derive hourly buckets through the first 48 hours and daily
    buckets through day 30 for a bounded initial population. Store exact first-hour, first-day, and
    first-week checkpoints using the half-open interval from publication to the cutoff. Keep those
@@ -353,8 +353,8 @@ in repeat use after release. Use feedback and reconciliation to prioritize the n
   vs unknown. Test upgrades from legacy observations with unknown provenance. Recompute after replay
   and migration. Exercise isolated accounts and paused subscriptions. Compare live values with their
   timestamps and exact source.
-- **Deploy by capability.** Land backward-compatible NostrMash schema and API changes, shadow new
-  projections, verify reconciliation across retention boundaries, then deploy the SFS consumer.
+- **Deploy by capability.** Land backward-compatible NostrMash schema and API changes, verify the
+  live projection and its retention boundaries, then deploy the SFS consumer to all eligible plans.
   Verify capability access by plan and preserve the ledger during upgrades. Verify database
   migration, webhook-deployed revision, worker throughput, and a real post reaching the UI after
   each rollout.
