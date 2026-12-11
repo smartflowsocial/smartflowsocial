@@ -63,3 +63,23 @@ export function contentDateRange(
   if (!filters.from && !filters.to) return null;
   return analyticsRange(timezone, new URLSearchParams(filters));
 }
+
+export function retainedAnalyticsRange(
+  timezone: string | null,
+  params: URLSearchParams,
+  now = new Date()
+) {
+  let range = analyticsRange(timezone, params, now);
+  const today = Temporal.Instant.fromEpochMilliseconds(now.getTime())
+    .toZonedDateTimeISO(range.timezone)
+    .toPlainDate();
+  const oldest = today.subtract({ days: 30 }).toString();
+  const latest = today.subtract({ days: 1 }).toString();
+  if (range.error || range.from < oldest || range.to > latest) {
+    range = {
+      ...analyticsRange(timezone, new URLSearchParams(), now),
+      error: "Choose dates from the last 30 completed days.",
+    };
+  }
+  return { range, oldest, latest };
+}

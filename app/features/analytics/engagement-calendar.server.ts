@@ -3,7 +3,7 @@ import { z } from "zod";
 
 import { nostrmashRequest } from "~/features/nostrmash/api.server";
 
-import { analyticsRange } from "./analytics-range.server";
+import { retainedAnalyticsRange } from "./analytics-range.server";
 import { milestoneMetrics } from "./milestones";
 
 const hex = z.string().regex(/^[0-9a-f]{64}$/);
@@ -44,18 +44,11 @@ export function engagementCalendarRequest(
   now = new Date()
 ) {
   const metric = metricSchema.safeParse(params.get("metric")).data ?? "replies";
-  let range = analyticsRange(timezone, params, now);
-  const today = Temporal.Instant.fromEpochMilliseconds(now.getTime())
-    .toZonedDateTimeISO(range.timezone)
-    .toPlainDate();
-  const oldest = today.subtract({ days: 30 }).toString();
-  const latest = today.subtract({ days: 1 }).toString();
-  if (range.error || range.from < oldest || range.to > latest) {
-    range = {
-      ...analyticsRange(timezone, new URLSearchParams(), now),
-      error: "Choose dates from the last 30 completed days.",
-    };
-  }
+  const { range, oldest, latest } = retainedAnalyticsRange(
+    timezone,
+    params,
+    now
+  );
   const end = Temporal.PlainDate.from(range.to);
   const days = [];
   for (

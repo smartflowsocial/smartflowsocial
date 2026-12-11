@@ -517,6 +517,16 @@ function WeeklyEvidencePage({
     else groupedReplies.set(reply.root, [reply]);
   }
   const title = support ? "Support" : "Conversations";
+  const date = new Intl.DateTimeFormat("sv-SE", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    timeZone: data.window.timezone,
+  });
+  const activityScope = new URLSearchParams({
+    from: date.format(data.window.start * 1000),
+    to: date.format((data.window.end - 1) * 1000),
+  });
   const overview =
     data.isHistorical && data.snapshot
       ? `${ANALYTICS_PATH}?review=${data.snapshot}`
@@ -534,13 +544,21 @@ function WeeklyEvidencePage({
       <ReviewSource data={data} />
       <EvidenceChart data={data} section={section} />
       {support ? null : (
-        <Link
-          className="text-link focus-ring inline-flex min-h-11 items-center gap-2 text-sm"
-          to={`${ANALYTICS_PATH}?view=conversation-activity`}
-        >
-          Browse mentions, quotes and your replies{" "}
-          <ArrowRight size={16} aria-hidden />
-        </Link>
+        <div className="flex flex-wrap gap-x-4">
+          <Link
+            className="text-link focus-ring inline-flex min-h-11 items-center gap-2 text-sm"
+            to={`${ANALYTICS_PATH}?view=conversation-activity&${activityScope}`}
+          >
+            Browse mentions, quotes and your replies{" "}
+            <ArrowRight size={16} aria-hidden />
+          </Link>
+          <Link
+            className="text-link focus-ring inline-flex min-h-11 items-center gap-2 text-sm"
+            to={`${ANALYTICS_PATH}?view=resurfaced&${activityScope}`}
+          >
+            New activity on older work <ArrowRight size={16} aria-hidden />
+          </Link>
+        </div>
       )}
       {status !== "covered" && status !== "observed" ? (
         <p>{coverageText(status)}</p>

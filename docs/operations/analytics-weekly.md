@@ -54,6 +54,11 @@ receipts.
   articles. Counts for pending and expired days stay unavailable. The selected day includes the
   eight leading notes or articles by that metric. Content zaps here require an event reference. Use
   the account Support view for profile and address-only receipts.
+- New activity on older work is a paid Conversations view. NostrMash checks the most recent 200
+  original notes and articles published in the 90 days before the selected window. It combines
+  signed direct replies and quotes, keeps one evidence row per event, and shows up to six works.
+  Quote addresses attach to the current edition. Counts and empty results describe indexed
+  observations in the sampled catalog.
 - Audience stores one indexed follower observation per UTC day. An observed change needs at least
   two saved dates. Returning reply accounts and public supporters use covered preceding weeks.
 - Publishing dates apply to scheduled work and completed publications on their respective timelines.

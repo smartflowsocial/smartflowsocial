@@ -11,6 +11,7 @@ import { AnalyticsConversationsPage } from "~/features/analytics/AnalyticsConver
 import { AnalyticsEngagementPage } from "~/features/analytics/AnalyticsEngagementPage";
 import { AnalyticsPatternsPage } from "~/features/analytics/AnalyticsPatternsPage";
 import { AnalyticsPublishingPage } from "~/features/analytics/AnalyticsPublishingPage";
+import { AnalyticsResurfacedPage } from "~/features/analytics/AnalyticsResurfacedPage";
 import { AnalyticsTrendsPage } from "~/features/analytics/AnalyticsTrendsPage";
 import { readContentFilters } from "~/features/analytics/content-catalog";
 import { createAnalyticsFollowUp } from "~/features/analytics/content-insights.server";
@@ -20,6 +21,7 @@ import { loadEngagementCalendar } from "~/features/analytics/engagement-calendar
 import { loadPostAnalyticsPage } from "~/features/analytics/load-post-analytics.server";
 import { PostAnalyticsPage } from "~/features/analytics/PostAnalyticsPage";
 import { loadPublishingAnalytics } from "~/features/analytics/publishing-analytics.server";
+import { loadResurfacedConversations } from "~/features/analytics/resurfaced-conversations.server";
 import { collectViewerPostAnalytics } from "~/features/analytics/run-sweep.server";
 import {
   getAnalyticsAccount,
@@ -42,6 +44,7 @@ export async function loader({ request, url }: LoaderFunctionArgs) {
     throw new Response("Analytics account unavailable", { status: 404 });
   const additionalViews = {
     activity: null,
+    resurfaced: null,
     engagement: null,
     trends: null,
     patterns: null,
@@ -78,6 +81,16 @@ export async function loader({ request, url }: LoaderFunctionArgs) {
     return {
       ...additionalViews,
       engagement: await loadEngagementCalendar(
+        account.pubkey,
+        account.timezone,
+        url.searchParams
+      ),
+    };
+  }
+  if (view === "resurfaced") {
+    return {
+      ...additionalViews,
+      resurfaced: await loadResurfacedConversations(
         account.pubkey,
         account.timezone,
         url.searchParams
@@ -184,6 +197,8 @@ export default function DashboardAnalyticsRoute() {
   const data = useLoaderData<typeof loader>();
   if (data.trends) return <AnalyticsTrendsPage data={data.trends} />;
   if (data.activity) return <AnalyticsConversationsPage data={data.activity} />;
+  if (data.resurfaced)
+    return <AnalyticsResurfacedPage data={data.resurfaced} />;
   if (data.engagement)
     return <AnalyticsEngagementPage data={data.engagement} />;
   if (data.patterns) return <AnalyticsPatternsPage data={data.patterns} />;
