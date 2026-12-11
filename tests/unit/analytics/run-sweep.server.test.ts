@@ -1,0 +1,154 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { createAnalyticsDirectory } from "~/features/analytics/data/post-analytics-store.server";
+import { createPostAnalyticsSource } from "~/features/analytics/post-analytics-source.server";
+import {
+  collectViewerPostAnalytics,
+  runPaidPostAnalyticsSweep,
+} from "~/features/analytics/run-sweep.server";
+import {
+  collectUserPostAnalytics,
+  runPostAnalyticsSweep,
+  type AnalyticsDirectory,
+} from "~/features/analytics/sweep";
+import { isSubscriptionActiveForGating } from "~/features/payments/subscriptions.server";
+
+const fixtures = vi.hoisted(() => ({
+  directory: { getSync: vi.fn<AnalyticsDirectory["getSync"]>() },
+  source: {},
+  env: {
+    POST_ANALYTICS_BATCH_SIZE: undefined as string | undefined,
+    POST_ANALYTICS_CONCURRENCY: undefined as string | undefined,
+  },
+}));
+
+vi.mock("~/features/analytics/data/post-analytics-store.server", () => ({
+  createAnalyticsDirectory: vi.fn(() => fixtures.directory),
+}));
+vi.mock("~/features/analytics/post-analytics-source.server", () => ({
+  createPostAnalyticsSource: vi.fn(() => fixtures.source),
+}));
+vi.mock("~/features/analytics/sweep", () => ({
+  collectUserPostAnalytics: vi.fn(),
+  runPostAnalyticsSweep: vi.fn(),
+}));
+vi.mock("~/features/payments/subscriptions.server", () => ({
+  isSubscriptionActiveForGating: vi.fn(),
+}));
+vi.mock("~/lib/env.server", () => ({ env: fixtures.env }));
+vi.mock("~/lib/error-logger.server", () => ({ logWarning: vi.fn() }));
+
+const paid = vi.mocked(isSubscriptionActiveForGating);
+const collect = vi.mocked(collectUserPostAnalytics);
+const now = new Date("2026-12-11T12:00:00Z");
+const cutoff = new Date("2026-12-11T11:45:00Z");
+const incomplete = { backfillComplete: false, nextCursor: null, updatedAt: 0 };
+
+describe("post analytics entry points", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.spyOn(Date, "now").mockReturnValue(now.getTime());
+    fixtures.env.POST_ANALYTICS_BATCH_SIZE = undefined;
+    fixtures.env.POST_ANALYTICS_CONCURRENCY = "8";
+    paid.mockResolvedValue(true);
+    collect.mockResolvedValue({
+      discovered: 0,
+      snapshotted: 0,
+      unavailable: false,
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it.each([
+    { title: "a new catalog", sync: null, discover: true },
+    { title: "an older failed check", sync: incomplete, discover: true },
+    {
+      title: "a recent failed check",
+      sync: { ...incomplete, updatedAt: now.getTime() },
+      discover: false,
+    },
+    {
+      title: "an unfinished backfill with a saved cursor",
+      sync: { ...incomplete, nextCursor: "saved-cursor" },
+      discover: false,
+    },
+    {
+      title: "a completed backfill",
+      sync: { ...incomplete, backfillComplete: true },
+      discover: false,
+    },
+  ])("checks tracked posts for $title", async ({ sync, discover }) => {
+    fixtures.directory.getSync.mockResolvedValue(sync);
+
+    await expect(collectViewerPostAnalytics("viewer")).resolves.toBe(false);
+
+    expect(fixtures.directory.getSync).toHaveBeenCalledWith("viewer", "notes");
+    expect(createPostAnalyticsSource).toHaveBeenCalledWith({
+      pageLimit: 30,
+      timeoutMs: 2_000,
+    });
+    expect(collect).toHaveBeenCalledWith(
+      fixtures.source,
+      fixtures.directory,
+      "viewer",
+      {
+        snapshotLimit: 4,
+        concurrency: 8,
+        checkedBefore: cutoff,
+        discover,
+        stream: "notes",
+      }
+    );
+  });
+
+  it("leaves collection paused when the viewer's plan is inactive", async () => {
+    paid.mockResolvedValue(false);
+
+    await expect(collectViewerPostAnalytics("viewer")).resolves.toBe(false);
+    expect(createAnalyticsDirectory).not.toHaveBeenCalled();
+    expect(collect).not.toHaveBeenCalled();
+  });
+
+  it("reports a failed collection so the page can still load stored analytics", async () => {
+    fixtures.directory.getSync.mockResolvedValue(null);
+    collect.mockRejectedValueOnce(new Error("upstream failed"));
+
+    await expect(collectViewerPostAnalytics("viewer")).resolves.toBe(true);
+  });
+
+  it("runs the scheduled sweep with the configured batch and paid gate", async () => {
+    fixtures.env.POST_ANALYTICS_BATCH_SIZE = "20";
+    const result = {
+      activeUsers: 1,
+      candidates: 1,
+      discovered: 0,
+      snapshotted: 1,
+      misses: 0,
+      skipped: 0,
+    };
+    vi.mocked(runPostAnalyticsSweep).mockResolvedValue(result);
+
+    await expect(runPaidPostAnalyticsSweep()).resolves.toEqual(result);
+    expect(createAnalyticsDirectory).toHaveBeenCalledWith(
+      isSubscriptionActiveForGating
+    );
+    expect(runPostAnalyticsSweep).toHaveBeenCalledWith(
+      fixtures.source,
+      fixtures.directory,
+      {
+        batchSize: 20,
+        concurrency: 8,
+      }
+    );
+  });
+
+  it("surfaces sweep failures to the scheduler", async () => {
+    const error = new Error("catalog unavailable");
+    vi.mocked(runPostAnalyticsSweep).mockRejectedValueOnce(error);
+
+    await expect(runPaidPostAnalyticsSweep()).rejects.toBe(error);
+  });
+});

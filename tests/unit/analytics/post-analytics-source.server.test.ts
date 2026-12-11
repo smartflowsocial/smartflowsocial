@@ -77,6 +77,7 @@ describe("post analytics source", () => {
     };
     readThread.mockResolvedValueOnce([
       ["EVENT", "thread", { id: EVENT_ID, kind: 1 }],
+      ["EVENT", "thread", { kind: 10000100, content: "invalid JSON" }],
       statsFrame(OTHER_ID, { ...counters, likes: 100 }),
       statsFrame(EVENT_ID, counters),
       ["EOSE", "thread"],
@@ -109,6 +110,51 @@ describe("post analytics source", () => {
     });
   });
 
+  it("requires the fallback thread to contain the requested note", async () => {
+    fetchMock.mockRejectedValueOnce(new Error("unavailable"));
+    readThread.mockResolvedValueOnce([
+      ["EVENT", "thread", { id: OTHER_ID, kind: 1 }],
+      statsFrame(EVENT_ID, {
+        likes: 8,
+        replies: 2,
+        reposts: 3,
+        zaps: 0,
+        satszapped: 0,
+      }),
+    ]);
+
+    await expect(source.readSnapshot(EVENT_ID)).resolves.toEqual({
+      status: "unavailable",
+    });
+  });
+
+  it("keeps a native miss when the fallback thread is unavailable", async () => {
+    fetchMock.mockResolvedValueOnce(
+      Response.json({ error: { code: "not_found" } }, { status: 404 })
+    );
+    readThread.mockRejectedValueOnce(new Error("thread unavailable"));
+
+    await expect(source.readSnapshot(EVENT_ID)).resolves.toEqual({
+      status: "missing",
+    });
+  });
+
+  it.each([
+    { stream: "notes", kind: 1 },
+    { stream: "longform", kind: 30023 },
+  ] as const)(
+    "includes the kind and cursor for $stream",
+    async ({ stream, kind }) => {
+      fetchMock.mockResolvedValueOnce(Response.json({ events: [] }));
+      await source.listAuthorPage(EVENT_ID, stream, "older");
+
+      expect(fetchMock).toHaveBeenCalledWith(
+        `https://nostrmash.example/api/v1/authors/${EVENT_ID}/events?limit=100&cursor=older&kind=${kind}`,
+        expect.any(Object)
+      );
+    }
+  );
+
   it("passes reply pagination through to the author endpoint", async () => {
     fetchMock.mockResolvedValueOnce(Response.json({ items: [] }));
     await source.listAuthorPage(EVENT_ID, "replies", "next+page");
@@ -116,5 +162,13 @@ describe("post analytics source", () => {
       `https://nostrmash.example/api/v1/authors/${EVENT_ID}/replies?limit=100&cursor=next%2Bpage`,
       expect.any(Object)
     );
+  });
+
+  it("reports an unavailable author index when its endpoint fails", async () => {
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 503 }));
+
+    await expect(
+      source.listAuthorPage(EVENT_ID, "notes", null)
+    ).resolves.toBeNull();
   });
 });
