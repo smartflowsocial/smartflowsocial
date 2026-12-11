@@ -130,7 +130,7 @@ function noteView(
       latest && (status === "counts" || status === "zero")
         ? countsFrom(latest)
         : null,
-    checkedAt: formatUtc(latest?.checkedAt ?? null),
+    checkedAt: formatUtc(latest?.checkedAt ?? note.lastSnapshotAttemptAt),
     lastAttemptAt: formatUtc(note.lastSnapshotAttemptAt),
     hasNewerAttempt: Boolean(
       latest &&

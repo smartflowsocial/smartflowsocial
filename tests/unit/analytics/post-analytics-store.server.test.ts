@@ -535,12 +535,18 @@ describe("published and stored analytics rows", () => {
       contentExcerpt: "note",
       lastSnapshotAttemptAt: snapshot.checkedAt,
     };
+    const laterAttempt = new Date(snapshot.checkedAt.getTime() + 60_000);
     catalog.getTrackedContent.mockResolvedValueOnce({
       ...tracked,
       nostrEventId: EVENT_A,
+      lastSnapshotAttemptAt: laterAttempt,
     });
     catalog.listContentPage.mockResolvedValueOnce([
-      { ...tracked, nostrEventId: EVENT_A },
+      {
+        ...tracked,
+        nostrEventId: EVENT_A,
+        lastSnapshotAttemptAt: laterAttempt,
+      },
       { ...tracked, nostrEventId: EVENT_B },
       { ...tracked, nostrEventId: "e".repeat(64), lastSnapshotAttemptAt: null },
     ]);
@@ -560,14 +566,24 @@ describe("published and stored analytics rows", () => {
         status: "counts",
         countSource: "NOSTRMASH",
         checkedAt: "2099-01-03 00:00 UTC",
+        lastAttemptAt: "2099-01-03 00:01 UTC",
+        hasNewerAttempt: true,
       },
       {
         status: "unavailable",
         counts: null,
         checkedAt: "2099-01-03 00:00 UTC",
+        lastAttemptAt: "2099-01-03 00:00 UTC",
+        hasNewerAttempt: false,
       },
       { status: "not_collected", counts: null, checkedAt: null },
     ]);
+    expect(view.history?.latest).toMatchObject({
+      counts: { reactions: 2 },
+      checkedAt: "2099-01-03 00:00 UTC",
+      lastAttemptAt: "2099-01-03 00:01 UTC",
+      hasNewerAttempt: true,
+    });
     expect(view.history?.points[0]).toMatchObject({
       countSource: "NOSTRMASH",
       reactions: 2,

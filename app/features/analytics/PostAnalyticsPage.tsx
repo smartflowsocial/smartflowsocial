@@ -35,15 +35,16 @@ function countSourceLabel(
 function CollectionTime({ note }: { note: AnalyticsNoteView }) {
   const source = countSourceLabel(note.countSource);
   if (!note.checkedAt && !note.lastAttemptAt) return null;
+  const recordedAt = note.status === "unavailable" ? null : note.checkedAt;
   return (
     <div className="text-muted mt-1 space-y-0.5 text-xs">
-      {note.checkedAt ? (
+      {recordedAt ? (
         <p>
           {source ? `${source} · ` : ""}
-          {note.counts ? "Recorded" : "Checked"} {note.checkedAt}
+          {note.counts ? "Recorded" : "Checked"} {recordedAt}
         </p>
       ) : null}
-      {note.lastAttemptAt && (!note.checkedAt || note.hasNewerAttempt) ? (
+      {note.lastAttemptAt && (!recordedAt || note.hasNewerAttempt) ? (
         <p>Latest attempt {note.lastAttemptAt}</p>
       ) : null}
     </div>
