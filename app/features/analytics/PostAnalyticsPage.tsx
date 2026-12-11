@@ -32,6 +32,24 @@ function countSourceLabel(
   return null;
 }
 
+function CollectionTime({ note }: { note: AnalyticsNoteView }) {
+  const source = countSourceLabel(note.countSource);
+  if (!note.checkedAt && !note.lastAttemptAt) return null;
+  return (
+    <div className="text-muted mt-1 space-y-0.5 text-xs">
+      {note.checkedAt ? (
+        <p>
+          {source ? `${source} · ` : ""}
+          {note.counts ? "Recorded" : "Checked"} {note.checkedAt}
+        </p>
+      ) : null}
+      {note.lastAttemptAt && (!note.checkedAt || note.hasNewerAttempt) ? (
+        <p>Latest attempt {note.lastAttemptAt}</p>
+      ) : null}
+    </div>
+  );
+}
+
 function collectionStatus(status: AnalyticsNoteView["status"]): string | null {
   if (status === "not_collected") return "Not collected yet";
   if (status === "unavailable") return "Counts unavailable at last check";
@@ -71,6 +89,22 @@ function CountGrid({
         </div>
       ))}
     </dl>
+  );
+}
+
+function LifetimeTotals({ note }: { note: AnalyticsNoteView }) {
+  return (
+    <section className="border-border bg-surface space-y-2 rounded-xl border p-4">
+      <h3 className="text-h3">Lifetime totals</h3>
+      <CountGrid status={note.status} counts={note.counts} />
+      <CollectionTime note={note} />
+      {note.counts && note.hasNewerAttempt ? (
+        <p className="text-muted text-sm">
+          A newer check has yet to produce updated totals. These are the last
+          saved totals.
+        </p>
+      ) : null}
+    </section>
   );
 }
 
@@ -155,7 +189,6 @@ function NoteSummary({
   note: AnalyticsNoteView;
   previews: PostAnalyticsPageData["previews"];
 }) {
-  const source = countSourceLabel(note.countSource);
   return (
     <>
       <div className="flex flex-wrap items-center gap-2">
@@ -173,11 +206,7 @@ function NoteSummary({
         excerpt={note.contentExcerpt}
         previews={previews}
       />
-      {note.checkedAt ? (
-        <p className="text-muted mt-1 text-xs">
-          {source ? `${source} · ` : ""}Checked {note.checkedAt}
-        </p>
-      ) : null}
+      <CollectionTime note={note} />
     </>
   );
 }
@@ -264,8 +293,8 @@ export function PostAnalyticsPage({ data }: { data: PostAnalyticsPageData }) {
           </div>
           <NotePreview
             id={data.history.nostrEventId}
-            kind={data.history.kind}
-            excerpt={data.history.contentExcerpt}
+            kind={data.history.latest.kind}
+            excerpt={data.history.latest.contentExcerpt}
             previews={data.previews}
           />
           <div className="flex flex-wrap items-center gap-3">
@@ -275,7 +304,7 @@ export function PostAnalyticsPage({ data }: { data: PostAnalyticsPageData }) {
             >
               Open in NostrMash
             </a>
-            {data.history.kind === 1 ? (
+            {data.history.latest.kind === 1 ? (
               <Link
                 className="text-link focus-ring inline-flex min-h-11 items-center text-sm font-medium"
                 to={`/dashboard/analytics?view=compare&left=${data.history.nostrEventId}`}
@@ -284,17 +313,19 @@ export function PostAnalyticsPage({ data }: { data: PostAnalyticsPageData }) {
               </Link>
             ) : null}
           </div>
+          <LifetimeTotals note={data.history.latest} />
           <ContentMilestones
             history={data.history}
             key={data.history.nostrEventId}
           />
           <FollowUps history={data.history} />
           <Distribution data={data.history.distribution} />
-          {data.history.points.length === 0 ? (
-            <p className="text-sm">Not collected yet</p>
-          ) : (
+          {data.history.points.length ? (
             <div className="border-border overflow-x-auto rounded-lg border">
               <table className="w-full min-w-[640px] text-left text-sm">
+                <caption className="bg-surface px-3 py-2 text-left font-medium">
+                  Lifetime counts at each check
+                </caption>
                 <thead className="bg-surface-hover text-muted">
                   <tr>
                     <th className="px-3 py-2 font-medium">Checked</th>
@@ -344,7 +375,7 @@ export function PostAnalyticsPage({ data }: { data: PostAnalyticsPageData }) {
                 </tbody>
               </table>
             </div>
-          )}
+          ) : null}
         </section>
       ) : null}
       {!data.history ? (

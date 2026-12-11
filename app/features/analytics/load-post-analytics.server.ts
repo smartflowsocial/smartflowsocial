@@ -51,6 +51,8 @@ export interface AnalyticsNoteView {
   status: NotePerformanceStatus;
   counts: AnalyticsCountView | null;
   checkedAt: string | null;
+  lastAttemptAt: string | null;
+  hasNewerAttempt: boolean;
   countSource: CountSource | null;
 }
 
@@ -71,8 +73,7 @@ export interface PostAnalyticsPageData {
   selectionMissing: boolean;
   history: {
     nostrEventId: string;
-    kind: number;
-    contentExcerpt: string;
+    latest: AnalyticsNoteView;
     points: AnalyticsHistoryPoint[];
     distribution: Awaited<ReturnType<typeof readContentDistribution>>;
     milestones: Awaited<ReturnType<typeof readContentMilestones>>;
@@ -107,6 +108,36 @@ export function countsFrom(row: {
     reposts: row.repostCount ?? 0,
     zaps: row.zapCount ?? 0,
     sats: satsFromMsats(row.zapMsats),
+  };
+}
+
+function noteView(
+  note: Awaited<ReturnType<typeof listContentPage>>[number],
+  latest: Awaited<ReturnType<typeof listPerformanceLatest>>[number] | undefined
+): AnalyticsNoteView {
+  const status = notePerformanceStatus(
+    latest ?? null,
+    note.lastSnapshotAttemptAt !== null
+  );
+  return {
+    nostrEventId: note.nostrEventId,
+    kind: note.kind,
+    eventCreatedAt: formatUtc(note.eventCreatedAt),
+    contentExcerpt: note.contentExcerpt,
+    publishedInSmartFlow: note.postId !== null,
+    status,
+    counts:
+      latest && (status === "counts" || status === "zero")
+        ? countsFrom(latest)
+        : null,
+    checkedAt: formatUtc(latest?.checkedAt ?? null),
+    lastAttemptAt: formatUtc(note.lastSnapshotAttemptAt),
+    hasNewerAttempt: Boolean(
+      latest &&
+      note.lastSnapshotAttemptAt &&
+      note.lastSnapshotAttemptAt > latest.checkedAt
+    ),
+    countSource: latest?.countSource ?? null,
   };
 }
 
@@ -145,31 +176,14 @@ export async function loadPostAnalyticsPage(args: {
           : notes.map((note) => note.nostrEventId)
       )
     : null;
-  const latestRows = await listPerformanceLatest(
-    args.userId,
-    notes.map((note) => note.nostrEventId)
-  );
+  const ids = new Set(notes.map((note) => note.nostrEventId));
+  if (selected) ids.add(selected.nostrEventId);
+  const latestRows = await listPerformanceLatest(args.userId, [...ids]);
   const latestById = new Map(latestRows.map((row) => [row.nostrEventId, row]));
 
-  const noteViews: AnalyticsNoteView[] = notes.map((note) => {
-    const latest = latestById.get(note.nostrEventId) ?? null;
-    const status = notePerformanceStatus(
-      latest,
-      note.lastSnapshotAttemptAt !== null
-    );
-    const showCounts = status === "counts" || status === "zero";
-    return {
-      nostrEventId: note.nostrEventId,
-      kind: note.kind,
-      eventCreatedAt: formatUtc(note.eventCreatedAt),
-      contentExcerpt: note.contentExcerpt,
-      publishedInSmartFlow: note.postId !== null,
-      status,
-      counts: showCounts && latest ? countsFrom(latest) : null,
-      checkedAt: formatUtc(latest?.checkedAt ?? note.lastSnapshotAttemptAt),
-      countSource: latest?.countSource ?? null,
-    };
-  });
+  const noteViews = notes.map((note) =>
+    noteView(note, latestById.get(note.nostrEventId))
+  );
 
   let history: PostAnalyticsPageData["history"] = null;
   if (selected) {
@@ -192,8 +206,7 @@ export async function loadPostAnalyticsPage(args: {
         : [];
     history = {
       nostrEventId: selected.nostrEventId,
-      kind: selected.kind,
-      contentExcerpt: selected.contentExcerpt,
+      latest: noteView(selected, latestById.get(selected.nostrEventId)),
       distribution,
       milestones,
       postAge,
