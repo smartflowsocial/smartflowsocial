@@ -1,5 +1,4 @@
 import { ArrowLeft } from "lucide-react";
-import { lazy, Suspense } from "react";
 import { Form, Link } from "react-router";
 
 import { PageHeader } from "~/components/layout/PageHeader";
@@ -8,8 +7,8 @@ import { Button } from "~/components/ui/button";
 import type { NoteComparisonView } from "./compare-notes.server";
 import { milestoneMetrics } from "./milestones";
 import { ageLabel } from "./post-age";
+import { PostAgePlot } from "./PostAgePlot";
 
-const PostAgeChart = lazy(() => import("./PostAgeChart"));
 const field =
   "border-border bg-surface focus-ring block min-h-11 w-full min-w-0 rounded-lg border px-3 text-sm";
 const count = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
@@ -97,20 +96,12 @@ function Comparison({
         </p>
       )}
       {rows.some((row) => row.value !== null || row.second !== null) ? (
-        <Suspense
-          fallback={
-            <div className="text-muted h-56 text-sm sm:h-64">
-              Loading chart…
-            </div>
-          }
-        >
-          <PostAgeChart
-            rows={rows}
-            horizon={data.horizon}
-            unit={data.metric}
-            compare
-          />
-        </Suspense>
+        <PostAgePlot
+          rows={rows}
+          horizon={data.horizon}
+          unit={data.metric}
+          compare
+        />
       ) : null}
       <div className="text-muted flex flex-wrap gap-4 text-xs">
         <span>

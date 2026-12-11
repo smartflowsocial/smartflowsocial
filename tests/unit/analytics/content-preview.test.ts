@@ -34,7 +34,7 @@ describe("Analytics content previews", () => {
             "alt Orange boat on the water",
           ],
         ],
-        origin
+        [origin]
       )
     ).toEqual({
       caption: "A day by the river.",
@@ -55,14 +55,14 @@ describe("Analytics content previews", () => {
         1,
         `Example https://elsewhere.example.test/article ${alternate}`,
         [],
-        origin
+        [origin]
       )
     ).toMatchObject({
       caption: "Example https://elsewhere.example.test/article",
       thumbnail: null,
     });
     expect(
-      buildContentPreview(1, `${origin}/${"1".repeat(64)}.mp4`, [], origin)
+      buildContentPreview(1, `${origin}/${"1".repeat(64)}.mp4`, [], [origin])
     ).toMatchObject({ label: "Video note", thumbnail: null });
   });
 
@@ -72,7 +72,7 @@ describe("Analytics content previews", () => {
         1,
         url,
         [["content-warning", "Flashing images"]],
-        origin
+        [origin]
       )
     ).toEqual({
       caption: "",
@@ -81,14 +81,14 @@ describe("Analytics content previews", () => {
       label: "Note",
     });
     expect(
-      buildContentPreview(1, `${origin}/redirect.jpg`, [], origin).thumbnail
+      buildContentPreview(1, `${origin}/redirect.jpg`, [], [origin]).thumbnail
     ).toBeNull();
     expect(
       buildContentPreview(
         1,
         url.replace("https://", "https://name@"),
         [],
-        origin
+        [origin]
       ).thumbnail
     ).toBeNull();
     expect(
@@ -96,7 +96,7 @@ describe("Analytics content previews", () => {
         30023,
         "Full article body",
         [["title", "The title"]],
-        origin
+        [origin]
       ).caption
     ).toBe("The title");
   });
@@ -127,5 +127,32 @@ describe("Analytics content previews", () => {
     const result = await readContentPreviews(creator, [note, "d".repeat(64)]);
     expect(Object.keys(result)).toEqual([note]);
     expect(result[note]?.thumbnail).toMatchObject({ url });
+  });
+
+  it("uses the canonical event read and public Blossom origin on the managed app", async () => {
+    vi.stubEnv("SFS_DEPLOYMENT_MODE", "hosted");
+    const managedPhoto = `https://blossom.smartflow.social/${"3".repeat(64)}.jpg`;
+    try {
+      vi.mocked(nostrmashRequest).mockResolvedValueOnce({
+        status: 200,
+        body: {
+          event: {
+            id: note,
+            kind: 1,
+            pubkey: creator,
+            content: managedPhoto,
+            tags: [],
+          },
+        },
+      });
+      const result = await readContentPreviews(creator, [note], true);
+      expect(result[note]?.thumbnail?.url).toBe(managedPhoto);
+      expect(nostrmashRequest).toHaveBeenLastCalledWith(
+        `/api/v1/events/${note}`,
+        { timeoutMs: 1200 }
+      );
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });
