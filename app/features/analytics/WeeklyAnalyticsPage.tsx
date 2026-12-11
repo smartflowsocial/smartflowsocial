@@ -571,6 +571,12 @@ function WeeklyEvidencePage({
             <SupportParticipants profile={data.supportProfile} />
           ) : null}
           <SupportedWorks key={data.snapshot} works={data.supportedWorks} />
+          <Link
+            className="text-link focus-ring inline-flex min-h-11 items-center gap-2 text-sm"
+            to={`${ANALYTICS_PATH}?view=trends`}
+          >
+            Compare support across weeks <ArrowRight size={16} aria-hidden />
+          </Link>
           <ul className="divide-border divide-y">
             {data.receipts.map((receipt) => (
               <li
@@ -751,6 +757,12 @@ function AudiencePage({ data }: { data: WeeklyReviewView }) {
       <h2 className="text-h2">Audience</h2>
       <ReviewSource data={data} />
       <IndexedFollowers data={data} />
+      <Link
+        className="text-link focus-ring inline-flex min-h-11 items-center gap-2 text-sm"
+        to={`${ANALYTICS_PATH}?view=trends`}
+      >
+        Compare participation across weeks <ArrowRight size={16} aria-hidden />
+      </Link>
       {data.audience ? (
         <>
           <dl className="border-border bg-surface grid gap-3 rounded-xl border p-4 sm:grid-cols-3">
@@ -883,6 +895,12 @@ export function WeeklyAnalyticsPage({ data }: { data: WeeklyReviewView }) {
           )}
           <EvidenceLinks data={data} />
           <div className="flex flex-wrap items-center justify-between gap-2">
+            <Link
+              className="text-link focus-ring inline-flex min-h-11 items-center gap-2 text-sm font-medium"
+              to={`${ANALYTICS_PATH}?view=trends`}
+            >
+              Account trends <ArrowRight size={16} aria-hidden />
+            </Link>
             <Link
               className="text-link focus-ring inline-flex min-h-11 items-center gap-2 text-sm font-medium"
               to={`${ANALYTICS_PATH}?view=content`}

@@ -511,6 +511,81 @@ export async function loadWeeklyReview(
 
 export type WeeklyReviewView = Awaited<ReturnType<typeof loadWeeklyReview>>;
 
+export async function loadAnalyticsTrends(
+  userId: string,
+  account: AnalyticsAccount,
+  search: URLSearchParams,
+  now = new Date()
+) {
+  if (!account.paid)
+    throw new Response("Paid Analytics required", { status: 403 });
+  const length = search.get("weeks") === "4" ? 4 : 2;
+  const current = weeklyWindow(account.timezone, now);
+  const windows = [current];
+  let window = current;
+  for (let index = 1; index < length; index++) {
+    window = weeklyWindow(account.timezone, new Date(window.start * 1000));
+    windows.push(window);
+  }
+  const reviews = await Promise.all(
+    windows.map(async (window, index) => {
+      const saved =
+        index === 0
+          ? await findCurrentWeeklyReview(userId, account, window, now)
+          : await findWeeklyReview(userId, window, null, true);
+      const evidence = parseWeeklyEvidence(
+        saved?.evidence,
+        account.pubkey,
+        window
+      );
+      return { window, id: saved?.id ?? null, evidence };
+    })
+  );
+  const repliesCovered = reviews.every(
+    ({ evidence }) => evidence?.conversations.status === "covered"
+  );
+  const supportCovered = reviews.every(
+    ({ evidence }) =>
+      evidence?.support.status === "covered" &&
+      evidence.support_public_attribution
+  );
+  const [latest, ...previous] = reviews;
+  const repliesNow = latest?.evidence?.conversations.items ?? [];
+  const audience =
+    latest?.evidence?.conversations.count == null
+      ? null
+      : weeklyAudience(
+          repliesNow,
+          repliesCovered
+            ? previous.flatMap(
+                ({ evidence }) => evidence?.conversations.items ?? []
+              )
+            : null
+        );
+  const receiptsNow = latest?.evidence?.support.items ?? [];
+  const supporters =
+    latest?.evidence?.support_public_attribution &&
+    latest.evidence.support.count != null
+      ? supportParticipants(
+          receiptsNow,
+          supportCovered
+            ? previous.flatMap(({ evidence }) => evidence?.support.items ?? [])
+            : null
+        )
+      : null;
+  return {
+    length,
+    timezone: current.timezone,
+    audience,
+    supporters,
+    weeks: reviews.reverse().map(({ window, id, evidence }) => ({
+      id,
+      label: window.label,
+      totals: evidence ? weeklyTotals(evidence, window) : null,
+    })),
+  };
+}
+
 export async function updateWeeklyReview(
   userId: string,
   account: AnalyticsAccount,

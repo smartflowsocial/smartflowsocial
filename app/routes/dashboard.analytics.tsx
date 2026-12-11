@@ -10,6 +10,7 @@ import {
 import { AnalyticsConversationsPage } from "~/features/analytics/AnalyticsConversationsPage";
 import { AnalyticsPatternsPage } from "~/features/analytics/AnalyticsPatternsPage";
 import { AnalyticsPublishingPage } from "~/features/analytics/AnalyticsPublishingPage";
+import { AnalyticsTrendsPage } from "~/features/analytics/AnalyticsTrendsPage";
 import { readContentFilters } from "~/features/analytics/content-catalog";
 import { createAnalyticsFollowUp } from "~/features/analytics/content-insights.server";
 import { loadContentPatterns } from "~/features/analytics/content-patterns.server";
@@ -20,6 +21,7 @@ import { loadPublishingAnalytics } from "~/features/analytics/publishing-analyti
 import { collectViewerPostAnalytics } from "~/features/analytics/run-sweep.server";
 import {
   getAnalyticsAccount,
+  loadAnalyticsTrends,
   loadBasicAnalytics,
   loadWeeklyReview,
   updateWeeklyReview,
@@ -36,49 +38,48 @@ export async function loader({ request, url }: LoaderFunctionArgs) {
   const account = await getAnalyticsAccount(userId);
   if (!account)
     throw new Response("Analytics account unavailable", { status: 404 });
-  const noActivity = { activity: null };
+  const additionalViews = {
+    activity: null,
+    trends: null,
+    patterns: null,
+    publishing: null,
+    basic: null,
+    weekly: null,
+    posts: null,
+  };
   if (!account.paid) {
     return {
-      ...noActivity,
-      patterns: null,
-      publishing: null,
+      ...additionalViews,
       basic: await loadBasicAnalytics(userId, account),
-      weekly: null,
-      posts: null,
     };
   }
   const selected = url.searchParams.get("event")?.trim() ?? null;
   const view = url.searchParams.get("view");
+  if (view === "trends") {
+    return {
+      ...additionalViews,
+      trends: await loadAnalyticsTrends(userId, account, url.searchParams),
+    };
+  }
   if (view === "conversation-activity") {
     return {
+      ...additionalViews,
       activity: await loadConversationActivity(
         account.pubkey,
         account.timezone,
         url.searchParams
       ),
-      patterns: null,
-      publishing: null,
-      basic: null,
-      weekly: null,
-      posts: null,
     };
   }
   if (view === "patterns") {
     return {
-      ...noActivity,
-      basic: null,
-      weekly: null,
-      posts: null,
-      publishing: null,
+      ...additionalViews,
       patterns: await loadContentPatterns(account.pubkey, url.searchParams),
     };
   }
   if (view === "publishing") {
     return {
-      ...noActivity,
-      basic: null,
-      weekly: null,
-      posts: null,
+      ...additionalViews,
       publishing: await loadPublishingAnalytics(
         userId,
         account.timezone,
@@ -88,21 +89,13 @@ export async function loader({ request, url }: LoaderFunctionArgs) {
   }
   if (!selected && view !== "content" && view !== "recycle") {
     return {
-      ...noActivity,
-      patterns: null,
-      publishing: null,
-      basic: null,
+      ...additionalViews,
       weekly: await loadWeeklyReview(userId, account, url.searchParams),
-      posts: null,
     };
   }
   const indexUnavailable = await collectViewerPostAnalytics(userId);
   return {
-    ...noActivity,
-    patterns: null,
-    publishing: null,
-    basic: null,
-    weekly: null,
+    ...additionalViews,
     posts: await loadPostAnalyticsPage({
       userId,
       collectionActive: true,
@@ -153,6 +146,7 @@ export function shouldRevalidate({
 
 export default function DashboardAnalyticsRoute() {
   const data = useLoaderData<typeof loader>();
+  if (data.trends) return <AnalyticsTrendsPage data={data.trends} />;
   if (data.activity) return <AnalyticsConversationsPage data={data.activity} />;
   if (data.patterns) return <AnalyticsPatternsPage data={data.patterns} />;
   if (data.publishing)
