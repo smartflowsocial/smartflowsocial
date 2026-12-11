@@ -1,6 +1,5 @@
 import { BarChart3 } from "lucide-react";
-import { useState } from "react";
-import { Form, Link } from "react-router";
+import { Form, Link, useSearchParams } from "react-router";
 
 import { PageHeader } from "~/components/layout/PageHeader";
 import { Badge } from "~/components/ui/badge";
@@ -13,12 +12,7 @@ import type {
   AnalyticsNoteView,
   PostAnalyticsPageData,
 } from "./load-post-analytics.server";
-import {
-  milestoneMetrics,
-  sameAgeComparison,
-  type Milestone,
-  type MilestoneMetric,
-} from "./milestones";
+import { milestoneMetrics, sameAgeComparison } from "./milestones";
 import { PostAgeCurve } from "./PostAgeCurve";
 
 function kindLabel(kind: number): string {
@@ -591,9 +585,18 @@ function ContentMilestones({
 }: {
   history: NonNullable<PostAnalyticsPageData["history"]>;
 }) {
-  const [hours, setHours] = useState<Milestone["hours"]>(24);
-  const [metric, setMetric] = useState<MilestoneMetric>("replies");
-  const [allFormats, setAllFormats] = useState(false);
+  const [params] = useSearchParams();
+  const requestedAge = params.get("compareAge");
+  const hours = requestedAge === "1" ? 1 : requestedAge === "168" ? 168 : 24;
+  const metric =
+    milestoneMetrics.find((name) => name === params.get("compareMetric")) ??
+    "replies";
+  const allFormats = params.get("compareFormat") === "all";
+  const range = params.get("ageRange");
+  const horizon = range === "48" ? 48 : range === "720" ? 720 : null;
+  const preserved = [...new Set(params.keys())].filter(
+    (name) => !["compareAge", "compareMetric", "compareFormat"].includes(name)
+  );
   const view = sameAgeComparison(
     history.milestones,
     history.nostrEventId,
@@ -608,16 +611,25 @@ function ContentMilestones({
   return (
     <section className="border-border bg-surface space-y-3 rounded-xl border p-4">
       <h3 className="text-h3">Performance at the same age</h3>
-      <div className="grid gap-3 sm:grid-cols-3">
+      <Form
+        method="get"
+        className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1fr_auto]"
+        key={`${hours}/${metric}/${allFormats}`}
+      >
+        {preserved.map((name) => (
+          <input
+            type="hidden"
+            key={name}
+            name={name}
+            value={params.get(name) ?? ""}
+          />
+        ))}
         <label className="text-sm">
           Comparison age
           <select
             className={filterInput}
-            value={hours}
-            onChange={(e) => {
-              const value = Number(e.currentTarget.value);
-              if (value === 1 || value === 24 || value === 168) setHours(value);
-            }}
+            name="compareAge"
+            defaultValue={hours}
           >
             <option value={1}>First hour</option>
             <option value={24}>First day</option>
@@ -628,13 +640,8 @@ function ContentMilestones({
           Metric
           <select
             className={filterInput}
-            value={metric}
-            onChange={(e) => {
-              const value = milestoneMetrics.find(
-                (name) => name === e.currentTarget.value
-              );
-              if (value) setMetric(value);
-            }}
+            name="compareMetric"
+            defaultValue={metric}
           >
             {milestoneMetrics.map((name) => (
               <option key={name} value={name}>
@@ -648,20 +655,29 @@ function ContentMilestones({
           Compare with
           <select
             className={filterInput}
-            value={allFormats ? "all" : "same"}
-            onChange={(e) => setAllFormats(e.currentTarget.value === "all")}
+            name="compareFormat"
+            defaultValue={allFormats ? "all" : "same"}
           >
             <option value="same">Same format</option>
             <option value="all">All original notes</option>
           </select>
         </label>
-      </div>
+        <Button type="submit" variant="outline" className="min-h-11">
+          Update comparison
+        </Button>
+      </Form>
       <PostAgeCurve
         curve={history.postAge}
         checkpoints={history.milestones.filter(
           (row) => row.id === history.nostrEventId
         )}
         metric={metric}
+        requestedHorizon={horizon}
+        rangeLink={(age) => {
+          const next = new URLSearchParams(params);
+          next.set("ageRange", String(age));
+          return `?${next}#post-age-curve`;
+        }}
       />
       {view ? (
         <div className="space-y-3" aria-live="polite">
