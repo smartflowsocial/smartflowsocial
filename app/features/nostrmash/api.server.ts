@@ -87,30 +87,28 @@ function authorPath(
   pageLimit: number
 ): string {
   const encoded = encodeURIComponent(pubkey);
-  if (stream === "replies") {
-    return `/api/v1/authors/${encoded}/replies?limit=${pageLimit}`;
-  }
-  const kind = stream === "longform" ? 30023 : 1;
-  const params = new URLSearchParams({
-    kind: String(kind),
-    limit: String(pageLimit),
-  });
+  const params = new URLSearchParams({ limit: String(pageLimit) });
   if (cursor) params.set("cursor", cursor);
-  return `/api/v1/authors/${encoded}/events?${params.toString()}`;
+  const endpoint = stream === "replies" ? "replies" : "events";
+  if (stream !== "replies")
+    params.set("kind", stream === "longform" ? "30023" : "1");
+  return `/api/v1/authors/${encoded}/${endpoint}?${params.toString()}`;
 }
 
 export function createNostrMashAnalyticsClient(options?: {
   pageLimit?: number;
+  timeoutMs?: number;
 }): NostrMashAnalyticsClient {
   const pageLimit = Math.min(
     100,
     Math.max(1, Math.floor(options?.pageLimit ?? PAGE_LIMIT))
   );
+  const timeoutMs = options?.timeoutMs ?? ANALYTICS_TIMEOUT_MS;
   return {
     async listAuthorPage(pubkey, stream, cursor) {
       const response = await nostrmashRequest(
         authorPath(pubkey, stream, cursor, pageLimit),
-        { timeoutMs: ANALYTICS_TIMEOUT_MS }
+        { timeoutMs }
       );
       const page =
         response?.status === 200 ? parseAuthorPage(response.body) : null;
@@ -125,7 +123,7 @@ export function createNostrMashAnalyticsClient(options?: {
     async lookupEvent(eventId) {
       const response = await nostrmashRequest(
         `/api/v1/events/${encodeURIComponent(eventId)}`,
-        { timeoutMs: ANALYTICS_TIMEOUT_MS }
+        { timeoutMs }
       );
       if (!response) return { status: "error" };
       return parseEventLookup(response.status, response.body);
@@ -133,7 +131,7 @@ export function createNostrMashAnalyticsClient(options?: {
     async readCounts(eventId) {
       const response = await nostrmashRequest(
         `/api/v1/events/${encodeURIComponent(eventId)}/counts`,
-        { timeoutMs: ANALYTICS_TIMEOUT_MS }
+        { timeoutMs }
       );
       if (response?.status !== 200) return null;
       return parseCounts(response.body);

@@ -34,6 +34,7 @@ export function createAnalyticsDirectory(
       return [...new Set(rows.map((row) => row.userId))];
     },
     isCollectionActive,
+    indexPublished: indexPublishedAuthorEvents,
     async pubkeyHex(userId) {
       const user = await prisma.user.findUnique({
         where: { id: userId },
@@ -106,7 +107,7 @@ export function createAnalyticsDirectory(
         },
       });
     },
-    async oldestForSnapshot(userIds, limit) {
+    async oldestForSnapshot(userIds, limit, checkedBefore) {
       if (userIds.length === 0 || limit <= 0) return [];
       return prisma.$queryRaw<
         Array<{ userId: string; nostrEventId: string; postId: string | null }>
@@ -116,7 +117,9 @@ export function createAnalyticsDirectory(
         LEFT JOIN "PostPerformanceLatest" l
           ON l."userId" = t."userId" AND l."nostrEventId" = t."nostrEventId"
         WHERE t."userId" IN (${Prisma.join(userIds)})
-        ORDER BY l."checkedAt" ASC NULLS FIRST, t."discoveredAt" ASC
+          AND (l."checkedAt" IS NULL OR l."checkedAt" < ${checkedBefore})
+        ORDER BY l."checkedAt" ASC NULLS FIRST, t."discoveredAt" ASC,
+          t."eventCreatedAt" DESC NULLS LAST, t."id" ASC
         LIMIT ${limit}
       `);
     },
@@ -124,15 +127,19 @@ export function createAnalyticsDirectory(
       const data = observationData(row);
       await prisma.$transaction(async (tx) => {
         await tx.postPerformanceObservation.create({ data });
-        await tx.postPerformanceLatest.upsert({
+        await tx.postPerformanceLatest.createMany({
+          data,
+          skipDuplicates: true,
+        });
+        // A slower check can finish after a more recent one. Keep both in
+        // history while ensuring the latest row cannot move backwards.
+        await tx.postPerformanceLatest.updateMany({
           where: {
-            userId_nostrEventId: {
-              userId: row.userId,
-              nostrEventId: row.nostrEventId,
-            },
+            userId: row.userId,
+            nostrEventId: row.nostrEventId,
+            checkedAt: { lt: row.checkedAt },
           },
-          create: data,
-          update: {
+          data: {
             postId: data.postId,
             reactionCount: data.reactionCount,
             replyCount: data.replyCount,
@@ -266,14 +273,6 @@ export async function indexPublishedAuthorEvents(
   if (data.length === 0) return 0;
   await prisma.trackedAuthorEvent.createMany({ data, skipDuplicates: true });
   return data.length;
-}
-
-export async function hasPerformanceLatest(userId: string): Promise<boolean> {
-  const row = await prisma.postPerformanceLatest.findFirst({
-    where: { userId },
-    select: { nostrEventId: true },
-  });
-  return row !== null;
 }
 
 export async function listPerformanceObservations(

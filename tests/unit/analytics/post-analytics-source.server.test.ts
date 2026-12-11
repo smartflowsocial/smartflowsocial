@@ -1,0 +1,120 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { createPostAnalyticsSource } from "~/features/analytics/post-analytics-source.server";
+import { connectToPrimalCache } from "~/features/cache/primalCache.server";
+
+vi.mock("~/features/cache/primalCache.server", () => ({
+  connectToPrimalCache: vi.fn(),
+}));
+vi.mock("~/lib/env.server", () => ({
+  env: { NOSTRMASH_BASE_URL: "https://nostrmash.example" },
+}));
+vi.mock("~/lib/error-logger.server", () => ({ logWarning: vi.fn() }));
+
+const EVENT_ID = "a".repeat(64);
+const OTHER_ID = "b".repeat(64);
+const fetchMock = vi.fn<typeof fetch>();
+const readThread = vi.mocked(connectToPrimalCache);
+const source = createPostAnalyticsSource();
+
+function statsFrame(id: string, counters: Record<string, number>) {
+  return [
+    "EVENT",
+    "thread",
+    {
+      kind: 10000100,
+      content: JSON.stringify({ event_id: id, ...counters }),
+    },
+  ];
+}
+
+describe("post analytics source", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    vi.stubGlobal("fetch", fetchMock);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("keeps a confirmed zero from the native counts endpoint", async () => {
+    fetchMock
+      .mockResolvedValueOnce(Response.json({ event: { id: EVENT_ID } }))
+      .mockResolvedValueOnce(
+        Response.json({
+          reaction_count: 0,
+          reply_count: 0,
+          repost_count: 0,
+          zap_count: 0,
+          zap_msats: 0,
+        })
+      );
+
+    await expect(source.readSnapshot(EVENT_ID)).resolves.toEqual({
+      status: "counts",
+      counts: {
+        reactionCount: 0,
+        replyCount: 0,
+        repostCount: 0,
+        zapCount: 0,
+        zapMsats: 0n,
+      },
+    });
+    expect(readThread).not.toHaveBeenCalled();
+  });
+
+  it("reads complete counts for the requested note from the fallback thread", async () => {
+    fetchMock.mockResolvedValueOnce(
+      Response.json({ error: { code: "not_found" } }, { status: 404 })
+    );
+    const counters = {
+      likes: 8,
+      replies: 2,
+      reposts: 3,
+      zaps: 1,
+      satszapped: 21,
+    };
+    readThread.mockResolvedValueOnce([
+      ["EVENT", "thread", { id: EVENT_ID, kind: 1 }],
+      statsFrame(OTHER_ID, { ...counters, likes: 100 }),
+      statsFrame(EVENT_ID, counters),
+      ["EOSE", "thread"],
+    ]);
+
+    await expect(source.readSnapshot(EVENT_ID)).resolves.toEqual({
+      status: "counts",
+      counts: {
+        reactionCount: 8,
+        replyCount: 2,
+        repostCount: 3,
+        zapCount: 1,
+        zapMsats: 21_000n,
+      },
+    });
+    expect(readThread).toHaveBeenCalledWith("thread_view", {
+      event_id: EVENT_ID,
+    });
+  });
+
+  it("leaves missing counters unknown when the native request fails", async () => {
+    fetchMock.mockRejectedValueOnce(new Error("unavailable"));
+    readThread.mockResolvedValueOnce([
+      ["EVENT", "thread", { id: EVENT_ID, kind: 1 }],
+      statsFrame(EVENT_ID, { likes: 0 }),
+    ]);
+
+    await expect(source.readSnapshot(EVENT_ID)).resolves.toEqual({
+      status: "unavailable",
+    });
+  });
+
+  it("passes reply pagination through to the author endpoint", async () => {
+    fetchMock.mockResolvedValueOnce(Response.json({ items: [] }));
+    await source.listAuthorPage(EVENT_ID, "replies", "next+page");
+    expect(fetchMock).toHaveBeenCalledWith(
+      `https://nostrmash.example/api/v1/authors/${EVENT_ID}/replies?limit=100&cursor=next%2Bpage`,
+      expect.any(Object)
+    );
+  });
+});

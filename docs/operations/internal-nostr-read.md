@@ -52,8 +52,10 @@ old socket client accepted them. Nothing in this repository calls them today.
 | `parametrized_replaceable_event`      | naddr search                                | NostrMash socket                                 | Primal                                                                                   | 30s       | 5s           |
 | `mutelist`                            | mute list                                   | NostrMash socket                                 | Primal. Empty is valid                                                                   | 60s       | 10s          |
 
-Paid post analytics still call NostrMash through `app/features/nostrmash/api.server.ts`. That path
-is not part of this reader.
+Paid post analytics discover authors' posts and fetch counts from the NostrMash HTTP API. The
+collector also tracks posts published in SmartFlow directly. If a tracked post's native count read
+fails, analytics uses this reader's `thread_view` and saves counts only when the thread supplies
+complete statistics for that post.
 
 NostrMash statistics frames are unsigned. They set `synthetic: true`, an empty `id`, and an empty
 `sig`. Callers that need a signed Nostr event must ignore those frames. `isSyntheticCacheEvent`
@@ -163,8 +165,8 @@ On the staging process, watch for one session:
 
 A useful failure drill blocks `NOSTRMASH_BASE_URL` and `NOSTRMASH_WS_URL` and confirms profile and
 thread pages still load from Primal. Blocking the Primal sockets as well should fail the read
-instead of hanging. Analytics sweeps are a separate NostrMash client. Compare a paid analytics page
-before and after, and do not treat a read-cache failure as an analytics failure.
+instead of hanging. Compare a paid analytics page before and after the drill. A SmartFlow post with
+complete statistics available from a Primal-compatible socket should still collect engagement.
 
 There is no side-by-side latency table from a live staging host in this change. The automated tests
 use local sockets and fixtures.

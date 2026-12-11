@@ -3,7 +3,6 @@ import type {
   AuthorStream,
   DiscoveredEvent,
   EventCountsSnapshot,
-  EventLookup,
 } from "~/features/nostrmash/parse";
 
 export type { AuthorStream };
@@ -35,19 +34,24 @@ export interface ObservationInput {
   checkedAt: Date;
 }
 
-export interface NostrMashAnalyticsClient {
+export type SnapshotRead =
+  | { status: "counts"; counts: EventCountsSnapshot }
+  | { status: "missing" }
+  | { status: "unavailable" };
+
+export interface PostAnalyticsSource {
   listAuthorPage(
     pubkey: string,
     stream: AuthorStream,
     cursor: string | null
   ): Promise<AuthorPage | null>;
-  lookupEvent(eventId: string): Promise<EventLookup>;
-  readCounts(eventId: string): Promise<EventCountsSnapshot | null>;
+  readSnapshot(eventId: string): Promise<SnapshotRead>;
 }
 
 export interface AnalyticsDirectory {
   listCandidateUserIds(): Promise<string[]>;
   isCollectionActive(userId: string): Promise<boolean>;
+  indexPublished(userId: string): Promise<number>;
   pubkeyHex(userId: string): Promise<string | null>;
   postIdForEvent(userId: string, nostrEventId: string): Promise<string | null>;
   getSync(userId: string, stream: AuthorStream): Promise<SyncState | null>;
@@ -63,7 +67,8 @@ export interface AnalyticsDirectory {
   }): Promise<void>;
   oldestForSnapshot(
     userIds: string[],
-    limit: number
+    limit: number,
+    checkedBefore: Date
   ): Promise<SnapshotTarget[]>;
   appendObservation(row: ObservationInput): Promise<void>;
 }
@@ -165,22 +170,22 @@ function refreshStaleness(
 }
 
 async function discoverAuthorPage(
-  client: NostrMashAnalyticsClient,
+  source: PostAnalyticsSource,
   directory: AnalyticsDirectory,
   userId: string,
   checkedAt: Date,
-  forced?: { stream: AuthorStream; cursor: string | null }
+  forcedStream?: AuthorStream
 ): Promise<
   | { ok: false; reason: "no_pubkey" | "unavailable" }
-  | { ok: true; events: DiscoveredEvent[]; snapshotted: number }
+  | { ok: true; discovered: number; snapshotted: number }
 > {
   const pubkey = await directory.pubkeyHex(userId);
   if (!pubkey) return { ok: false, reason: "no_pubkey" };
   const syncs = await loadSyncs(directory, userId);
-  const pick = forced
-    ? { stream: forced.stream, cursor: forced.cursor, refresh: false }
+  const pick = forcedStream
+    ? { stream: forcedStream, cursor: null, refresh: false }
     : pickDiscovery(syncs);
-  const page = await client.listAuthorPage(pubkey, pick.stream, pick.cursor);
+  const page = await source.listAuthorPage(pubkey, pick.stream, pick.cursor);
   const previous = syncs[pick.stream];
   if (!page) {
     await directory.saveSync(userId, pick.stream, {
@@ -189,12 +194,10 @@ async function discoverAuthorPage(
     });
     return { ok: false, reason: "unavailable" };
   }
-  const events: DiscoveredEvent[] = [];
   let snapshotted = 0;
   for (const event of page.events) {
     const postId = await directory.postIdForEvent(userId, event.nostrEventId);
     await directory.upsertTracked({ userId, event, postId });
-    events.push(event);
     if (!event.counts) continue;
     await directory.appendObservation({
       userId,
@@ -210,66 +213,51 @@ async function discoverAuthorPage(
     });
     snapshotted += 1;
   }
-  const backfillComplete = pick.refresh ? true : page.nextCursor === null;
-  await directory.saveSync(userId, pick.stream, {
-    nextCursor: backfillComplete ? null : page.nextCursor,
-    backfillComplete,
-  });
-  return { ok: true, events, snapshotted };
+  if (!forcedStream || (!previous?.nextCursor && !previous?.backfillComplete)) {
+    const backfillComplete = pick.refresh || page.nextCursor === null;
+    await directory.saveSync(userId, pick.stream, {
+      nextCursor: backfillComplete ? null : page.nextCursor,
+      backfillComplete,
+    });
+  }
+  return { ok: true, discovered: page.events.length, snapshotted };
 }
 
 async function snapshotOne(
-  client: NostrMashAnalyticsClient,
+  source: PostAnalyticsSource,
   directory: AnalyticsDirectory,
   target: SnapshotTarget,
   checkedAt: Date
 ): Promise<"miss" | "snapshot" | "skip"> {
-  const lookup = await client.lookupEvent(target.nostrEventId);
-  if (lookup.status === "error") return "skip";
-  if (lookup.status === "missing") {
-    await directory.appendObservation({
-      userId: target.userId,
-      nostrEventId: target.nostrEventId,
-      postId: target.postId,
-      reactionCount: null,
-      replyCount: null,
-      repostCount: null,
-      zapCount: null,
-      zapMsats: null,
-      missingFromIndex: true,
-      checkedAt,
-    });
-    return "miss";
-  }
-  const counts = await client.readCounts(target.nostrEventId);
-  if (!counts) return "skip";
+  const snapshot = await source.readSnapshot(target.nostrEventId);
+  if (snapshot.status === "unavailable") return "skip";
+  const counts = snapshot.status === "counts" ? snapshot.counts : null;
   await directory.appendObservation({
-    userId: target.userId,
-    nostrEventId: target.nostrEventId,
-    postId: target.postId,
-    reactionCount: counts.reactionCount,
-    replyCount: counts.replyCount,
-    repostCount: counts.repostCount,
-    zapCount: counts.zapCount,
-    zapMsats: counts.zapMsats,
-    missingFromIndex: false,
+    ...target,
+    reactionCount: counts?.reactionCount ?? null,
+    replyCount: counts?.replyCount ?? null,
+    repostCount: counts?.repostCount ?? null,
+    zapCount: counts?.zapCount ?? null,
+    zapMsats: counts?.zapMsats ?? null,
+    missingFromIndex: snapshot.status === "missing",
     checkedAt,
   });
-  return "snapshot";
+  return counts ? "snapshot" : "miss";
 }
 
 /**
- * Index one NostrMash page for a single paid profile and snapshot the newest
- * notes from that page. Used when the viewer opens an empty analytics catalog.
+ * Gather counts for tracked posts, with optional author discovery on page load.
  */
 export async function collectUserPostAnalytics(
-  client: NostrMashAnalyticsClient,
+  source: PostAnalyticsSource,
   directory: AnalyticsDirectory,
   userId: string,
   options: {
     snapshotLimit: number;
     concurrency?: number;
     now?: Date;
+    checkedBefore?: Date;
+    discover?: boolean;
     /** Read this stream from the start, ignoring a finished or later stream. */
     stream?: AuthorStream;
   }
@@ -282,47 +270,32 @@ export async function collectUserPostAnalytics(
     return { discovered: 0, snapshotted: 0, unavailable: false };
   }
   const checkedAt = options.now ?? new Date();
-  const discovered = await discoverAuthorPage(
-    client,
-    directory,
-    userId,
-    checkedAt,
-    options.stream ? { stream: options.stream, cursor: null } : undefined
-  );
-  if (!discovered.ok) {
-    return {
-      discovered: 0,
-      snapshotted: 0,
-      unavailable: discovered.reason === "unavailable",
-    };
-  }
-  if (discovered.events.length === 0) {
-    return {
-      discovered: 0,
-      snapshotted: discovered.snapshotted,
-      unavailable: false,
-    };
-  }
+  await directory.indexPublished(userId);
+  const discovery =
+    options.discover === false
+      ? null
+      : await discoverAuthorPage(
+          source,
+          directory,
+          userId,
+          checkedAt,
+          options.stream
+        );
   const limit = Math.max(0, Math.floor(options.snapshotLimit));
-  let snapshotted = discovered.snapshotted;
-  await mapPool(
-    discovered.events.filter((event) => !event.counts).slice(0, limit),
-    options.concurrency ?? 4,
-    async (event) => {
-      const postId = await directory.postIdForEvent(userId, event.nostrEventId);
-      const outcome = await snapshotOne(
-        client,
-        directory,
-        { userId, nostrEventId: event.nostrEventId, postId },
-        checkedAt
-      );
-      if (outcome === "snapshot") snapshotted += 1;
-    }
+  const targets = await directory.oldestForSnapshot(
+    [userId],
+    limit,
+    options.checkedBefore ?? checkedAt
   );
+  let snapshotted = discovery?.ok ? discovery.snapshotted : 0;
+  await mapPool(targets, options.concurrency ?? 4, async (target) => {
+    const outcome = await snapshotOne(source, directory, target, checkedAt);
+    if (outcome === "snapshot") snapshotted += 1;
+  });
   return {
-    discovered: discovered.events.length,
+    discovered: discovery?.ok ? discovery.discovered : 0,
     snapshotted,
-    unavailable: false,
+    unavailable: discovery?.ok === false && discovery.reason === "unavailable",
   };
 }
 
@@ -331,7 +304,7 @@ export async function collectUserPostAnalytics(
  * Users who fail the paid gate are skipped. Stored rows are never deleted here.
  */
 export async function runPostAnalyticsSweep(
-  client: NostrMashAnalyticsClient,
+  source: PostAnalyticsSource,
   directory: AnalyticsDirectory,
   options: SweepOptions
 ): Promise<SweepResult> {
@@ -389,8 +362,9 @@ export async function runPostAnalyticsSweep(
 
   await mapPool(discoverUsers, options.concurrency, async (userId) => {
     try {
+      await directory.indexPublished(userId);
       const discovered = await discoverAuthorPage(
-        client,
+        source,
         directory,
         userId,
         checkedAt
@@ -399,7 +373,7 @@ export async function runPostAnalyticsSweep(
         result.skipped += 1;
         return;
       }
-      result.discovered += discovered.events.length;
+      result.discovered += discovered.discovered;
       result.snapshotted += discovered.snapshotted;
     } catch {
       result.skipped += 1;
@@ -408,10 +382,14 @@ export async function runPostAnalyticsSweep(
 
   const snapshotBudget = Math.max(0, batchSize - discoverUsers.length);
   if (snapshotBudget === 0) return result;
-  const targets = await directory.oldestForSnapshot(active, snapshotBudget);
+  const targets = await directory.oldestForSnapshot(
+    active,
+    snapshotBudget,
+    checkedAt
+  );
   await mapPool(targets, options.concurrency, async (target) => {
     try {
-      const outcome = await snapshotOne(client, directory, target, checkedAt);
+      const outcome = await snapshotOne(source, directory, target, checkedAt);
       if (outcome === "miss") result.misses += 1;
       else if (outcome === "snapshot") result.snapshotted += 1;
       else result.skipped += 1;

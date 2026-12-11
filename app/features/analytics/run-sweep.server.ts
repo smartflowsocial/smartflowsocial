@@ -1,14 +1,9 @@
-import { createNostrMashAnalyticsClient } from "~/features/nostrmash/api.server";
 import { isSubscriptionActiveForGating } from "~/features/payments/subscriptions.server";
 import { env } from "~/lib/env.server";
 import { logWarning } from "~/lib/error-logger.server";
 
-import {
-  createAnalyticsDirectory,
-  hasPerformanceLatest,
-  indexPublishedAuthorEvents,
-  listTrackedAuthorEvents,
-} from "./data/post-analytics-store.server";
+import { createAnalyticsDirectory } from "./data/post-analytics-store.server";
+import { createPostAnalyticsSource } from "./post-analytics-source.server";
 import {
   collectUserPostAnalytics,
   runPostAnalyticsSweep,
@@ -35,34 +30,39 @@ export function postAnalyticsConcurrency(): number {
   return intEnv(env.POST_ANALYTICS_CONCURRENCY, 4, 1, 8);
 }
 
-const VIEWER_SNAPSHOT_LIMIT = 8;
+const VIEWER_SNAPSHOT_LIMIT = 4;
+const VIEWER_RETRY_MS = 15 * 60_000;
 
 /**
- * When a paid profile opens an empty catalog, index one NostrMash page now.
- * The background sweep still walks the rest of the history.
+ * Check a bounded set of tracked notes when the viewer opens the page.
  */
 export async function collectViewerPostAnalytics(
   userId: string
 ): Promise<boolean> {
   try {
     if (!(await isSubscriptionActiveForGating(userId))) return false;
-    await indexPublishedAuthorEvents(userId);
-    const [existing, counted] = await Promise.all([
-      listTrackedAuthorEvents(userId),
-      hasPerformanceLatest(userId),
-    ]);
-    if (existing.length > 0 && counted) return false;
+    const directory = createAnalyticsDirectory(isSubscriptionActiveForGating);
+    const notesSync = await directory.getSync(userId, "notes");
+    const checkedBefore = new Date(Date.now() - VIEWER_RETRY_MS);
+    const discover =
+      !notesSync ||
+      (!notesSync.backfillComplete &&
+        !notesSync.nextCursor &&
+        notesSync.updatedAt < checkedBefore.getTime());
+    const concurrency = postAnalyticsConcurrency();
     const result = await collectUserPostAnalytics(
-      createNostrMashAnalyticsClient({ pageLimit: 30 }),
-      createAnalyticsDirectory(isSubscriptionActiveForGating),
+      createPostAnalyticsSource({ pageLimit: 30, timeoutMs: 2_000 }),
+      directory,
       userId,
       {
-        snapshotLimit: VIEWER_SNAPSHOT_LIMIT,
-        concurrency: postAnalyticsConcurrency(),
+        snapshotLimit: Math.min(VIEWER_SNAPSHOT_LIMIT, concurrency),
+        concurrency,
+        checkedBefore,
+        discover,
         stream: "notes",
       }
     );
-    return result.unavailable && existing.length === 0;
+    return result.unavailable;
   } catch (error) {
     logWarning("Viewer post analytics collection failed", {
       error: error instanceof Error ? error.message : String(error),
@@ -75,7 +75,7 @@ export async function collectViewerPostAnalytics(
 export async function runPaidPostAnalyticsSweep(): Promise<SweepResult> {
   try {
     return await runPostAnalyticsSweep(
-      createNostrMashAnalyticsClient(),
+      createPostAnalyticsSource(),
       createAnalyticsDirectory(isSubscriptionActiveForGating),
       {
         batchSize: postAnalyticsBatchSize(),
