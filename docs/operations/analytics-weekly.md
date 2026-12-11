@@ -48,6 +48,12 @@ receipts.
   chart displays gaps where a measurement is unavailable and draws a comparison only where at least
   ten earlier same-format notes have verified coverage at that age. Raw-retention expiry freezes the
   saved curve. Notes without a curve can still show their saved fixed checkpoints.
+- The paid Engagement over time view queries the NostrMash engagement calendar for up to 30
+  completed days. It passes exact local-midnight Unix boundaries so short and long daylight-saving
+  days stay intact. The query counts interactions by event time, including on earlier notes and
+  articles. Counts for pending and expired days stay unavailable. The selected day includes the
+  eight leading notes or articles by that metric. Content zaps here require an event reference. Use
+  the account Support view for profile and address-only receipts.
 - Audience stores one indexed follower observation per UTC day. An observed change needs at least
   two saved dates. Returning reply accounts and public supporters use covered preceding weeks.
 - Publishing dates apply to scheduled work and completed publications on their respective timelines.

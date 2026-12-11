@@ -1,4 +1,4 @@
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, ArrowRight } from "lucide-react";
 import { Form, Link } from "react-router";
 
 import { PageHeader } from "~/components/layout/PageHeader";
@@ -78,6 +78,12 @@ export function AnalyticsPatternsPage({ data }: { data: ContentPatternsView }) {
         title="Topics & timing"
         subtitle="Public activity indexed by NostrMash."
       />
+      <Link
+        to="/dashboard/analytics?view=engagement"
+        className="text-link focus-ring inline-flex min-h-11 items-center gap-2 text-sm font-medium"
+      >
+        Engagement over time <ArrowRight size={16} aria-hidden />
+      </Link>
       <Form method="get" className="flex flex-wrap items-end gap-3">
         <input type="hidden" name="view" value="patterns" />
         <label className="text-sm">

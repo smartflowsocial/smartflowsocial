@@ -8,6 +8,7 @@ import {
 } from "react-router";
 
 import { AnalyticsConversationsPage } from "~/features/analytics/AnalyticsConversationsPage";
+import { AnalyticsEngagementPage } from "~/features/analytics/AnalyticsEngagementPage";
 import { AnalyticsPatternsPage } from "~/features/analytics/AnalyticsPatternsPage";
 import { AnalyticsPublishingPage } from "~/features/analytics/AnalyticsPublishingPage";
 import { AnalyticsTrendsPage } from "~/features/analytics/AnalyticsTrendsPage";
@@ -15,6 +16,7 @@ import { readContentFilters } from "~/features/analytics/content-catalog";
 import { createAnalyticsFollowUp } from "~/features/analytics/content-insights.server";
 import { loadContentPatterns } from "~/features/analytics/content-patterns.server";
 import { loadConversationActivity } from "~/features/analytics/conversations-activity.server";
+import { loadEngagementCalendar } from "~/features/analytics/engagement-calendar.server";
 import { loadPostAnalyticsPage } from "~/features/analytics/load-post-analytics.server";
 import { PostAnalyticsPage } from "~/features/analytics/PostAnalyticsPage";
 import { loadPublishingAnalytics } from "~/features/analytics/publishing-analytics.server";
@@ -40,6 +42,7 @@ export async function loader({ request, url }: LoaderFunctionArgs) {
     throw new Response("Analytics account unavailable", { status: 404 });
   const additionalViews = {
     activity: null,
+    engagement: null,
     trends: null,
     patterns: null,
     publishing: null,
@@ -65,6 +68,16 @@ export async function loader({ request, url }: LoaderFunctionArgs) {
     return {
       ...additionalViews,
       activity: await loadConversationActivity(
+        account.pubkey,
+        account.timezone,
+        url.searchParams
+      ),
+    };
+  }
+  if (view === "engagement") {
+    return {
+      ...additionalViews,
+      engagement: await loadEngagementCalendar(
         account.pubkey,
         account.timezone,
         url.searchParams
@@ -132,9 +145,32 @@ export const action = withCSRFProtection(
 );
 
 export function shouldRevalidate({
+  currentUrl,
+  nextUrl,
   formData,
   defaultShouldRevalidate,
 }: ShouldRevalidateFunctionArgs) {
+  if (
+    !formData &&
+    currentUrl.pathname === nextUrl.pathname &&
+    currentUrl.searchParams.has("event") &&
+    currentUrl.search !== nextUrl.search
+  ) {
+    const dataParams = (url: URL) => {
+      const params = new URLSearchParams(url.search);
+      for (const key of [
+        "compareAge",
+        "compareMetric",
+        "compareFormat",
+        "ageRange",
+      ]) {
+        params.delete(key);
+      }
+      params.sort();
+      return params.toString();
+    };
+    if (dataParams(currentUrl) === dataParams(nextUrl)) return false;
+  }
   const intent = formData?.get("intent");
   return intent === "exposure" ||
     intent === "evidence" ||
@@ -148,6 +184,8 @@ export default function DashboardAnalyticsRoute() {
   const data = useLoaderData<typeof loader>();
   if (data.trends) return <AnalyticsTrendsPage data={data.trends} />;
   if (data.activity) return <AnalyticsConversationsPage data={data.activity} />;
+  if (data.engagement)
+    return <AnalyticsEngagementPage data={data.engagement} />;
   if (data.patterns) return <AnalyticsPatternsPage data={data.patterns} />;
   if (data.publishing)
     return <AnalyticsPublishingPage data={data.publishing} />;
