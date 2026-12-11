@@ -23,6 +23,7 @@ export interface Receipt {
   sats: number;
   target: "profile" | "work" | "unknown";
   target_id: string;
+  public_sender?: string;
 }
 
 export type Evidence<T> =
@@ -35,6 +36,7 @@ export interface WeeklyEvidence {
   end: number;
   revision: string;
   coverage_start: number;
+  support_public_attribution?: boolean;
   conversations: Evidence<Reply>;
   support: Evidence<Receipt>;
 }
@@ -186,4 +188,52 @@ export function weeklyAudience(current: Reply[], previous: Reply[] | null) {
     returning,
     onlyThisWeek: active.size - returning,
   };
+}
+
+export function supportParticipants(
+  current: Receipt[],
+  previous: Receipt[] | null
+) {
+  const people = new Set(
+    current.flatMap((receipt) =>
+      receipt.public_sender ? [receipt.public_sender] : []
+    )
+  );
+  const before = previous
+    ? new Set(
+        previous.flatMap((receipt) =>
+          receipt.public_sender ? [receipt.public_sender] : []
+        )
+      )
+    : null;
+  const total = current.reduce((sum, receipt) => sum + receipt.sats, 0);
+  const largest = current.reduce(
+    (max, receipt) => Math.max(max, receipt.sats),
+    0
+  );
+  return {
+    accounts: people.size,
+    returning: before
+      ? [...people].filter((pubkey) => before.has(pubkey)).length
+      : null,
+    largestShare: total > 0 ? largest / total : null,
+  };
+}
+
+export function supportByWork(receipts: Receipt[], hasAttribution: boolean) {
+  const grouped = new Map<string, Receipt[]>();
+  for (const receipt of receipts) {
+    if (receipt.target !== "work" || !receipt.target_id) continue;
+    const work = grouped.get(receipt.target_id);
+    if (work) work.push(receipt);
+    else grouped.set(receipt.target_id, [receipt]);
+  }
+  return [...grouped].map(([id, work]) => ({
+    id,
+    sats: work.reduce((total, receipt) => total + receipt.sats, 0),
+    receipts: work.length,
+    supporters: hasAttribution
+      ? supportParticipants(work, null).accounts
+      : null,
+  }));
 }

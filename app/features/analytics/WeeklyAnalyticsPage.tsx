@@ -6,7 +6,7 @@ import {
   UsersRound,
   Zap,
 } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useFetcher } from "react-router";
 
 import { PageHeader } from "~/components/layout/PageHeader";
@@ -394,6 +394,113 @@ function EvidenceChart({
   );
 }
 
+function SupportParticipants({
+  profile,
+}: {
+  profile: NonNullable<WeeklyReviewView["supportProfile"]>;
+}) {
+  return (
+    <dl className="border-border bg-surface grid gap-3 rounded-xl border p-4 sm:grid-cols-3">
+      {profile.attributionAvailable ? (
+        <div>
+          <dt className="text-muted text-sm">Identifiable public supporters</dt>
+          <dd className="text-h3 tabular-nums">
+            {formatter.format(profile.accounts)}
+          </dd>
+        </div>
+      ) : null}
+      {profile.returning === null ? null : (
+        <div>
+          <dt className="text-muted text-sm">Also sent support last week</dt>
+          <dd className="text-h3 tabular-nums">
+            {formatter.format(profile.returning)}
+          </dd>
+        </div>
+      )}
+      {profile.largestShare === null ? null : (
+        <div>
+          <dt className="text-muted text-sm">Share from largest receipt</dt>
+          <dd className="text-h3 tabular-nums">
+            {new Intl.NumberFormat(undefined, {
+              style: "percent",
+              maximumFractionDigits: 1,
+            }).format(profile.largestShare)}
+          </dd>
+        </div>
+      )}
+    </dl>
+  );
+}
+
+function SupportedWorks({
+  works,
+}: {
+  works: WeeklyReviewView["supportedWorks"];
+}) {
+  const [sort, setSort] = useState<"sats" | "receipts" | "supporters">("sats");
+  if (!works.length) return null;
+  const ordered = works
+    .slice()
+    .sort(
+      (a, b) => (b[sort] ?? 0) - (a[sort] ?? 0) || a.id.localeCompare(b.id)
+    );
+  return (
+    <section className="border-border bg-surface space-y-3 rounded-xl border p-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h3 className="text-h3">Support by work</h3>
+        <label className="text-sm">
+          Rank by{" "}
+          <select
+            className="border-border bg-surface focus-ring min-h-11 rounded-lg border px-3"
+            value={sort}
+            onChange={(e) => {
+              const value = e.currentTarget.value;
+              if (
+                value === "sats" ||
+                value === "receipts" ||
+                value === "supporters"
+              )
+                setSort(value);
+            }}
+          >
+            <option value="sats">Sats</option>
+            <option value="receipts">Receipts</option>
+            {works.some((work) => work.supporters !== null) ? (
+              <option value="supporters">Public supporters</option>
+            ) : null}
+          </select>
+        </label>
+      </div>
+      <ul className="divide-border divide-y">
+        {ordered.slice(0, 10).map((work) => (
+          <li
+            key={work.id}
+            className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 py-2 text-sm"
+          >
+            <a
+              className="text-link focus-ring"
+              href={`https://nostrmash.com/notes/${work.id}`}
+            >
+              Open work · {work.id.slice(0, 8)}
+            </a>
+            <span className="tabular-nums">
+              {measure(work.sats, "sat")} · {measure(work.receipts, "receipt")}
+              {work.supporters === null
+                ? null
+                : ` · ${measure(work.supporters, "public supporter")}`}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {works.length > 10 ? (
+        <p className="text-muted text-xs">
+          Top 10 of {works.length} works with indexed receipts.
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
 function WeeklyEvidencePage({
   data,
   section,
@@ -426,6 +533,15 @@ function WeeklyEvidencePage({
       <h2 className="text-h2">{data.thread?.name ?? title}</h2>
       <ReviewSource data={data} />
       <EvidenceChart data={data} section={section} />
+      {support ? null : (
+        <Link
+          className="text-link focus-ring inline-flex min-h-11 items-center gap-2 text-sm"
+          to={`${ANALYTICS_PATH}?view=conversation-activity`}
+        >
+          Browse mentions, quotes and your replies{" "}
+          <ArrowRight size={16} aria-hidden />
+        </Link>
+      )}
       {status !== "covered" && status !== "observed" ? (
         <p>{coverageText(status)}</p>
       ) : support ? (
@@ -451,6 +567,10 @@ function WeeklyEvidencePage({
             {measure(data.receiptCount ?? 0, "indexed receipt")}. Amounts come
             from Nostr receipts.
           </p>
+          {data.supportProfile ? (
+            <SupportParticipants profile={data.supportProfile} />
+          ) : null}
+          <SupportedWorks key={data.snapshot} works={data.supportedWorks} />
           <ul className="divide-border divide-y">
             {data.receipts.map((receipt) => (
               <li
@@ -562,6 +682,59 @@ function WeeklyEvidencePage({
   );
 }
 
+function IndexedFollowers({ data }: { data: WeeklyReviewView }) {
+  const latest = data.followers.at(-1);
+  const first = data.followers[0];
+  return (
+    <section className="border-border bg-surface space-y-3 rounded-xl border p-4">
+      <h3 className="font-medium">Indexed followers</h3>
+      {latest ? (
+        <>
+          <p className="text-h2 tabular-nums">
+            {formatter.format(latest.count)}
+          </p>
+          <p className="text-muted text-sm">
+            Checked {formatTime(data, new Date(latest.checkedAt))} · NostrMash
+          </p>
+          {first && first.checkedAt !== latest.checkedAt ? (
+            <p className="text-sm">
+              {new Intl.NumberFormat(undefined, {
+                signDisplay: "exceptZero",
+              }).format(latest.count - first.count)}{" "}
+              since {formatTime(data, new Date(first.checkedAt))}
+            </p>
+          ) : null}
+          <details>
+            <summary className="focus-ring text-sm">
+              View dated observations
+            </summary>
+            <dl className="divide-border divide-y">
+              {data.followers
+                .slice()
+                .reverse()
+                .map((point) => (
+                  <div
+                    key={point.checkedAt}
+                    className="flex items-center justify-between gap-3 py-2 text-sm"
+                  >
+                    <dt>{formatTime(data, new Date(point.checkedAt))}</dt>
+                    <dd className="tabular-nums">
+                      {formatter.format(point.count)}
+                    </dd>
+                  </div>
+                ))}
+            </dl>
+          </details>
+        </>
+      ) : (
+        <p className="text-muted text-sm">
+          Follower history starts with the first indexed observation.
+        </p>
+      )}
+    </section>
+  );
+}
+
 function AudiencePage({ data }: { data: WeeklyReviewView }) {
   const overview =
     data.isHistorical && data.snapshot
@@ -577,6 +750,7 @@ function AudiencePage({ data }: { data: WeeklyReviewView }) {
       </Link>
       <h2 className="text-h2">Audience</h2>
       <ReviewSource data={data} />
+      <IndexedFollowers data={data} />
       {data.audience ? (
         <>
           <dl className="border-border bg-surface grid gap-3 rounded-xl border p-4 sm:grid-cols-3">
@@ -715,6 +889,18 @@ export function WeeklyAnalyticsPage({ data }: { data: WeeklyReviewView }) {
               viewTransition
             >
               Content and post history <ArrowRight aria-hidden size={16} />
+            </Link>
+            <Link
+              className="text-link focus-ring inline-flex min-h-11 items-center gap-2 text-sm font-medium"
+              to="/dashboard/analytics?view=publishing"
+            >
+              Publishing &amp; distribution <ArrowRight aria-hidden size={16} />
+            </Link>
+            <Link
+              className="text-link focus-ring inline-flex min-h-11 items-center gap-2 text-sm font-medium"
+              to="/dashboard/analytics?view=patterns"
+            >
+              Topics &amp; timing <ArrowRight aria-hidden size={16} />
             </Link>
             {data.isHistorical ? null : (
               <ReviewFeedback key={data.lead?.id} data={data} />
