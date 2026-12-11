@@ -1,12 +1,15 @@
-import { BarChart3 } from "lucide-react";
-import { Form, Link, useSearchParams } from "react-router";
+import { BarChart3, Image, Play } from "lucide-react";
+import { Suspense } from "react";
+import { Await, Form, Link, useSearchParams } from "react-router";
 
 import { PageHeader } from "~/components/layout/PageHeader";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { EmptyState } from "~/components/ui/empty-state";
+import MediaThumbnail from "~/components/ui/MediaThumbnail";
 
 import { contentUrl } from "./content-catalog";
+import { buildContentPreview, type ContentPreview } from "./content-preview";
 import type {
   AnalyticsCountView,
   AnalyticsNoteView,
@@ -71,7 +74,87 @@ function CountGrid({
   );
 }
 
-function NoteSummary({ note }: { note: AnalyticsNoteView }) {
+function PreviewBody({ preview }: { preview: ContentPreview }) {
+  if (preview.warning) {
+    return (
+      <div className="bg-surface-hover mt-2 rounded-lg px-3 py-2 text-sm wrap-anywhere">
+        <p className="font-medium">Content warning</p>
+        <p className="text-muted">{preview.warning}</p>
+      </div>
+    );
+  }
+  const Icon = preview.label === "Video note" ? Play : Image;
+  const placeholder = (
+    <div
+      className="bg-surface-hover text-muted grid size-full place-items-center rounded-lg"
+      aria-hidden
+    >
+      <Icon size={20} />
+    </div>
+  );
+  const showTile =
+    preview.thumbnail !== null ||
+    preview.label === "Photo note" ||
+    preview.label === "Video note";
+  return (
+    <div className="mt-2 flex min-w-0 items-center gap-3">
+      {showTile ? (
+        <div className="size-[4.5rem] shrink-0 overflow-hidden rounded-lg">
+          {preview.thumbnail ? (
+            <MediaThumbnail
+              src={preview.thumbnail.url}
+              alt={preview.thumbnail.alt}
+              className="size-full object-cover"
+              forceType="image"
+              fallback={placeholder}
+            />
+          ) : (
+            placeholder
+          )}
+        </div>
+      ) : null}
+      <p className="line-clamp-3 min-w-0 text-sm wrap-anywhere">
+        {preview.caption ||
+          (preview.label === "Note" ? "Note without text" : preview.label)}
+      </p>
+    </div>
+  );
+}
+
+function NotePreview({
+  id,
+  kind,
+  excerpt,
+  previews,
+}: {
+  id: string;
+  kind: number;
+  excerpt: string;
+  previews: PostAnalyticsPageData["previews"];
+}) {
+  const fallback = buildContentPreview(kind, excerpt);
+  if (!previews) return <PreviewBody preview={fallback} />;
+  return (
+    <Suspense fallback={<PreviewBody preview={fallback} />}>
+      <Await
+        resolve={previews}
+        errorElement={<PreviewBody preview={fallback} />}
+      >
+        {(resolved: Record<string, ContentPreview>) => (
+          <PreviewBody preview={resolved[id] ?? fallback} />
+        )}
+      </Await>
+    </Suspense>
+  );
+}
+
+function NoteSummary({
+  note,
+  previews,
+}: {
+  note: AnalyticsNoteView;
+  previews: PostAnalyticsPageData["previews"];
+}) {
   const source = countSourceLabel(note.countSource);
   return (
     <>
@@ -84,9 +167,12 @@ function NoteSummary({ note }: { note: AnalyticsNoteView }) {
           <span className="text-muted text-xs">{note.eventCreatedAt}</span>
         ) : null}
       </div>
-      <p className="mt-1 wrap-anywhere whitespace-pre-wrap">
-        {note.contentExcerpt || "No text"}
-      </p>
+      <NotePreview
+        id={note.nostrEventId}
+        kind={note.kind}
+        excerpt={note.contentExcerpt}
+        previews={previews}
+      />
       {note.checkedAt ? (
         <p className="text-muted mt-1 text-xs">
           {source ? `${source} · ` : ""}Checked {note.checkedAt}
@@ -168,9 +254,12 @@ export function PostAnalyticsPage({ data }: { data: PostAnalyticsPageData }) {
               Close
             </Link>
           </div>
-          <p className="text-muted max-w-2xl text-sm">
-            {data.history.contentExcerpt || "No text"}
-          </p>
+          <NotePreview
+            id={data.history.nostrEventId}
+            kind={data.history.kind}
+            excerpt={data.history.contentExcerpt}
+            previews={data.previews}
+          />
           <div className="flex flex-wrap items-center gap-3">
             <a
               className="text-link focus-ring text-sm"
@@ -270,10 +359,10 @@ export function PostAnalyticsPage({ data }: { data: PostAnalyticsPageData }) {
                   className="border-border flex flex-col gap-3 rounded-lg border p-3"
                   data-testid={`analytics-note-${note.status}`}
                 >
-                  <NoteSummary note={note} />
+                  <NoteSummary note={note} previews={data.previews} />
                   <CountGrid status={note.status} counts={note.counts} />
                   <Link
-                    className="text-link text-xs"
+                    className="text-link focus-ring inline-flex min-h-11 w-fit items-center text-sm"
                     to={contentUrl(data.filters, { event: note.nostrEventId })}
                     prefetch="intent"
                   >
@@ -302,7 +391,7 @@ export function PostAnalyticsPage({ data }: { data: PostAnalyticsPageData }) {
                       data-testid={`analytics-note-${note.status}`}
                     >
                       <td className="px-3 py-3">
-                        <NoteSummary note={note} />
+                        <NoteSummary note={note} previews={data.previews} />
                         <Link
                           className="text-link mt-1 inline-block text-xs"
                           to={contentUrl(data.filters, {
