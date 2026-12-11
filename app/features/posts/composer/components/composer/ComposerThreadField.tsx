@@ -10,7 +10,7 @@ import {
   ListPlus,
   Trash2,
 } from "lucide-react";
-import React from "react";
+import type React from "react";
 
 import { Button } from "~/components/ui/button";
 import { Label } from "~/components/ui/label";

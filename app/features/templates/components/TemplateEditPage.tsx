@@ -1,5 +1,5 @@
 import { Trash2 } from "lucide-react";
-import React, { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useFetcher, useLoaderData, useNavigate } from "react-router";
 
 import {

@@ -120,14 +120,13 @@ export function PostAnalyticsPage({ data }: { data: PostAnalyticsPageData }) {
       <PageHeader
         variant="library"
         title="Post analytics"
-        subtitle="Reactions, replies, reposts, zaps, and sats saved from NostrMash while a paid plan is active."
+        subtitle="Reactions, replies, reposts, zaps, and sats saved while a paid plan is active."
       />
 
       {data.collectionActive ? (
         <p className="text-muted text-sm">
-          Collection is on. New notes NostrMash still lists for this profile are
-          checked on the analytics sweep, including posts made outside
-          SmartFlow.
+          Collection is on. The analytics sweep checks SmartFlow posts and
+          discovers posts that NostrMash lists for this profile.
         </p>
       ) : (
         <p className="text-muted text-sm" data-testid="collection-paused">

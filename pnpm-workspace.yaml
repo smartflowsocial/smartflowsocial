@@ -3,7 +3,7 @@
 minimumReleaseAge: 0
 
 catalog:
-  vite: ^8.3.8
+  vite: ^8.4.1
 
 allowBuilds:
   "@prisma/client": true
@@ -36,6 +36,9 @@ overrides:
   "@vanilla-extract/integration>vite": 6.4.5
   "vite-node@1>vite": 6.4.5
   "vite-node@3>vite": "catalog:"
+  # GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh, and GHSA-w3gc-668g-rf8f.
+  # prisma's @prisma/dev and cross-env still resolve cross-spawn 7.0.x.
+  "cross-spawn@>=7.0.0 <7.1.1": 7.1.1
 
 peerDependencyRules:
   allowedVersions:

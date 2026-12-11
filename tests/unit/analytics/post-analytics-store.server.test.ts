@@ -61,18 +61,21 @@ interface LatestUpdate {
   checkedAt: Date;
 }
 
+interface LatestUpdateArgs {
+  where: { userId: string; nostrEventId: string; checkedAt: { lt: Date } };
+  data: LatestUpdate;
+}
+
 interface TxClient {
   postPerformanceObservation: {
     create: (args: { data: ObservationRow }) => Promise<unknown>;
   };
   postPerformanceLatest: {
-    upsert: (args: {
-      where: {
-        userId_nostrEventId: { userId: string; nostrEventId: string };
-      };
-      create: ObservationRow;
-      update: LatestUpdate;
+    createMany: (args: {
+      data: ObservationRow;
+      skipDuplicates: true;
     }) => Promise<unknown>;
+    updateMany: (args: LatestUpdateArgs) => Promise<unknown>;
   };
 }
 
@@ -84,14 +87,14 @@ const db = vi.hoisted(() => {
       ),
     },
     postPerformanceLatest: {
-      upsert: vi.fn(
+      createMany: vi.fn(
         async (_args: {
-          where: {
-            userId_nostrEventId: { userId: string; nostrEventId: string };
-          };
-          create: ObservationRow;
-          update: LatestUpdate;
+          data: ObservationRow;
+          skipDuplicates: true;
         }): Promise<unknown> => ({})
+      ),
+      updateMany: vi.fn(
+        async (_args: LatestUpdateArgs): Promise<unknown> => ({})
       ),
     },
   };
@@ -175,11 +178,6 @@ const db = vi.hoisted(() => {
         findMany: vi.fn(
           async (_args: Record<string, unknown>): Promise<unknown[]> => []
         ),
-        findFirst: vi.fn(
-          async (
-            _args: Record<string, unknown>
-          ): Promise<{ nostrEventId: string } | null> => null
-        ),
       },
       postPerformanceObservation: {
         findMany: vi.fn(
@@ -194,7 +192,6 @@ vi.mock("~/lib/prisma.server", () => ({ prisma: db.prisma }));
 
 import {
   createAnalyticsDirectory,
-  hasPerformanceLatest,
   indexPublishedAuthorEvents,
   listPerformanceLatest,
   listPerformanceObservations,
@@ -385,28 +382,32 @@ describe("analytics directory", () => {
   });
 
   it("skips the snapshot query for an empty audience or a non-positive limit", async () => {
-    await expect(directory.oldestForSnapshot([], 5)).resolves.toEqual([]);
-    await expect(directory.oldestForSnapshot(["user-1"], 0)).resolves.toEqual(
-      []
-    );
-    await expect(directory.oldestForSnapshot(["user-1"], -1)).resolves.toEqual(
-      []
-    );
+    const checkedBefore = new Date("2099-01-03T00:00:00Z");
+    await expect(
+      directory.oldestForSnapshot([], 5, checkedBefore)
+    ).resolves.toEqual([]);
+    await expect(
+      directory.oldestForSnapshot(["user-1"], 0, checkedBefore)
+    ).resolves.toEqual([]);
+    await expect(
+      directory.oldestForSnapshot(["user-1"], -1, checkedBefore)
+    ).resolves.toEqual([]);
     expect(db.prisma.$queryRaw).not.toHaveBeenCalled();
   });
 
   it("returns the oldest snapshot rows from the raw query", async () => {
+    const checkedBefore = new Date("2099-01-03T00:00:00Z");
     const rows: SnapshotRow[] = [
       { userId: "user-1", nostrEventId: EVENT_A, postId: "post-1" },
       { userId: "user-2", nostrEventId: EVENT_B, postId: null },
     ];
     db.prisma.$queryRaw.mockResolvedValueOnce(rows);
     await expect(
-      directory.oldestForSnapshot(["user-1", "user-2"], 4)
+      directory.oldestForSnapshot(["user-1", "user-2"], 4, checkedBefore)
     ).resolves.toBe(rows);
     const query = db.prisma.$queryRaw.mock.calls[0]?.[0];
     if (!query) throw new Error("missing snapshot query");
-    expect(query.values).toEqual(["user-1", "user-2", 4]);
+    expect(query.values).toEqual(["user-1", "user-2", checkedBefore, 4]);
     expect(query.strings.join("")).toContain('"TrackedAuthorEvent"');
     expect(query.strings.join("")).toContain("LIMIT ");
   });
@@ -417,12 +418,17 @@ describe("analytics directory", () => {
     expect(db.tx.postPerformanceObservation.create).toHaveBeenCalledWith({
       data: row,
     });
-    expect(db.tx.postPerformanceLatest.upsert).toHaveBeenCalledWith({
+    expect(db.tx.postPerformanceLatest.createMany).toHaveBeenCalledWith({
+      data: row,
+      skipDuplicates: true,
+    });
+    expect(db.tx.postPerformanceLatest.updateMany).toHaveBeenCalledWith({
       where: {
-        userId_nostrEventId: { userId: "user-1", nostrEventId: EVENT_A },
+        userId: "user-1",
+        nostrEventId: EVENT_A,
+        checkedAt: { lt: row.checkedAt },
       },
-      create: row,
-      update: {
+      data: {
         postId: "post-1",
         reactionCount: 2,
         replyCount: 1,
@@ -454,7 +460,7 @@ describe("published and stored analytics rows", () => {
     vi.clearAllMocks();
   });
 
-  it("reports whether the notes backfill and any latest row exist", async () => {
+  it("reports whether the notes backfill is complete", async () => {
     db.prisma.authorEventSync.findUnique.mockResolvedValueOnce(null);
     await expect(notesBackfillComplete("user-1")).resolves.toBe(false);
     db.prisma.authorEventSync.findUnique.mockResolvedValueOnce({
@@ -473,13 +479,6 @@ describe("published and stored analytics rows", () => {
       where: { userId_stream: { userId: "user-1", stream: "notes" } },
       select: { backfillComplete: true },
     });
-
-    db.prisma.postPerformanceLatest.findFirst.mockResolvedValueOnce(null);
-    await expect(hasPerformanceLatest("user-1")).resolves.toBe(false);
-    db.prisma.postPerformanceLatest.findFirst.mockResolvedValueOnce({
-      nostrEventId: EVENT_A,
-    });
-    await expect(hasPerformanceLatest("user-1")).resolves.toBe(true);
   });
 
   it("lists tracked events, latest rows, and observations with their query limits", async () => {

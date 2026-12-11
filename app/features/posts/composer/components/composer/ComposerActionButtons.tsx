@@ -3,7 +3,7 @@
  */
 
 import { Clock, Pencil, Send } from "lucide-react";
-import React from "react";
+import type React from "react";
 import { Link } from "react-router";
 
 import { Button } from "~/components/ui/button";

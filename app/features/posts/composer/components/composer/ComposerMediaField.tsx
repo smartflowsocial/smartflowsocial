@@ -2,7 +2,8 @@
  * Media section: compact add + strip; dashed affordance only on drag-over.
  */
 
-import React, { useState } from "react";
+import type React from "react";
+import { useState } from "react";
 
 import { AttachmentsStrip } from "~/features/posts/components/AttachmentsStrip";
 import type { ComposerAttachment } from "~/features/posts/types";

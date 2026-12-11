@@ -6,8 +6,8 @@ import {
   pickDiscovery,
   runPostAnalyticsSweep,
   type AnalyticsDirectory,
-  type NostrMashAnalyticsClient,
   type ObservationInput,
+  type PostAnalyticsSource,
   type SnapshotTarget,
   type SyncState,
 } from "~/features/analytics/sweep";
@@ -67,6 +67,9 @@ function createDirectory(memory: Memory): AnalyticsDirectory {
     async isCollectionActive(userId) {
       return memory.active.has(userId);
     },
+    async indexPublished() {
+      return 0;
+    },
     async pubkeyHex(userId) {
       return memory.pubkeys.get(userId) ?? null;
     },
@@ -91,13 +94,17 @@ function createDirectory(memory: Memory): AnalyticsDirectory {
         excerpt: row.event.contentExcerpt,
       });
     },
-    async oldestForSnapshot(userIds, limit) {
+    async oldestForSnapshot(userIds, limit, checkedBefore) {
       const latest = new Map<string, number>();
-      memory.observations.forEach((row, index) => {
-        latest.set(key(row.userId, row.nostrEventId), index);
+      memory.observations.forEach((row) => {
+        latest.set(key(row.userId, row.nostrEventId), row.checkedAt.getTime());
       });
       return [...memory.tracked.values()]
         .filter((row) => userIds.includes(row.userId))
+        .filter((row) => {
+          const checkedAt = latest.get(key(row.userId, row.nostrEventId));
+          return checkedAt === undefined || checkedAt < checkedBefore.getTime();
+        })
         .sort((left, right) => {
           const leftAt = latest.get(key(left.userId, left.nostrEventId));
           const rightAt = latest.get(key(right.userId, right.nostrEventId));
@@ -121,17 +128,18 @@ function createDirectory(memory: Memory): AnalyticsDirectory {
   };
 }
 
-function createClient(pages: AuthorPage[]): NostrMashAnalyticsClient & {
+function createClient(pages: AuthorPage[]): PostAnalyticsSource & {
   listAuthorPage: Mock;
-  lookupEvent: Mock;
-  readCounts: Mock;
+  readSnapshot: Mock;
 } {
   const listAuthorPage = vi.fn(
     async () => pages.shift() ?? { events: [], nextCursor: null }
   );
-  const lookupEvent = vi.fn(async () => ({ status: "present" as const }));
-  const readCounts = vi.fn(async () => counts(1));
-  return { listAuthorPage, lookupEvent, readCounts };
+  const readSnapshot = vi.fn(async () => ({
+    status: "counts" as const,
+    counts: counts(1),
+  }));
+  return { listAuthorPage, readSnapshot };
 }
 
 describe("paid post analytics sweep", () => {
@@ -210,13 +218,12 @@ describe("paid post analytics sweep", () => {
     const client = createClient([
       { events: [event(EVENT_A)], nextCursor: null },
     ]);
-    client.lookupEvent.mockResolvedValue({ status: "missing" });
+    client.readSnapshot.mockResolvedValue({ status: "missing" });
     await runPostAnalyticsSweep(client, createDirectory(memory), {
       batchSize: 10,
       concurrency: 1,
     });
 
-    expect(client.readCounts).not.toHaveBeenCalled();
     expect(memory.observations).toEqual([
       expect.objectContaining({
         nostrEventId: EVENT_A,
@@ -254,19 +261,27 @@ describe("paid post analytics sweep", () => {
     const first = createClient([
       { events: [event(EVENT_A)], nextCursor: null },
     ]);
-    first.readCounts.mockResolvedValue(counts(2));
+    first.readSnapshot.mockResolvedValue({
+      status: "counts",
+      counts: counts(2),
+    });
     await runPostAnalyticsSweep(first, directory, {
       batchSize: 10,
       concurrency: 1,
+      now: new Date("2026-01-01T00:00:00Z"),
     });
 
     const second = createClient([
       { events: [event(EVENT_A)], nextCursor: null },
     ]);
-    second.readCounts.mockResolvedValue(counts(9));
+    second.readSnapshot.mockResolvedValue({
+      status: "counts",
+      counts: counts(9),
+    });
     await runPostAnalyticsSweep(second, directory, {
       batchSize: 10,
       concurrency: 1,
+      now: new Date("2026-01-01T01:00:00Z"),
     });
 
     expect(memory.observations.map((row) => row.reactionCount)).toEqual([2, 9]);
@@ -456,8 +471,7 @@ describe("paid post analytics sweep", () => {
       snapshotted: 1,
       unavailable: false,
     });
-    expect(client.lookupEvent).not.toHaveBeenCalled();
-    expect(client.readCounts).not.toHaveBeenCalled();
+    expect(client.readSnapshot).not.toHaveBeenCalled();
     expect(memory.observations[0]?.reactionCount).toBe(8);
     expect(memory.tracked.has(`b-user:${EVENT_A}`)).toBe(true);
   });
@@ -492,6 +506,10 @@ describe("paid post analytics sweep", () => {
       null
     );
     expect(memory.tracked.has(`b-user:${EVENT_A}`)).toBe(true);
+    expect(memory.syncs.get("b-user:notes")).toMatchObject({
+      backfillComplete: true,
+      nextCursor: null,
+    });
   });
 
   it("reports a notes check that got no answer", async () => {
@@ -520,6 +538,54 @@ describe("paid post analytics sweep", () => {
       unavailable: true,
     });
     expect(memory.tracked.size).toBe(0);
+  });
+
+  it("recovers engagement for a published post when author discovery fails and a miss is already stored", async () => {
+    const userId = "paid";
+    const target = { userId, nostrEventId: EVENT_A, postId: "post-1" };
+    const memory: Memory = {
+      active: new Set([userId]),
+      pubkeys: new Map([[userId, PUBKEY]]),
+      posts: new Map(),
+      syncs: new Map(),
+      tracked: new Map(),
+      observations: [
+        {
+          ...target,
+          reactionCount: null,
+          replyCount: null,
+          repostCount: null,
+          zapCount: null,
+          zapMsats: null,
+          missingFromIndex: true,
+          checkedAt: new Date("2026-01-01T00:00:00Z"),
+        },
+      ],
+      clock: 0,
+    };
+    const directory = createDirectory(memory);
+    directory.indexPublished = async () => {
+      memory.tracked.set(key(userId, EVENT_A), { ...target, excerpt: "hello" });
+      return 1;
+    };
+    const client = createClient([]);
+    client.listAuthorPage.mockResolvedValue(null);
+    const result = await collectUserPostAnalytics(client, directory, userId, {
+      snapshotLimit: 1,
+      now: new Date("2026-01-01T01:00:00Z"),
+      stream: "notes",
+    });
+
+    expect(result).toEqual({
+      discovered: 0,
+      snapshotted: 1,
+      unavailable: true,
+    });
+    expect(memory.observations[1]).toMatchObject({
+      ...target,
+      reactionCount: 1,
+      missingFromIndex: false,
+    });
   });
 });
 
