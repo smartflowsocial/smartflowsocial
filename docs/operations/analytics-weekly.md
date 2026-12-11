@@ -67,6 +67,9 @@ receipts.
 - Compare two notes reads measurements for two events scoped to the current creator. The headline
   uses the latest age with a measurement for both. The chart and exact values keep each note’s
   unavailable points and observed coverage visible. Copied links recheck account and plan access.
+- Post history labels lifetime totals with their recording time and source. If a newer attempt has
+  yet to replace the saved totals, its timestamp appears separately. The collection sweep keeps the
+  last usable totals through a source outage.
 - Audience stores one indexed follower observation per UTC day. An observed change needs at least
   two saved dates. Returning reply accounts and public supporters use covered preceding weeks.
 - Publishing dates apply to scheduled work and completed publications on their respective timelines.
