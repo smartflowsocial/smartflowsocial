@@ -175,6 +175,7 @@ async function refreshWeeklyReview(
         ? parseWeeklyEvidence(response.body, account.pubkey, window)
         : null;
     if (!data) {
+      delayMinutes = 2;
       logWarning("Weekly analytics evidence unavailable", {
         userId,
         status: response?.status,

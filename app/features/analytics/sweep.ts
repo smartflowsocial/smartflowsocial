@@ -216,17 +216,17 @@ async function discoverAuthorPage(
   return { ok: true, discovered: page.events.length };
 }
 
-async function snapshotOne(
+export async function collectTrackedSnapshot(
   source: PostAnalyticsSource,
   directory: AnalyticsDirectory,
   target: SnapshotTarget,
   checkedAt: Date,
   checkedBefore: Date
-): Promise<"miss" | "snapshot" | "skip"> {
+): Promise<"miss" | "snapshot" | "skip" | "unavailable"> {
   if (!(await directory.claimSnapshot(target, checkedAt, checkedBefore)))
     return "skip";
   const snapshot = await source.readSnapshot(target.nostrEventId);
-  if (snapshot.status === "unavailable") return "skip";
+  if (snapshot.status === "unavailable") return "unavailable";
   const counts = snapshot.status === "counts" ? snapshot.counts : null;
   await directory.appendObservation({
     ...target,
@@ -282,7 +282,7 @@ export async function collectUserPostAnalytics(
   );
   let snapshotted = 0;
   await mapPool(targets, options.concurrency ?? 4, async (target) => {
-    const outcome = await snapshotOne(
+    const outcome = await collectTrackedSnapshot(
       source,
       directory,
       target,
@@ -382,7 +382,7 @@ export async function runPostAnalyticsSweep(
   );
   await mapPool(targets, options.concurrency, async (target) => {
     try {
-      const outcome = await snapshotOne(
+      const outcome = await collectTrackedSnapshot(
         source,
         directory,
         target,
