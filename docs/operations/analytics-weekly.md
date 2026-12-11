@@ -59,6 +59,11 @@ receipts.
   signed direct replies and quotes, keeps one evidence row per event, and shows up to six works.
   Quote addresses attach to the current edition. Counts and empty results describe indexed
   observations in the sampled catalog.
+- Content previews use one deferred NostrMash event batch per visible catalog page or open post.
+  SmartFlow checks the requested IDs and author before using the public captions, article titles,
+  media descriptions, and content warnings. Photo thumbnails load from the configured Blossom
+  origin. Other media uses a compact label, and the post counters are readable during a preview
+  refresh or upstream failure.
 - Audience stores one indexed follower observation per UTC day. An observed change needs at least
   two saved dates. Returning reply accounts and public supporters use covered preceding weeks.
 - Publishing dates apply to scheduled work and completed publications on their respective timelines.

@@ -12,6 +12,7 @@ import {
   readContentMilestones,
   readContentPostAge,
 } from "./content-insights.server";
+import { readContentPreviews } from "./content-preview.server";
 import {
   getTrackedContent,
   listAnalyticsFollowUps,
@@ -60,6 +61,7 @@ export interface PostAnalyticsPageData {
   /** The latest notes check got no answer from NostrMash. */
   indexUnavailable: boolean;
   notes: AnalyticsNoteView[];
+  previews: ReturnType<typeof readContentPreviews> | null;
   filters: ContentFilters;
   dateError: string | null;
   queues: Awaited<ReturnType<typeof listContentQueues>>;
@@ -69,6 +71,7 @@ export interface PostAnalyticsPageData {
   selectionMissing: boolean;
   history: {
     nostrEventId: string;
+    kind: number;
     contentExcerpt: string;
     points: AnalyticsHistoryPoint[];
     distribution: Awaited<ReturnType<typeof readContentDistribution>>;
@@ -134,6 +137,14 @@ export async function loadPostAnalyticsPage(args: {
     args.ideasPubkey ? loadContentIdeas(args.ideasPubkey) : null,
   ]);
   const notes = page.slice(0, CONTENT_PAGE_SIZE);
+  const previews = args.pubkey
+    ? readContentPreviews(
+        args.pubkey,
+        selected
+          ? [selected.nostrEventId]
+          : notes.map((note) => note.nostrEventId)
+      )
+    : null;
   const latestRows = await listPerformanceLatest(
     args.userId,
     notes.map((note) => note.nostrEventId)
@@ -181,6 +192,7 @@ export async function loadPostAnalyticsPage(args: {
         : [];
     history = {
       nostrEventId: selected.nostrEventId,
+      kind: selected.kind,
       contentExcerpt: selected.contentExcerpt,
       distribution,
       milestones,
@@ -228,6 +240,7 @@ export async function loadPostAnalyticsPage(args: {
     notesIndexChecked: noteViews.length > 0 || notesChecked,
     indexUnavailable: args.indexUnavailable === true && noteViews.length === 0,
     notes: noteViews,
+    previews,
     filters,
     dateError: range?.error ?? null,
     queues,
