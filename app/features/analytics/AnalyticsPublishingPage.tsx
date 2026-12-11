@@ -1,0 +1,162 @@
+import { ArrowLeft } from "lucide-react";
+import { Form, Link } from "react-router";
+
+import { PageHeader } from "~/components/layout/PageHeader";
+import { Button } from "~/components/ui/button";
+
+import type { PublishingAnalyticsView } from "./publishing-analytics.server";
+
+const statusNames: Record<string, string> = {
+  ACCEPTED: "Accepted",
+  FAILED: "Failed",
+  TIMEOUT: "Timed out",
+  PENDING: "No response recorded",
+};
+const formatter = new Intl.NumberFormat();
+
+export function AnalyticsPublishingPage({
+  data,
+}: {
+  data: PublishingAnalyticsView;
+}) {
+  const date = new Intl.DateTimeFormat(undefined, {
+    timeZone: data.timezone,
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
+  return (
+    <div className="mx-auto max-w-6xl space-y-5 px-4 py-6">
+      <Link
+        to="/dashboard/analytics"
+        className="text-link focus-ring inline-flex min-h-11 items-center gap-2 text-sm"
+      >
+        <ArrowLeft size={16} aria-hidden /> Weekly review
+      </Link>
+      <PageHeader
+        title="Publishing & distribution"
+        subtitle={`SmartFlow publish records · ${data.timezone}`}
+      />
+      <Form method="get" className="flex flex-wrap items-end gap-3">
+        <input type="hidden" name="view" value="publishing" />
+        <label className="text-sm">
+          From
+          <input
+            className="border-border bg-surface focus-ring block min-h-11 rounded-lg border px-3"
+            name="from"
+            type="date"
+            defaultValue={data.from}
+            required
+          />
+        </label>
+        <label className="text-sm">
+          Through
+          <input
+            className="border-border bg-surface focus-ring block min-h-11 rounded-lg border px-3"
+            name="to"
+            type="date"
+            defaultValue={data.to}
+            required
+          />
+        </label>
+        <Button type="submit" className="min-h-11">
+          Apply dates
+        </Button>
+      </Form>
+      {data.error ? (
+        <p role="status" className="text-muted text-sm">
+          {data.error} Showing the last completed week.
+        </p>
+      ) : null}
+      <dl className="grid gap-3 sm:grid-cols-3">
+        {[
+          ["Scheduled in this period", data.scheduled],
+          ["Published in this period", data.notes + data.articles],
+          ["Scheduled items now failed", data.failed],
+        ].map(([label, count]) => (
+          <div
+            className="border-border bg-surface rounded-xl border p-4"
+            key={label}
+          >
+            <dt className="text-muted text-sm">{label}</dt>
+            <dd className="text-h2 tabular-nums">
+              {formatter.format(Number(count))}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      {data.failures.length ? (
+        <section>
+          <h2 className="text-h3">Failed scheduled items</h2>
+          <ul className="divide-border divide-y">
+            {data.failures.map((item) => (
+              <li className="py-2" key={item.id}>
+                <p className="wrap-anywhere">{item.name || "Untitled post"}</p>
+                {item.scheduledAt ? (
+                  <time
+                    className="text-muted text-sm"
+                    dateTime={item.scheduledAt}
+                  >
+                    {date.format(new Date(item.scheduledAt))}
+                  </time>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+          <Link
+            className="text-link focus-ring inline-flex min-h-11 items-center text-sm"
+            to="/dashboard/scheduled"
+          >
+            Open scheduled posts
+          </Link>
+        </section>
+      ) : null}
+      <section className="space-y-2">
+        <h2 className="text-h3">Relay responses during this period</h2>
+        <p className="text-muted text-sm">
+          Each row counts saved responses by relay and outcome across publish
+          attempts. Post history shows individual relay responses and indexed
+          sightings.
+        </p>
+        {data.relays.length ? (
+          <div className="border-border overflow-auto rounded-lg border">
+            <table className="w-full text-left text-sm">
+              <thead className="bg-surface-hover">
+                <tr>
+                  <th className="p-3" scope="col">
+                    Relay
+                  </th>
+                  <th className="p-3" scope="col">
+                    Outcome
+                  </th>
+                  <th className="p-3 text-right" scope="col">
+                    Attempts
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.relays.map((row) => (
+                  <tr
+                    className="border-border border-t"
+                    key={`${row.relay}:${row.status}`}
+                  >
+                    <td className="p-3 wrap-anywhere">{row.relay}</td>
+                    <td className="p-3">
+                      {statusNames[row.status] ?? row.status}
+                    </td>
+                    <td className="p-3 text-right tabular-nums">
+                      {formatter.format(row.count)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p className="text-muted text-sm">
+            No relay responses were recorded in these dates.
+          </p>
+        )}
+      </section>
+    </div>
+  );
+}

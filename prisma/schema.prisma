@@ -79,6 +79,8 @@ model User {
 
   analyticsWeeklyReviews AnalyticsWeeklyReview[]
   analyticsWeeklyDismissals AnalyticsWeeklyDismissal[]
+  analyticsFollowerObservations AnalyticsFollowerObservation[]
+  analyticsFollowUps AnalyticsFollowUp[]
   hashTagPresets HashTagPreset[]
   longFormPosts  LongFormPost[]
   Payment        Payment[]
@@ -1025,6 +1027,7 @@ model Post {
   draftGroupId            String?
   draftGroup              DraftGroup?  @relation(fields: [draftGroupId], references: [id], onDelete: SetNull)
   trackedAuthorEvents     TrackedAuthorEvent[] @relation("TrackedAuthorEventPost")
+  analyticsFollowUp       AnalyticsFollowUp?
   postPerformanceObservations PostPerformanceObservation[] @relation("PerformanceObservationPost")
   postPerformanceLatests  PostPerformanceLatest[] @relation("PerformanceLatestPost")
 
@@ -1714,6 +1717,29 @@ model AnalyticsWeeklyDismissal {
 
   @@id([userId, startAt, candidate])
   @@index([startAt])
+}
+
+model AnalyticsFollowerObservation {
+  userId     String
+  day        DateTime @db.Date
+  checkedAt  DateTime
+  count      Int
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, day])
+  @@index([day])
+}
+
+model AnalyticsFollowUp {
+  draftId       String @id
+  userId        String
+  sourceEventId String
+  goalHours     Int
+  goalMetric    String
+  draft         Post   @relation(fields: [draftId], references: [id], onDelete: Cascade)
+  user          User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, sourceEventId])
 }
 
 model PushSubscription {

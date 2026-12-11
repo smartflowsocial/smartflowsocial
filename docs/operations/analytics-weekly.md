@@ -1,8 +1,9 @@
-# Weekly Analytics
+# Analytics
 
 Analytics is available to every signed-in account at `/dashboard/analytics`. Free accounts receive
 weekly reply and zap aggregates. Active paid plans also receive findings, evidence, Audience, saved
-reviews, and content history. SFS checks entitlements on the server.
+reviews, content history and comparisons, and publishing diagnostics. SFS checks entitlements on the
+server, including on CSV downloads and follow-up actions.
 
 ## Deploy
 
@@ -16,6 +17,9 @@ reviews, and content history. SFS checks entitlements on the server.
 3. Open Analytics under free and paid accounts. Verify the weekly totals, a paid evidence link, and
    an existing post-history link. Confirm a previously paid account can see the free overview after
    downgrade.
+4. For post-age comparisons, deploy the NostrMash creator milestones endpoint and its migration
+   before the SFS drill-down. Spot-check a covered measurement and an older post with missing
+   history. Use the same dates for the catalog and its CSV export when checking the results.
 
 ## Collection and troubleshooting
 
@@ -31,6 +35,19 @@ and a paginated evidence revision for paid accounts. Older detailed revisions ex
 The Audience week-over-week comparison requires two covered weeks. Anonymous and unattributed zap
 receipts can contribute to indexed support totals. The amounts are sourced from signed Nostr
 receipts.
+
+## Paid detail views
+
+- Content combines public indexed posts with private SmartFlow queue context. The first-hour,
+  first-day, and first-week checkpoints are separate from lifetime counts. Cohort statistics require
+  ten earlier notes with confirmed coverage. NostrMash saves checkpoints it can measure before raw
+  interaction retention expires, so earlier history can have gaps.
+- Audience stores one indexed follower observation per UTC day. An observed change needs at least
+  two saved dates. Returning reply accounts and public supporters use covered preceding weeks.
+- Publishing dates apply to scheduled work and completed publications on their respective timelines.
+  Relay acceptance comes from SmartFlow. Later relay sightings come from NostrMash.
+- Conversation activity shows public mentions, quotes, and authored replies. The indexed feed can
+  contain gaps. The weekly review continues to reconcile against its saved direct replies.
 
 Check the worker’s log for `Weekly analytics evidence unavailable` and query the weekly endpoint for
 the exact public key and UTC bounds. Compare the returned coverage and revision with the review. For
