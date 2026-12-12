@@ -112,6 +112,7 @@ describe.skipIf(
       ]);
       await saveFollowerObservation(owner.id, 123, old);
       await saveFollowerObservation(other.id, 912, old);
+      await saveFollowerObservation(other.id, 975, new Date());
       await savePublishingWeek(owner.id, pubkey, week, old);
       await pruneAnalyticsHistory(new Date("2026-03-01T12:00:00Z"));
       expect(await prisma.analyticsWeeklyReview.count({ where: scope })).toBe(
@@ -148,6 +149,13 @@ describe.skipIf(
       ).toMatchObject({
         items: [{ count: 123 }],
       });
+      expect(
+        await loadAnalyticsHistory(
+          other.id,
+          account,
+          new URLSearchParams({ category: "audience" })
+        )
+      ).toMatchObject({ items: [{ count: 975 }, { count: 912 }] });
       expect(
         await loadFollowerTrends(
           owner.id,
