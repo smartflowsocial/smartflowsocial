@@ -149,6 +149,7 @@ const milestoneResponse = z.object({
         hours: z.union([z.literal(1), z.literal(24), z.literal(168)]),
         covered: z.boolean(),
         captured_at: z.iso.datetime({ offset: true }),
+        corrected_at: z.iso.datetime({ offset: true }).optional(),
         replies: z.int().nonnegative(),
         reactions: z.int().nonnegative(),
         reposts: z.int().nonnegative(),
@@ -198,6 +199,7 @@ const ageSeries = z.object({
   created_at: z.int().positive(),
   format: contentAgeFormat,
   captured_at: z.iso.datetime({ offset: true }).nullable(),
+  corrected_at: z.iso.datetime({ offset: true }).optional(),
   points: z
     .array(agePoint)
     .max(76)

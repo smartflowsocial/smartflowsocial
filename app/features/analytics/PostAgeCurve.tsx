@@ -113,6 +113,7 @@ export function PostAgeCurve({
               ? ` Captured ${new Date(checkedAt).toISOString().slice(0, 16).replace("T", " ")} UTC.`
               : ""}
           </p>
+          <CorrectionTime at={curve?.series.corrected_at} label="Curve" />
           {!hasCohort && curve?.peers.length ? (
             <p className="text-muted text-xs">
               A comparison needs confirmed coverage for this note and at least
@@ -205,5 +206,23 @@ export function PostAgeCurve({
         </p>
       )}
     </div>
+  );
+}
+
+export function CorrectionTime({
+  at,
+  label,
+}: {
+  at: string | undefined;
+  label: "Checkpoint" | "Curve";
+}) {
+  if (!at) return null;
+  return (
+    <p className="text-muted text-xs">
+      {label} corrected{" "}
+      <time dateTime={at}>
+        {new Date(at).toISOString().slice(0, 16).replace("T", " ")} UTC
+      </time>
+    </p>
   );
 }
