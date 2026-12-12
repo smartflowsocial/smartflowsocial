@@ -106,6 +106,9 @@ still display its saved review. A week with no saved evidence remains unavailabl
 - **Comparable notes** reads the full covered same-author cohort from NostrMash’s saved fixed-age
   checkpoints. It shows the eligible sample and uncovered exclusions, and opens metric-sorted
   evidence in pages. The median and middle half require ten eligible original notes.
+- Article history includes exact revision checkpoints and an age curve, using references to that
+  signed event ID. The account-level views include activity addressed to a work. Earlier revisions
+  of the same article stay distinct. An upstream index gap keeps the revision provisional.
 - **Posts to revisit** pairs NostrMash’s public engagement ranking with the most recent published
   SmartFlow recycle recorded for that source. New copies record their source when the draft or queue
   item is created. Only completed publications appear as reuse. Older copies without a recorded

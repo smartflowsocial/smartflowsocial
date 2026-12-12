@@ -159,10 +159,6 @@ async function refreshWeeklyReview(
       const sourceFloor = data.provenance?.coverage.retained_from;
       await Promise.allSettled([
         captureFollowerObservation(userId, account.pubkey),
-        nostrmashRequest(
-          `/api/v1/authors/${account.pubkey}/analytics/milestones`,
-          { timeoutMs: 4800 }
-        ),
         sourceFloor === undefined
           ? null
           : recoverWeeklyHistory(
@@ -172,9 +168,13 @@ async function refreshWeeklyReview(
               now,
               sourceFloor
             ),
-        nostrmashRequest(
-          `/api/v1/authors/${account.pubkey}/analytics/post-age`,
-          { timeoutMs: 4800 }
+        ...["milestones", "post-age"].flatMap((route) =>
+          ["", "?kind=30023"].map((kind) =>
+            nostrmashRequest(
+              `/api/v1/authors/${account.pubkey}/analytics/${route}${kind}`,
+              { timeoutMs: 4800 }
+            )
+          )
         ),
       ]);
       await captureWeeklyParticipation(
