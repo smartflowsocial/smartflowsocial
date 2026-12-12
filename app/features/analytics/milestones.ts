@@ -14,6 +14,7 @@ export interface Milestone {
   hours: 1 | 24 | 168;
   covered: boolean;
   captured_at: string;
+  corrected_at?: string;
   replies: number;
   reactions: number;
   reposts: number;

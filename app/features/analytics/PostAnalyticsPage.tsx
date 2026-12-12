@@ -18,7 +18,7 @@ import type {
   PostAnalyticsPageData,
 } from "./load-post-analytics.server";
 import { milestoneMetrics, sameAgeComparison } from "./milestones";
-import { PostAgeCurve } from "./PostAgeCurve";
+import { CorrectionTime, PostAgeCurve } from "./PostAgeCurve";
 
 function kindLabel(kind: number): string {
   if (kind === 1) return "Note";
@@ -945,6 +945,10 @@ function ContentMilestones({
               <p className="text-h2 tabular-nums">
                 {measure.format(view.subject[metric])} {metric}
               </p>
+              <CorrectionTime
+                at={view.subject.corrected_at}
+                label="Checkpoint"
+              />
             </div>
             {view.typical === null ? null : (
               <div>
