@@ -8,14 +8,17 @@ import { AnalyticsLink } from "./AnalyticsNavigation";
 import type { EngagementCalendarView } from "./engagement-calendar.server";
 import { milestoneMetrics } from "./milestones";
 
-type Measurements = NonNullable<EngagementCalendarView["measurements"]>;
-type Day = Measurements["days"][number];
+type Day = EngagementCalendarView["days"][number];
 
 const analytics = "/dashboard/analytics";
-const formatCount = new Intl.NumberFormat();
-const formatDate = new Intl.DateTimeFormat(undefined, {
+const formatCount = new Intl.NumberFormat("en");
+const formatDate = new Intl.DateTimeFormat("en", {
   month: "short",
   day: "numeric",
+  timeZone: "UTC",
+});
+const formatFullDate = new Intl.DateTimeFormat("en", {
+  dateStyle: "medium",
   timeZone: "UTC",
 });
 const inputClass =
@@ -23,8 +26,8 @@ const inputClass =
 const statusLabel = {
   covered: "Indexed coverage confirmed",
   observed: "Indexed observations",
-  pending: "Awaiting coverage",
-  unavailable: "Outside retained history",
+  pending: "Awaiting a count",
+  unavailable: "No saved measurement",
 };
 
 function dateLabel(date: string) {
@@ -42,13 +45,15 @@ function dayLink(data: EngagementCalendarView, day: string) {
   return `${analytics}?${query}#engagement-day`;
 }
 
-function CalendarChart({
-  data,
-  days,
-}: {
-  data: EngagementCalendarView;
-  days: Measurements["days"];
-}) {
+function periodLink(
+  metric: EngagementCalendarView["metric"],
+  period: { from: string; to: string }
+) {
+  return `${analytics}?${new URLSearchParams({ view: "engagement", metric, ...period })}`;
+}
+
+function CalendarChart({ data }: { data: EngagementCalendarView }) {
+  const { days } = data;
   const max = Math.max(1, ...days.map((day) => day.count ?? 0));
   const recorded = days.filter((day) => day.count !== null);
   const top = recorded.reduce<Day | null>(
@@ -69,8 +74,7 @@ function CalendarChart({
         </p>
       ) : (
         <p className="text-muted text-sm">
-          NostrMash has no confirmed counts or indexed observations in this
-          period yet.
+          No measurements are available in this period.
         </p>
       )}
       {top ? (
@@ -148,7 +152,10 @@ function CalendarChart({
                 <td className="px-2">
                   {day.count === null ? "—" : formatCount.format(day.count)}
                 </td>
-                <td>{statusLabel[day.status]}</td>
+                <td>
+                  {statusLabel[day.status]}
+                  {day.source === "archive" ? " · Saved" : ""}
+                </td>
               </tr>
             ))}
           </tbody>
@@ -158,20 +165,21 @@ function CalendarChart({
   );
 }
 
-function SelectedDay({
-  data,
-  measurements,
-}: {
-  data: EngagementCalendarView;
-  measurements: Measurements;
-}) {
-  const day = measurements.days.find((item) => item.date === data.selected)!;
+function SelectedDay({ data }: { data: EngagementCalendarView }) {
+  const { works } = data;
+  const day = data.days.find((item) => item.date === data.selected);
+  if (!day) return null;
   return (
     <section
       id="engagement-day"
       className="border-border bg-surface min-w-0 scroll-mt-24 space-y-3 rounded-xl border p-4 sm:p-5"
     >
-      <h2 className="text-h3">Content behind {dateLabel(day.date)}</h2>
+      <h2 className="text-h3">
+        {works?.length ? "Content behind" : "Daily total for"}{" "}
+        <time dateTime={day.date}>
+          {formatFullDate.format(new Date(`${day.date}T00:00:00Z`))}
+        </time>
+      </h2>
       <Form method="get" className="flex items-end gap-2">
         <input type="hidden" name="view" value="engagement" />
         <input type="hidden" name="from" value={data.range.from} />
@@ -201,16 +209,25 @@ function SelectedDay({
           ? statusLabel[day.status]
           : `${formatCount.format(day.count)} ${data.metric} · ${statusLabel[day.status]}`}
       </p>
-      {measurements.works.length ? (
+      {day.capturedAt ? (
+        <p className="text-muted text-xs">
+          {day.source === "archive" ? "Saved from NostrMash" : "NostrMash"} ·{" "}
+          Checked {day.capturedAt.slice(0, 16).replace("T", " ")} UTC
+          {day.correctedAt
+            ? ` · Corrected ${day.correctedAt.slice(0, 16).replace("T", " ")} UTC`
+            : ""}
+        </p>
+      ) : null}
+      {works?.length ? (
         <>
           <ol className="divide-border divide-y">
-            {measurements.works.map((work) => {
+            {works.map((work) => {
               const type = work.kind === 30023 ? "Article" : "Note";
               const title = work.excerpt.trim();
               const preview =
                 !title || /^https?:\/\/\S+$/.test(title) ? type : title;
               const published = new Date(work.at * 1000).toLocaleDateString(
-                undefined,
+                "en",
                 {
                   month: "short",
                   day: "numeric",
@@ -241,9 +258,9 @@ function SelectedDay({
               );
             })}
           </ol>
-          {day.targets > measurements.works.length ? (
+          {day.targets > works.length ? (
             <p className="text-muted text-xs">
-              Showing the leading {measurements.works.length} of{" "}
+              Showing the leading {works.length} of{" "}
               {formatCount.format(day.targets)} notes and articles.
             </p>
           ) : null}
@@ -251,6 +268,11 @@ function SelectedDay({
       ) : day.count === 0 ? (
         <p className="text-muted text-sm">
           No content received this interaction on the selected day.
+        </p>
+      ) : day.source === "archive" ? (
+        <p className="text-muted text-sm">
+          This daily total was saved. The contributing notes and articles are
+          available while NostrMash retains the underlying events.
         </p>
       ) : null}
     </section>
@@ -262,7 +284,7 @@ export function AnalyticsEngagementPage({
 }: {
   data: EngagementCalendarView;
 }) {
-  const { range, measurements } = data;
+  const { range } = data;
   return (
     <div className="mx-auto max-w-6xl space-y-5 px-4 py-6">
       <AnalyticsLink
@@ -288,7 +310,6 @@ export function AnalyticsEngagementPage({
               name="from"
               type="date"
               className={inputClass}
-              min={data.oldest}
               max={data.latest}
               defaultValue={range.from}
               required
@@ -300,7 +321,6 @@ export function AnalyticsEngagementPage({
               name="to"
               type="date"
               className={inputClass}
-              min={data.oldest}
               max={data.latest}
               defaultValue={range.to}
               required
@@ -326,48 +346,53 @@ export function AnalyticsEngagementPage({
           Apply filters
         </Button>
       </Form>
-      <p className="text-muted text-xs">Calendar days in {range.timezone}</p>
+      <div className="flex flex-wrap items-center justify-between gap-x-4">
+        <p className="text-muted text-xs">
+          Up to 30 completed days per view · {range.timezone}
+        </p>
+        <nav aria-label="Engagement periods" className="flex flex-wrap gap-x-4">
+          <AnalyticsLink
+            to={periodLink(data.metric, data.previous)}
+            className="text-link focus-ring inline-flex min-h-11 items-center gap-1 text-sm"
+          >
+            <ArrowLeft size={14} aria-hidden /> Earlier days
+          </AnalyticsLink>
+          {data.next ? (
+            <AnalyticsLink
+              to={periodLink(data.metric, data.next)}
+              className="text-link focus-ring inline-flex min-h-11 items-center gap-1 text-sm"
+            >
+              Later days <ArrowRight size={14} aria-hidden />
+            </AnalyticsLink>
+          ) : null}
+        </nav>
+      </div>
       {range.error ? (
         <p role="status" className="text-muted text-sm">
           {range.error}
         </p>
       ) : null}
-      {measurements ? (
-        <>
-          <div className="grid gap-4 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
-            <CalendarChart data={data} days={measurements.days} />
-            <SelectedDay data={data} measurements={measurements} />
-          </div>
-          <details className="text-muted space-y-2 text-sm">
-            <summary className="focus-ring inline-flex min-h-11 cursor-pointer items-center font-medium">
-              How this was calculated
-            </summary>
-            <p>
-              Days follow {range.timezone}. NostrMash counts interactions at
-              their signed event time. The series includes direct public replies
-              from other accounts and indexed reaction and repost events. Zaps
-              and sats here cover receipts linked to an individual note or
-              article. Profile and address-only receipts are available in
-              Support.
-            </p>
-            <p>
-              Checked{" "}
-              {new Date(measurements.capturedAt)
-                .toISOString()
-                .slice(0, 16)
-                .replace("T", " ")}{" "}
-              UTC.
-            </p>
-          </details>
-        </>
-      ) : (
-        <p
-          role="status"
-          className="border-border text-muted rounded-xl border p-4 text-sm"
-        >
-          NostrMash measurements are temporarily unavailable for this period.
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
+        <CalendarChart data={data} />
+        <SelectedDay data={data} />
+      </div>
+      <details className="text-muted space-y-2 text-sm">
+        <summary className="focus-ring inline-flex min-h-11 cursor-pointer items-center font-medium">
+          How this was calculated
+        </summary>
+        <p>
+          Days follow {range.timezone}. NostrMash counts interactions at their
+          signed event time. The series includes direct public replies from
+          other accounts and indexed reaction and repost events. Zaps and sats
+          here cover receipts linked to an individual note or article. Profile
+          and address-only receipts are available in Support.
         </p>
-      )}
+        <p>
+          SmartFlowSocial saves daily measurements while the source can report
+          them. Older dates show the saved figures for the original day
+          boundaries.
+        </p>
+      </details>
     </div>
   );
 }

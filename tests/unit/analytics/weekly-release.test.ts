@@ -34,6 +34,9 @@ import { isSubscriptionActiveForGating } from "~/features/payments";
 vi.mock("~/features/analytics/audience-history.server", () => ({
   captureFollowerObservation: vi.fn(),
 }));
+vi.mock("~/features/analytics/engagement-calendar.server", () => ({
+  captureEngagementHistory: vi.fn(),
+}));
 vi.mock("~/features/analytics/data/content-catalog.server", () => ({
   listTrackedContentPreviews: vi.fn(),
 }));
