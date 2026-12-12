@@ -102,6 +102,28 @@ async function* exportHistory(userId: string) {
   );
 
   yield* records(
+    "engagement-day",
+    (id: (WeekCursor & { metric: string }) | undefined) =>
+      prisma.analyticsEngagementDay.findMany({
+        ...page,
+        orderBy: [
+          { pubkey: "asc" },
+          { metric: "asc" },
+          { startAt: "asc" },
+          { endAt: "asc" },
+        ],
+        cursor: id ? { userId_pubkey_metric_startAt_endAt: id } : undefined,
+        skip: id ? 1 : 0,
+      }),
+    ({ pubkey, metric, startAt, endAt }) => ({
+      userId,
+      pubkey,
+      metric,
+      startAt,
+      endAt,
+    })
+  );
+  yield* records(
     "publishing",
     (id: WeekCursor | undefined) =>
       prisma.analyticsPublishingWeek.findMany({

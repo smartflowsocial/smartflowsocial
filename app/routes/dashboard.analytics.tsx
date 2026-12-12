@@ -52,6 +52,7 @@ import {
   loadAnalyticsTrends,
   loadBasicAnalytics,
   loadWeeklyReview,
+  scheduleWeeklyAnalytics,
   updateWeeklyReview,
 } from "~/features/analytics/weekly-review.server";
 import {
@@ -164,13 +165,19 @@ export async function loader({ request, url }: LoaderFunctionArgs) {
     };
   }
   if (view === "engagement") {
-    return {
-      ...paidViews,
-      engagement: await loadEngagementCalendar(
+    const [engagement] = await Promise.all([
+      loadEngagementCalendar(
+        userId,
         account.pubkey,
         account.timezone,
-        url.searchParams
+        search,
+        now
       ),
+      scheduleWeeklyAnalytics(userId, account, now),
+    ]);
+    return {
+      ...paidViews,
+      engagement,
     };
   }
   if (view === "compare") {

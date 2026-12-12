@@ -92,12 +92,16 @@ still display its saved review. A week with no saved evidence remains unavailabl
   NostrMash can replay corrections for enrolled posts through 120 days after publication. SmartFlow
   saves first-hour, first-day, and first-week checkpoints independently so those exact points remain
   available when a source curve is unavailable.
-- The paid Engagement over time view queries the NostrMash engagement calendar for up to 30
-  completed days. It passes exact local-midnight Unix boundaries so short and long daylight-saving
-  days stay intact. The query counts interactions by event time, including on earlier notes and
-  articles. Counts for pending and expired days stay unavailable. The selected day includes the
-  eight leading notes or articles by that metric. Content zaps here require an event reference. Use
-  the account Support view for profile and address-only receipts.
+- The paid Engagement over time view displays up to 30 completed days at once. It passes exact
+  local-midnight Unix boundaries so short and long daylight-saving days stay intact. The query
+  counts interactions by event time, including on earlier notes and articles. The paid worker checks
+  the rolling source window for all five metrics once a day per account, with a two-hour retry after
+  an incomplete capture. Viewing a recent period also saves its measured days. Older dates and
+  source outages use saved counts at matching bounds. The archive keeps coverage, source check time,
+  and the latest correction time. Unmeasured days stay blank. The selected day links to up to eight
+  contributing notes or articles while their source evidence is available. Content zaps here require
+  an event reference. Use account Support for profile and address-only receipts. Daily counts are
+  included in the owner’s JSON Lines export and history reset.
 - New activity on older work is a paid Conversations view. NostrMash checks the most recent 200
   original notes and articles published in the 90 days before the selected window. It combines
   signed direct replies and quotes, keeps one evidence row per event, and shows up to six works.
