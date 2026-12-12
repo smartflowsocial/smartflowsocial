@@ -95,7 +95,7 @@ export async function loadAnalyticsHistory(
 
   if (category === "audience") {
     const rows = await prisma.analyticsFollowerObservation.findMany({
-      where: { userId, day: { lt: before } },
+      where: { userId, day: cursor ? { lt: before } : { lte: before } },
       orderBy: { day: "desc" },
       take: pageSize + 1,
       select: { day: true, checkedAt: true, count: true },

@@ -100,13 +100,18 @@ export function AnalyticsHistoryPage({
             </div>
           ) : null}
           {data.category === "audience" ? (
-            <AnalyticsLink
-              to={`${analyticsPath}?view=followers`}
-              restoreFocusOnBack="history-follower-trends"
-              className="text-link focus-ring inline-flex min-h-11 items-center text-sm font-medium"
-            >
-              Explore follower trends
-            </AnalyticsLink>
+            <div className="flex flex-wrap items-center justify-between gap-x-4">
+              <p className="text-muted text-sm">
+                Saved observations by UTC day
+              </p>
+              <AnalyticsLink
+                to={`${analyticsPath}?view=followers`}
+                restoreFocusOnBack="history-follower-trends"
+                className="text-link focus-ring inline-flex min-h-11 items-center text-sm font-medium"
+              >
+                Explore follower trends
+              </AnalyticsLink>
+            </div>
           ) : null}
           {data.items.length ? (
             <HistoryMeasurements data={data} />
