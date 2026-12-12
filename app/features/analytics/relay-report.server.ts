@@ -38,7 +38,7 @@ async function checkRelaySighting(
   return {
     available: sightings !== null,
     seenAt: latest ?? null,
-    beforeAttempt:
+    beforeRecorded:
       typeof latest === "string" && Date.parse(latest) < +recordedAt,
     checkedAt: new Date().toISOString(),
   };
