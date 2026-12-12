@@ -9,6 +9,10 @@ const position = z.tuple([
   z.int().min(0).max(168),
 ]);
 const pageSize = 26;
+const utcDay = new Intl.DateTimeFormat("en", {
+  dateStyle: "medium",
+  timeZone: "UTC",
+});
 
 function readPosition(raw: string | null) {
   if (!raw || raw.length > 200) return null;
@@ -99,7 +103,10 @@ export async function loadAnalyticsHistory(
     return {
       paid: true,
       category,
-      ...page(rows, (row) => [row.day.toISOString(), "", 0]),
+      ...page(
+        rows.map((row) => ({ ...row, label: utcDay.format(row.day) })),
+        (row) => [row.day.toISOString(), "", 0]
+      ),
     } as const;
   }
   if (category === "content") {
@@ -143,11 +150,16 @@ export async function loadAnalyticsHistory(
     return {
       paid: true,
       category,
-      ...page(rows, (row) => [
-        row.publishedAt.toISOString(),
-        row.eventId,
-        row.hours,
-      ]),
+      ...page(
+        rows.map((row) => ({
+          ...row,
+          label: utcDay.format(row.publishedAt),
+          correctionLabel: row.correctedAt
+            ? utcDay.format(row.correctedAt)
+            : null,
+        })),
+        (row) => [row.publishedAt.toISOString(), row.eventId, row.hours]
+      ),
     } as const;
   }
   const end = z.iso.datetime({ offset: true }).safeParse(cursor?.[1]).data;
@@ -161,7 +173,17 @@ export async function loadAnalyticsHistory(
     paid: true,
     category,
     ...page(
-      rows.map((row) => ({ ...row, sats: row.sats?.toString() ?? null })),
+      rows.map((row) => ({
+        ...row,
+        sats: row.sats?.toString() ?? null,
+        label: new Intl.DateTimeFormat("en", {
+          dateStyle: "medium",
+          timeZone: row.timezone ?? "UTC",
+        }).formatRange(row.startAt, new Date(+row.endAt - 1)),
+        correctionLabel: row.correctedAt
+          ? utcDay.format(row.correctedAt)
+          : null,
+      })),
       (row) => [row.startAt.toISOString(), row.endAt.toISOString(), 0]
     ),
   } as const;

@@ -11,10 +11,6 @@ import type { MilestoneMetric } from "./milestones";
 
 type History = Awaited<ReturnType<typeof loadAnalyticsHistory>>;
 const whole = new Intl.NumberFormat("en");
-const date = new Intl.DateTimeFormat("en", {
-  dateStyle: "medium",
-  timeZone: "UTC",
-});
 const sections = [
   ["weekly", "Weeks and publishing"],
   ["audience", "Followers"],
@@ -162,7 +158,7 @@ function HistoryMeasurements({
             key={row.day.toISOString()}
             className="flex flex-wrap items-center justify-between gap-2 p-4 text-sm"
           >
-            <time dateTime={row.day.toISOString()}>{date.format(row.day)}</time>
+            <time dateTime={row.day.toISOString()}>{row.label}</time>
             <span className="tabular-nums">{count(row.count)} followers</span>
           </li>
         ))}
@@ -190,7 +186,7 @@ function HistoryMeasurements({
                 className="text-link focus-ring inline-flex min-h-11 items-center text-sm font-medium"
               >
                 {row.format === "article" ? "Article revision" : "Note"} from{" "}
-                {date.format(row.publishedAt)}
+                {row.label}
               </AnalyticsLink>
               <p className="text-sm tabular-nums">
                 {count(totals.reactions ?? null)} reactions ·{" "}
@@ -201,8 +197,8 @@ function HistoryMeasurements({
               </p>
               <p className="text-muted text-xs">
                 {age} · {coverage(row.covered ? "covered" : "observed")}
-                {row.correctedAt
-                  ? ` · Corrected ${date.format(row.correctedAt)}`
+                {row.correctionLabel
+                  ? ` · Corrected ${row.correctionLabel}`
                   : ""}
               </p>
             </li>
@@ -215,21 +211,17 @@ function HistoryMeasurements({
     <ul className="grid gap-3 lg:grid-cols-2">
       {data.items.map((row) => {
         const timeZone = row.timezone ?? "UTC";
-        const label = new Intl.DateTimeFormat("en", {
-          dateStyle: "medium",
-          timeZone,
-        }).formatRange(row.startAt, new Date(+row.endAt - 1));
         return (
           <li
             key={`${+row.startAt}/${+row.endAt}`}
             className="border-border bg-surface space-y-3 rounded-xl border p-4"
           >
             <div>
-              <h2 className="font-medium">{label}</h2>
+              <h2 className="font-medium">{row.label}</h2>
               <p className="text-muted text-xs">
                 {timeZone}
-                {row.correctedAt
-                  ? ` · Corrected ${date.format(row.correctedAt)}`
+                {row.correctionLabel
+                  ? ` · Corrected ${row.correctionLabel}`
                   : ""}
               </p>
             </div>
