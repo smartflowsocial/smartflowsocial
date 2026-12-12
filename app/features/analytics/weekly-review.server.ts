@@ -16,6 +16,11 @@ import {
   readFollowerHistory,
 } from "./data/follower-history.server";
 import {
+  listWeeklyArchives,
+  pruneWeeklyArchives,
+  WEEKLY_ARCHIVE_RETENTION_DAYS,
+} from "./data/weekly-archive.server";
+import {
   findWeeklyReview,
   getAnalyticsUser,
   hideWeeklyFinding,
@@ -30,7 +35,11 @@ import {
   saveAnalyticsFocus,
   saveWeeklyReview,
 } from "./data/weekly-review-store.server";
-import { readWeeklyProvenance } from "./weekly-coverage";
+import {
+  keepsWeeklyCoverage,
+  readWeeklyProvenance,
+  weeklyCoverageStatus,
+} from "./weekly-coverage";
 import {
   parseWeeklyEvidence,
   readWeeklyEvidence,
@@ -202,6 +211,9 @@ export async function pruneAnalyticsHistory(now = new Date()) {
   await pruneFollowerHistory(
     new Date(now.getTime() - 180 * REFRESH_MAX_AGE_MS)
   );
+  await pruneWeeklyArchives(
+    new Date(now.getTime() - WEEKLY_ARCHIVE_RETENTION_DAYS * REFRESH_MAX_AGE_MS)
+  );
   return pruneWeeklyAnalyticsHistory(
     new Date(now.getTime() - RETENTION_MS),
     new Date(now.getTime() - RETENTION_MS - 8 * REFRESH_MAX_AGE_MS)
@@ -221,11 +233,10 @@ async function findCurrentWeeklyReview(
   return findWeeklyReview(userId, window, null, account.paid);
 }
 
-const totalStatus = z.enum(["covered", "observed", "pending", "limited"]);
 const days = z.array(instant).length(7).nullable();
 const basicSchema = z.object({
-  conversations: totalStatus,
-  support: totalStatus,
+  conversations: weeklyCoverageStatus,
+  support: weeklyCoverageStatus,
   replyDays: days,
   satsDays: days,
   replies: instant.nullable(),
@@ -583,32 +594,45 @@ export async function loadAnalyticsTrends(
   if (!account.paid)
     throw new Response("Paid Analytics required", { status: 403 });
   const requested = search.get("weeks");
-  const length = requested === "6" ? 6 : requested === "2" ? 2 : 4;
+  const length =
+    requested === "12" ? 12 : requested === "6" ? 6 : requested === "2" ? 2 : 4;
+  const comparisonLength = length === 12 ? 4 : length;
   const current = weeklyWindow(account.timezone, now);
   const windows = [current, ...earlierWeeklyWindows(current, length - 1)];
-  const reviews = await Promise.all(
-    windows.map(async (window, index) => {
-      const saved =
-        index === 0
-          ? await findCurrentWeeklyReview(userId, account, window, now)
-          : await findWeeklyReview(userId, window, null, true);
-      const evidence = parseWeeklyEvidence(
-        saved?.evidence,
-        account.pubkey,
-        window
-      );
-      return { window, id: evidence ? (saved?.id ?? null) : null, evidence };
-    })
-  );
-  const repliesCovered = reviews.every(
+  const [reviews, archives] = await Promise.all([
+    Promise.all(
+      windows.map(async (window, index) => {
+        const saved =
+          index === 0
+            ? await findCurrentWeeklyReview(userId, account, window, now)
+            : window.end * 1000 >= +now - RETENTION_MS
+              ? await findWeeklyReview(userId, window, null, true)
+              : null;
+        const evidence = parseWeeklyEvidence(
+          saved?.evidence,
+          account.pubkey,
+          window
+        );
+        return { window, id: evidence ? (saved?.id ?? null) : null, evidence };
+      })
+    ),
+    listWeeklyArchives(
+      userId,
+      account.pubkey,
+      windows.at(-1)?.start ?? current.start,
+      current.end
+    ),
+  ]);
+  const comparison = reviews.slice(0, comparisonLength);
+  const repliesCovered = comparison.every(
     ({ evidence }) => evidence?.conversations.status === "covered"
   );
-  const supportCovered = reviews.every(
+  const supportCovered = comparison.every(
     ({ evidence }) =>
       evidence?.support.status === "covered" &&
       evidence.support_public_attribution
   );
-  const [latest, ...previous] = reviews;
+  const [latest, ...previous] = comparison;
   const historyFloor = weeklyHistoryFloor(
     now,
     latest?.evidence?.provenance?.coverage.retained_from ?? null
@@ -638,16 +662,35 @@ export async function loadAnalyticsTrends(
       : null;
   return {
     length,
+    comparisonLength,
     timezone: current.timezone,
     audience,
     supporters,
-    weeks: reviews.reverse().map(({ window, id, evidence }) => ({
-      id,
-      label: window.label,
-      totals: evidence ? weeklyTotals(evidence, window) : null,
-      outsideHistory: window.start < historyFloor,
-      provenance: evidence?.provenance ?? null,
-    })),
+    weeks: reviews.reverse().map(({ window, id, evidence }) => {
+      const archive = archives.find(
+        (row) => row.start === window.start && row.end === window.end
+      );
+      const fromArchive =
+        archive &&
+        (!evidence ||
+          !keepsWeeklyCoverage(
+            archive.totals.conversations,
+            evidence.conversations.status
+          ) ||
+          !keepsWeeklyCoverage(archive.totals.support, evidence.support.status))
+          ? archive
+          : null;
+      return {
+        id: fromArchive ? null : id,
+        label: window.label,
+        totals:
+          fromArchive?.totals ??
+          (evidence ? weeklyTotals(evidence, window) : null),
+        outsideHistory: window.start < historyFloor,
+        provenance: fromArchive ? null : (evidence?.provenance ?? null),
+        archivedAt: fromArchive?.checkedAt ?? null,
+      };
+    }),
   };
 }
 

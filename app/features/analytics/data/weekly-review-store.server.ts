@@ -7,6 +7,8 @@ import type {
   WeeklyTotals,
 } from "../weekly-review";
 
+import { saveWeeklyArchive } from "./weekly-archive.server";
+
 export function getAnalyticsUser(userId: string) {
   return prisma.user.findUnique({
     where: { id: userId },
@@ -120,38 +122,41 @@ export async function saveWeeklyReview(
     ...reviewBounds(userId, window),
     revision: summary ? `summary:${source.revision}` : source.revision,
   };
-  await prisma.analyticsWeeklyReview.upsert({
-    where: { userId_startAt_endAt_revision: identity },
-    create: {
-      ...identity,
-      timezone: window.timezone,
-      evidence: summary ? { ...summary } : { ...source },
-      isDetailed: summary === undefined,
-      checkedAt,
-    },
-    update: {},
-  });
-  const provenance = summary ? summary.provenance : source.provenance;
-  if (provenance) {
-    // An older app can save the same upstream revision during a rollout.
-    // Fill its missing provenance without replacing saved evidence or dates.
-    await prisma.$executeRaw`
-      UPDATE "AnalyticsWeeklyReview"
-      SET "checkedAt" = GREATEST("checkedAt", ${checkedAt}),
-          "evidence" = CASE
-            WHEN "evidence"->>'provenance' IS NULL
-            THEN jsonb_set("evidence", '{provenance}', ${JSON.stringify(provenance)}::jsonb)
-            ELSE "evidence"
-          END
-      WHERE "userId" = ${identity.userId} AND "startAt" = ${identity.startAt}
-        AND "endAt" = ${identity.endAt} AND "revision" = ${identity.revision}
-        AND ("checkedAt" < ${checkedAt} OR "evidence"->>'provenance' IS NULL)
-    `;
-    return;
-  }
-  await prisma.analyticsWeeklyReview.updateMany({
-    where: { ...identity, checkedAt: { lt: checkedAt } },
-    data: { checkedAt },
+  await prisma.$transaction(async (tx) => {
+    await tx.analyticsWeeklyReview.upsert({
+      where: { userId_startAt_endAt_revision: identity },
+      create: {
+        ...identity,
+        timezone: window.timezone,
+        evidence: summary ? { ...summary } : { ...source },
+        isDetailed: summary === undefined,
+        checkedAt,
+      },
+      update: {},
+    });
+    const provenance = summary ? summary.provenance : source.provenance;
+    if (provenance) {
+      // Fill missing provenance at the same revision without changing the saved evidence.
+      await tx.$executeRaw`
+        UPDATE "AnalyticsWeeklyReview"
+        SET "checkedAt" = GREATEST("checkedAt", ${checkedAt}),
+            "evidence" = CASE
+              WHEN "evidence"->>'provenance' IS NULL
+              THEN jsonb_set("evidence", '{provenance}', ${JSON.stringify(provenance)}::jsonb)
+              ELSE "evidence"
+            END
+        WHERE "userId" = ${identity.userId} AND "startAt" = ${identity.startAt}
+          AND "endAt" = ${identity.endAt} AND "revision" = ${identity.revision}
+          AND ("checkedAt" < ${checkedAt} OR "evidence"->>'provenance' IS NULL)
+      `;
+    } else {
+      await tx.analyticsWeeklyReview.updateMany({
+        where: { ...identity, checkedAt: { lt: checkedAt } },
+        data: { checkedAt },
+      });
+    }
+    if (!summary)
+      await saveWeeklyArchive(tx, userId, window, source, checkedAt);
   });
 }
 

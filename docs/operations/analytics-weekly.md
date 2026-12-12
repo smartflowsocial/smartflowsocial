@@ -42,7 +42,14 @@ reviews include the NostrMash measurement time and retention floor for that read
 check time can advance independently. Reviews saved before the upstream contract changed keep their
 original evidence and show the coverage status recorded at the time.
 
-Paid Account trends opens on four completed local weeks and can display six weeks of saved history.
+Paid Account trends opens on four completed local weeks and can display twelve weeks of saved
+totals. The weekly archive retains numeric totals, coverage status, the source revision, and the
+measurement check time for 90 days. Detailed evidence follows the 45-day schedule. The upgrade
+copies aggregates from valid detailed reviews already stored, and subsequent paid refreshes commit
+the review and archive together. Both timestamps and the weekly bounds stay scoped to the original
+creator. Archived totals appear without receipt or conversation links when the detailed review has
+expired. The twelve-week view compares returning accounts across the latest four detailed weeks.
+
 **Recover earlier weeks** checks up to three prior weeks against NostrMash’s current retention
 cutoff. New background refreshes also check one eligible prior week per paid account, prioritizing
 missing history and then the oldest provisional review. The app uses a shared five-minute check
