@@ -1,4 +1,19 @@
 groups:
+  - name: analytics_measurement
+    interval: 1m
+    rules:
+      - alert: AnalyticsRepeatedPostCountDifference
+        expr: sum by (metric) (increase(analytics_post_parity_differences_total[4h])) >= 2
+        for: 5m
+        labels:
+          severity: warning
+          service: analytics
+          slo: post_count_parity
+        annotations:
+          summary: "Repeated Analytics count differences for {{ $labels.metric }}"
+          description: "At least two sampled checks disagreed after the saved count matched a repeated note-summary read. Inspect the Analytics note count endpoints disagreed worker logs."
+          runbook: docs/operations/analytics-weekly.md#collection-telemetry
+
   - name: api_latency_and_errors_slos
     interval: 30s
     rules:

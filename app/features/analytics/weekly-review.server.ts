@@ -32,6 +32,14 @@ import {
 } from "./data/weekly-review-store.server";
 import { readWeeklyProvenance } from "./weekly-coverage";
 import {
+  parseWeeklyEvidence,
+  readWeeklyEvidence,
+} from "./weekly-evidence.server";
+import {
+  recoverWeeklyHistory,
+  weeklyHistoryFloor,
+} from "./weekly-history.server";
+import {
   isFocus,
   selectWeeklyInsight,
   supportByWork,
@@ -46,97 +54,13 @@ import {
   type ReviewWindow,
   type SupportRank,
 } from "./weekly-review";
-import { weeklyWindow } from "./weekly-window.server";
+import { earlierWeeklyWindows, weeklyWindow } from "./weekly-window.server";
 
 const hex = z.string().regex(/^[0-9a-f]{64}$/);
 const instant = z.int().nonnegative();
-const reply = z.object({
-  id: hex,
-  at: instant,
-  actor: hex,
-  root: hex,
-  parent: hex,
-  excerpt: z.string().max(720),
-  parent_excerpt: z.string().max(720),
-});
-const receipt = z.object({
-  id: hex,
-  at: instant,
-  sats: z
-    .int()
-    .positive()
-    .max(Math.floor(Number.MAX_SAFE_INTEGER / 1000)),
-  target: z.enum(["profile", "work", "unknown"]),
-  target_id: z.union([hex, z.literal("")]),
-  public_sender: hex.optional(),
-});
-function evidence<T extends z.ZodType>(item: T) {
-  return z.union([
-    z.object({
-      status: z.enum(["covered", "observed"]),
-      count: z.int().nonnegative(),
-      items: z.array(item).max(1000),
-    }),
-    z.object({
-      status: z.enum(["pending", "limited"]),
-      count: z.null(),
-      items: z.tuple([]),
-    }),
-  ]);
-}
-const weeklySchema = z.object({
-  pubkey: hex,
-  start: instant,
-  end: instant,
-  revision: hex,
-  coverage_start: instant,
-  support_public_attribution: z.boolean().optional(),
-  conversations: evidence(reply),
-  support: evidence(receipt),
-});
-
 const REFRESH_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const RETENTION_MS = 45 * REFRESH_MAX_AGE_MS;
 const PAGE_SIZE = 25;
-
-export function parseWeeklyEvidence(
-  body: unknown,
-  pubkey: string,
-  window: ReviewWindow
-) {
-  const parsed = weeklySchema.safeParse(body);
-  if (!parsed.success) return null;
-  const data = parsed.data;
-  if (
-    data.pubkey !== pubkey ||
-    data.start !== window.start ||
-    data.end !== window.end
-  )
-    return null;
-  for (const { status, count, items } of [data.conversations, data.support]) {
-    if (count === null) continue;
-    if (
-      (status === "covered" && data.coverage_start > window.start) ||
-      (status === "observed" && count === 0) ||
-      count !== items.length
-    )
-      return null;
-    const ids = new Set(items.map((item) => item.id));
-    if (
-      ids.size !== count ||
-      items.some((item) => item.at < window.start || item.at >= window.end)
-    )
-      return null;
-  }
-  return {
-    ...data,
-    provenance: readWeeklyProvenance(
-      body,
-      data.conversations.status,
-      data.support.status
-    ),
-  };
-}
 
 export async function getAnalyticsAccount(userId: string) {
   const [user, paid] = await Promise.all([
@@ -178,23 +102,16 @@ async function refreshWeeklyReview(
   let savedAt: number | null = null;
   let delayMinutes = 15;
   try {
-    const params = new URLSearchParams({
-      start: String(window.start),
-      end: String(window.end),
-    });
-    const response = await nostrmashRequest(
-      `/api/v1/authors/${account.pubkey}/analytics/weekly?${params}`,
-      { timeoutMs: background ? 6500 : 1800 }
+    const { evidence: data, status } = await readWeeklyEvidence(
+      account.pubkey,
+      window,
+      background ? 6500 : 1800
     );
-    const data =
-      response?.status === 200
-        ? parseWeeklyEvidence(response.body, account.pubkey, window)
-        : null;
     if (!data) {
       delayMinutes = 2;
       logWarning("Weekly analytics evidence unavailable", {
         userId,
-        status: response?.status,
+        status,
       });
       return;
     }
@@ -213,12 +130,22 @@ async function refreshWeeklyReview(
       delayMinutes = account.paid ? 60 : 360;
     }
     if (account.paid && background) {
+      const sourceFloor = data.provenance?.coverage.retained_from;
       await Promise.allSettled([
         captureFollowerObservation(userId, account.pubkey),
         nostrmashRequest(
           `/api/v1/authors/${account.pubkey}/analytics/milestones`,
           { timeoutMs: 4800 }
         ),
+        sourceFloor === undefined
+          ? null
+          : recoverWeeklyHistory(
+              userId,
+              account.pubkey,
+              window,
+              now,
+              sourceFloor
+            ),
         nostrmashRequest(
           `/api/v1/authors/${account.pubkey}/analytics/post-age`,
           { timeoutMs: 4800 }
@@ -655,14 +582,10 @@ export async function loadAnalyticsTrends(
 ) {
   if (!account.paid)
     throw new Response("Paid Analytics required", { status: 403 });
-  const length = search.get("weeks") === "4" ? 4 : 2;
+  const requested = search.get("weeks");
+  const length = requested === "6" ? 6 : requested === "2" ? 2 : 4;
   const current = weeklyWindow(account.timezone, now);
-  const windows = [current];
-  let window = current;
-  for (let index = 1; index < length; index++) {
-    window = weeklyWindow(account.timezone, new Date(window.start * 1000));
-    windows.push(window);
-  }
+  const windows = [current, ...earlierWeeklyWindows(current, length - 1)];
   const reviews = await Promise.all(
     windows.map(async (window, index) => {
       const saved =
@@ -674,7 +597,7 @@ export async function loadAnalyticsTrends(
         account.pubkey,
         window
       );
-      return { window, id: saved?.id ?? null, evidence };
+      return { window, id: evidence ? (saved?.id ?? null) : null, evidence };
     })
   );
   const repliesCovered = reviews.every(
@@ -686,6 +609,10 @@ export async function loadAnalyticsTrends(
       evidence.support_public_attribution
   );
   const [latest, ...previous] = reviews;
+  const historyFloor = weeklyHistoryFloor(
+    now,
+    latest?.evidence?.provenance?.coverage.retained_from ?? null
+  );
   const repliesNow = latest?.evidence?.conversations.items ?? [];
   const audience =
     latest?.evidence?.conversations.count == null
@@ -718,6 +645,8 @@ export async function loadAnalyticsTrends(
       id,
       label: window.label,
       totals: evidence ? weeklyTotals(evidence, window) : null,
+      outsideHistory: window.start < historyFloor,
+      provenance: evidence?.provenance ?? null,
     })),
   };
 }

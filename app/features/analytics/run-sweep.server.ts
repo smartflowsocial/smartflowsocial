@@ -6,10 +6,12 @@ import { recordPostSweep } from "./collection-metrics.server";
 import { getTrackedContent } from "./data/content-catalog.server";
 import { createAnalyticsDirectory } from "./data/post-analytics-store.server";
 import { createPostAnalyticsSource } from "./post-analytics-source.server";
+import { probePostParity } from "./post-parity.server";
 import {
   collectTrackedSnapshot,
   collectUserPostAnalytics,
   runPostAnalyticsSweep,
+  type CanonicalSnapshotSample,
   type SweepResult,
 } from "./sweep";
 
@@ -96,6 +98,7 @@ export async function collectViewerPostAnalytics(
 }
 
 export async function runPaidPostAnalyticsSweep(): Promise<SweepResult> {
+  let sample: CanonicalSnapshotSample | undefined;
   try {
     const result = await runPostAnalyticsSweep(
       createPostAnalyticsSource(),
@@ -103,9 +106,13 @@ export async function runPaidPostAnalyticsSweep(): Promise<SweepResult> {
       {
         batchSize: postAnalyticsBatchSize(),
         concurrency: postAnalyticsConcurrency(),
+        onCanonicalSnapshot: (snapshot) => {
+          sample ??= snapshot;
+        },
       }
     );
     recordPostSweep(true);
+    if (sample) await probePostParity(sample);
     return result;
   } catch (error) {
     recordPostSweep(false);
