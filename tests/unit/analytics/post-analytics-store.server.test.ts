@@ -57,6 +57,7 @@ interface LatestUpdateArgs {
 }
 
 interface TxClient {
+  $queryRaw: () => Promise<Array<{ analyticsHistoryClearedAt: Date | null }>>;
   postPerformanceObservation: {
     create: (args: { data: ObservationRow }) => Promise<unknown>;
   };
@@ -71,6 +72,7 @@ interface TxClient {
 
 const db = vi.hoisted(() => {
   const tx = {
+    $queryRaw: vi.fn(async () => [{ analyticsHistoryClearedAt: null }]),
     postPerformanceObservation: {
       create: vi.fn(
         async (_args: { data: ObservationRow }): Promise<unknown> => ({})

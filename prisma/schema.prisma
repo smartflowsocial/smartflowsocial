@@ -69,6 +69,7 @@ model User {
   analyticsRequestedAt       DateTime?
   analyticsNextCheckAt       DateTime?
   analyticsHistoryNextCheckAt DateTime?
+  analyticsHistoryClearedAt   DateTime?
   /// Set for the duration of the account-deletion transaction. Uploads take the same row lock and then fail.
   deletionStartedAt          DateTime?
   // Child/parent self-relation via npub
@@ -81,6 +82,9 @@ model User {
   analyticsWeeklyReviews AnalyticsWeeklyReview[]
   analyticsWeeklyArchives AnalyticsWeeklyArchive[]
   analyticsWeeklyParticipation AnalyticsWeeklyParticipation[]
+  analyticsContentCheckpoints AnalyticsContentCheckpoint[]
+  analyticsPublishingWeeks AnalyticsPublishingWeek[]
+  analyticsHistoryCorrections AnalyticsHistoryCorrection[]
   analyticsWeeklyDismissals AnalyticsWeeklyDismissal[]
   analyticsFollowerObservations AnalyticsFollowerObservation[]
   analyticsFollowUps AnalyticsFollowUp[]
@@ -1742,11 +1746,65 @@ model AnalyticsWeeklyArchive {
   receipts       Int?
   sats           BigInt?
   sourceRevision String
+  timezone       String?
+  provenance     Json?
+  correctedAt    DateTime?
   checkedAt      DateTime
   user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@id([userId, pubkey, startAt, endAt])
   @@index([endAt])
+}
+
+// Account-owned numeric checkpoints, saved while NostrMash can measure them.
+model AnalyticsContentCheckpoint {
+  userId      String
+  pubkey      String
+  eventId     String
+  hours       Int
+  format      String
+  publishedAt DateTime
+  capturedAt  DateTime
+  correctedAt DateTime?
+  covered     Boolean
+  counts      Json
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, pubkey, eventId, hours])
+  @@index([userId, pubkey, publishedAt])
+}
+
+model AnalyticsPublishingWeek {
+  userId    String
+  pubkey    String
+  startAt   DateTime
+  endAt     DateTime
+  timezone  String
+  scheduled Int
+  published Int
+  failed    Int
+  checkedAt DateTime
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, pubkey, startAt, endAt])
+}
+
+// A change to a previously saved aggregate. Routine checks do not add rows.
+model AnalyticsHistoryCorrection {
+  id         BigInt   @id @default(autoincrement())
+  userId     String
+  pubkey     String
+  kind       String
+  startAt    DateTime
+  endAt      DateTime?
+  eventId    String?
+  hours      Int?
+  recordedAt DateTime
+  previous   Json
+  revised    Json
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, id])
 }
 
 model AnalyticsWeeklyParticipation {

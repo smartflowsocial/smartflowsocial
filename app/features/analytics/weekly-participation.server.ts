@@ -1,6 +1,5 @@
 import { logWarning } from "~/lib/error-logger.server";
 
-import { WEEKLY_ARCHIVE_RETENTION_DAYS } from "./data/weekly-archive.server";
 import {
   readWeeklyParticipation,
   saveWeeklyParticipation,
@@ -123,10 +122,7 @@ export async function loadWeeklyParticipation({
       archivedAt: null,
     };
   }
-  const saved =
-    window.end * 1000 >= +now - WEEKLY_ARCHIVE_RETENTION_DAYS * 86_400_000
-      ? await readWeeklyParticipation(userId, pubkey, window, lookback)
-      : null;
+  const saved = await readWeeklyParticipation(userId, pubkey, window, lookback);
   if (saved && (!pinned || saved.revisions[0] === data?.revision)) {
     return {
       active: saved.active,

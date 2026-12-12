@@ -44,6 +44,7 @@ const sections = [
   ["support", "Support"],
   ["content", "Content"],
   ["publishing", "Publishing"],
+  ["history", "History"],
 ] as const;
 const parentView: Readonly<Record<string, string | undefined>> = {
   "conversation-activity": "conversations",

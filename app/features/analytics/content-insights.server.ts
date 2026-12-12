@@ -163,12 +163,13 @@ const milestoneResponse = z.object({
 export async function readContentMilestones(
   pubkey: string,
   selected = "",
-  kind: AgeContentKind = 1
+  kind: AgeContentKind = 1,
+  timeoutMs = 2000
 ) {
   const article = kind === 30023 ? "&kind=30023" : "";
   const response = await nostrmashRequest(
     `/api/v1/authors/${pubkey}/analytics/milestones?event=${selected}${article}`,
-    { timeoutMs: 2000 }
+    { timeoutMs }
   );
   const parsed = milestoneResponse.safeParse(
     response?.status === 200 ? response.body : null

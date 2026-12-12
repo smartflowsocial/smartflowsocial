@@ -9,8 +9,6 @@ import {
   type WeeklyEvidence,
 } from "../weekly-review";
 
-export const WEEKLY_ARCHIVE_RETENTION_DAYS = 90;
-
 export async function saveWeeklyArchive(
   tx: Pick<Prisma.TransactionClient, "$executeRaw">,
   userId: string,
@@ -28,25 +26,50 @@ export async function saveWeeklyArchive(
   const weekEnd = new Date(window.end * 1000);
   const archivedSats = sats === null ? null : BigInt(sats);
   await tx.$executeRaw`
-    INSERT INTO "AnalyticsWeeklyArchive" (
-      "userId", "pubkey", "startAt", "endAt", "replyStatus", "supportStatus",
-      "replies", "receipts", "sats", "sourceRevision", "checkedAt"
+    WITH previous AS (
+      SELECT * FROM "AnalyticsWeeklyArchive"
+      WHERE "userId" = ${userId} AND "pubkey" = ${source.pubkey}
+        AND "startAt" = ${weekStart} AND "endAt" = ${weekEnd}
+    ), saved AS (
+      INSERT INTO "AnalyticsWeeklyArchive" (
+        "userId", "pubkey", "startAt", "endAt", "replyStatus", "supportStatus",
+        "replies", "receipts", "sats", "sourceRevision", "checkedAt", "timezone", "provenance"
+      )
+      VALUES (${userId}, ${source.pubkey}, ${weekStart}, ${weekEnd}, ${conversations},
+              ${support}, ${replies}, ${receipts}, ${archivedSats}, ${source.revision}, ${checkedAt},
+              ${window.timezone}, ${source.provenance ? JSON.stringify(source.provenance) : null}::jsonb)
+      ON CONFLICT ("userId", "pubkey", "startAt", "endAt") DO UPDATE SET
+        "replyStatus" = EXCLUDED."replyStatus",
+        "supportStatus" = EXCLUDED."supportStatus",
+        "replies" = EXCLUDED."replies",
+        "receipts" = EXCLUDED."receipts",
+        "sats" = EXCLUDED."sats",
+        "correctedAt" = CASE
+          WHEN ("AnalyticsWeeklyArchive"."replies" IS NOT NULL AND "AnalyticsWeeklyArchive"."replies" <> EXCLUDED."replies")
+            OR ("AnalyticsWeeklyArchive"."receipts" IS NOT NULL AND "AnalyticsWeeklyArchive"."receipts" <> EXCLUDED."receipts")
+            OR ("AnalyticsWeeklyArchive"."sats" IS NOT NULL AND "AnalyticsWeeklyArchive"."sats" <> EXCLUDED."sats")
+          THEN EXCLUDED."checkedAt" ELSE "AnalyticsWeeklyArchive"."correctedAt" END,
+        "sourceRevision" = EXCLUDED."sourceRevision",
+        "timezone" = COALESCE("AnalyticsWeeklyArchive"."timezone", EXCLUDED."timezone"),
+        "provenance" = EXCLUDED."provenance",
+        "checkedAt" = EXCLUDED."checkedAt"
+      WHERE "AnalyticsWeeklyArchive"."checkedAt" < EXCLUDED."checkedAt"
+        AND ("AnalyticsWeeklyArchive"."replyStatus" <> 'covered' OR EXCLUDED."replyStatus" = 'covered')
+        AND ("AnalyticsWeeklyArchive"."supportStatus" <> 'covered' OR EXCLUDED."supportStatus" = 'covered')
+        AND ("AnalyticsWeeklyArchive"."replies" IS NULL OR EXCLUDED."replies" IS NOT NULL)
+        AND ("AnalyticsWeeklyArchive"."receipts" IS NULL OR EXCLUDED."receipts" IS NOT NULL)
+      RETURNING *
     )
-    VALUES (${userId}, ${source.pubkey}, ${weekStart}, ${weekEnd}, ${conversations},
-            ${support}, ${replies}, ${receipts}, ${archivedSats}, ${source.revision}, ${checkedAt})
-    ON CONFLICT ("userId", "pubkey", "startAt", "endAt") DO UPDATE SET
-      "replyStatus" = EXCLUDED."replyStatus",
-      "supportStatus" = EXCLUDED."supportStatus",
-      "replies" = EXCLUDED."replies",
-      "receipts" = EXCLUDED."receipts",
-      "sats" = EXCLUDED."sats",
-      "sourceRevision" = EXCLUDED."sourceRevision",
-      "checkedAt" = EXCLUDED."checkedAt"
-    WHERE "AnalyticsWeeklyArchive"."checkedAt" < EXCLUDED."checkedAt"
-      AND ("AnalyticsWeeklyArchive"."replyStatus" <> 'covered' OR EXCLUDED."replyStatus" = 'covered')
-      AND ("AnalyticsWeeklyArchive"."supportStatus" <> 'covered' OR EXCLUDED."supportStatus" = 'covered')
-      AND ("AnalyticsWeeklyArchive"."replies" IS NULL OR EXCLUDED."replies" IS NOT NULL)
-      AND ("AnalyticsWeeklyArchive"."receipts" IS NULL OR EXCLUDED."receipts" IS NOT NULL)
+    INSERT INTO "AnalyticsHistoryCorrection" (
+      "userId", "pubkey", "kind", "startAt", "endAt", "recordedAt", "previous", "revised"
+    )
+    SELECT n."userId", n.pubkey, 'weekly', n."startAt", n."endAt", n."correctedAt",
+      jsonb_build_object('replies', o.replies, 'receipts', o.receipts, 'sats', o.sats::text,
+        'replyStatus', o."replyStatus", 'supportStatus', o."supportStatus", 'sourceRevision', o."sourceRevision"),
+      jsonb_build_object('replies', n.replies, 'receipts', n.receipts, 'sats', n.sats::text,
+        'replyStatus', n."replyStatus", 'supportStatus', n."supportStatus", 'sourceRevision', n."sourceRevision")
+    FROM saved n CROSS JOIN previous o
+    WHERE n."correctedAt" IS NOT NULL AND n."correctedAt" IS DISTINCT FROM o."correctedAt"
   `;
 }
 
@@ -92,11 +115,5 @@ export async function listWeeklyArchives(
         },
       },
     ];
-  });
-}
-
-export function pruneWeeklyArchives(before: Date) {
-  return prisma.analyticsWeeklyArchive.deleteMany({
-    where: { endAt: { lt: before } },
   });
 }

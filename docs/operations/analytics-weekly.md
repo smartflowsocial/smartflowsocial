@@ -46,12 +46,16 @@ check time can advance independently. Reviews saved before the upstream contract
 original evidence and show the coverage status recorded at the time.
 
 Paid Account trends opens on four completed local weeks and can display twelve weeks of saved
-totals. The weekly archive retains numeric totals, coverage status, the source revision, and the
-measurement check time for 90 days. Detailed evidence follows the 45-day schedule. The upgrade
-copies aggregates from valid detailed reviews already stored, and subsequent paid refreshes commit
-the review and archive together. Both timestamps and the weekly bounds stay scoped to the original
-creator. Archived totals appear without receipt or conversation links when the detailed review has
-expired. The twelve-week view compares returning accounts across the latest four detailed weeks.
+totals. **History** pages through saved weeks, daily follower snapshots, and fixed-age content
+checkpoints. Weekly rows include publishing outcomes where captured. Paid aggregates are kept for
+the lifetime of the account, with the original scope, coverage, check time, and source when
+available. Detailed weekly evidence expires after 45 days. Older rows with an unknown timezone are
+shown in UTC.
+
+Detailed collection requires paid access. Saved history can be browsed again after re-upgrade.
+Owners on any plan can download a JSON Lines archive or clear saved Analytics from **History**.
+Clear removes saved measures and weekly evidence under an account lock, and recovery cannot write an
+older weekly period or archived content checkpoint across that boundary.
 
 The paid Analytics navigation carries the selected completed local week across Overview, Audience,
 Conversations, and Support. Content and Publishing open with that date range, and Content offers
@@ -78,12 +82,14 @@ still display its saved review. A week with no saved evidence remains unavailabl
   first-day, and first-week checkpoints are separate from lifetime counts. Cohort statistics require
   ten earlier notes with confirmed coverage. NostrMash saves checkpoints it can measure before raw
   interaction retention expires, so earlier history can have gaps.
-- Post age curves cover original kind-1 notes. NostrMash saves hourly cumulative values through hour
-  48 and daily values through day 30. A scheduled paid refresh captures at most 20 due series per
-  account from its recent 100 notes. Opening an individual note can fill its due checkpoints. The
-  chart displays gaps where a measurement is unavailable and draws a comparison only where at least
-  ten earlier same-format notes have verified coverage at that age. Raw-retention expiry freezes the
-  saved curve. Notes without a curve can still show their saved fixed checkpoints.
+- Post age curves cover original notes and exact article revisions. NostrMash saves hourly
+  cumulative values through hour 48 and daily values through day 30. A scheduled paid refresh
+  captures at most 20 due series per account from its recent 100 notes. Opening an individual note
+  can fill its due checkpoints. The chart displays gaps where a measurement is unavailable and draws
+  a comparison only where at least ten earlier same-format notes have verified coverage at that age.
+  NostrMash can replay corrections for enrolled posts through 120 days after publication. SmartFlow
+  saves first-hour, first-day, and first-week checkpoints independently so those exact points remain
+  available when a source curve is unavailable.
 - The paid Engagement over time view queries the NostrMash engagement calendar for up to 30
   completed days. It passes exact local-midnight Unix boundaries so short and long daylight-saving
   days stay intact. The query counts interactions by event time, including on earlier notes and
@@ -128,8 +134,8 @@ still display its saved review. A week with no saved evidence remains unavailabl
 - Audience and Support offer one-, two-, and four-week lookbacks. Audience deduplicates public keys
   across direct replies and publicly attributed zap receipts and shows daily counts. Combined
   returning participation requires confirmed coverage in both families across the entire lookback.
-  Small groups and their complements are withheld. Confirmed aggregates and their input revisions
-  stay available for 90 days. The aggregate archive contains counts and no participant identifiers.
+  Small groups and their complements are withheld. The durable aggregate archive contains counts and
+  input revisions. Participant identifiers follow the detailed evidence schedule.
 - Participation by series is available from paid Audience and Topics. It counts distinct public keys
   replying directly to original notes tagged with the selected hashtag. It uses a completed local
   week and a preceding 14-day lookback. Both periods need confirmed indexed coverage to report
@@ -209,3 +215,6 @@ sum(increase(analytics_post_first_collection_seconds_bucket{stage="index_to_snap
 
 [Prometheus alert rules](../monitoring/queue-slo-alerts.yml)
 [Analytics plan](../analytics-product-plan.md)
+
+Keep the worker on the durable-history release during an API rollback. Earlier workers still apply
+the former age-based cleanup to aggregate history.

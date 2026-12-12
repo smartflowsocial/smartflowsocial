@@ -12,18 +12,13 @@ import {
   recordWeeklyFindingInteraction,
   recordWeeklyRefresh,
 } from "./collection-metrics.server";
+import { readContentMilestones } from "./content-insights.server";
 import { buildContentPreview } from "./content-preview";
 import { listTrackedContentPreviews } from "./data/content-catalog.server";
-import {
-  pruneFollowerHistory,
-  readFollowerHistory,
-} from "./data/follower-history.server";
-import {
-  listWeeklyArchives,
-  pruneWeeklyArchives,
-  WEEKLY_ARCHIVE_RETENTION_DAYS,
-} from "./data/weekly-archive.server";
-import { pruneWeeklyParticipation } from "./data/weekly-participation.server";
+import { saveContentCheckpoints } from "./data/content-checkpoints.server";
+import { readFollowerHistory } from "./data/follower-history.server";
+import { savePublishingWeek } from "./data/publishing-history.server";
+import { listWeeklyArchives } from "./data/weekly-archive.server";
 import {
   findWeeklyReview,
   getAnalyticsUser,
@@ -71,6 +66,7 @@ import {
   weeklyTotals,
   type Activity,
   type Family,
+  type Focus,
   type Receipt,
   type ReviewWindow,
   type SupportRank,
@@ -88,7 +84,17 @@ const REFRESH_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const RETENTION_MS = 45 * REFRESH_MAX_AGE_MS;
 const PAGE_SIZE = 25;
 
-export async function getAnalyticsAccount(userId: string) {
+interface AnalyticsAccount {
+  pubkey: string;
+  paid: boolean;
+  timezone: string | null;
+  focus: Focus;
+  requestedAt?: Date | null;
+}
+
+export async function getAnalyticsAccount(
+  userId: string
+): Promise<AnalyticsAccount | null> {
   const [user, paid] = await Promise.all([
     getAnalyticsUser(userId),
     isSubscriptionActiveForGating(userId),
@@ -99,18 +105,40 @@ export async function getAnalyticsAccount(userId: string) {
     pubkey,
     paid,
     timezone: user.timezone,
+    requestedAt: user.analyticsRequestedAt,
     focus: isFocus(user.analyticsFocus)
       ? user.analyticsFocus
       : ("highlights" as const),
   };
 }
 
-type AnalyticsAccount = NonNullable<
-  Awaited<ReturnType<typeof getAnalyticsAccount>>
->;
-
 function reviewKey(window: ReviewWindow, paid: boolean) {
   return `${window.start}:${window.end}:${paid ? "detailed" : "basic"}`;
+}
+
+async function capturePaidHistory(
+  userId: string,
+  account: AnalyticsAccount,
+  window: ReviewWindow,
+  checkedAt: Date
+) {
+  const { pubkey } = account;
+  const results = await Promise.allSettled([
+    captureFollowerObservation(userId, pubkey),
+    savePublishingWeek(userId, pubkey, window, checkedAt),
+    Promise.all([
+      readContentMilestones(pubkey, "", 1, 4800),
+      readContentMilestones(pubkey, "", 30023, 4800),
+    ]).then((groups) => saveContentCheckpoints(userId, pubkey, groups.flat())),
+    ...["", "?kind=30023"].map((kind) =>
+      nostrmashRequest(`/api/v1/authors/${pubkey}/analytics/post-age${kind}`, {
+        timeoutMs: 4800,
+      })
+    ),
+  ]);
+  if (results.some((result) => result.status === "rejected")) {
+    logWarning("Paid Analytics history check failed", { userId });
+  }
 }
 
 async function refreshWeeklyReview(
@@ -127,6 +155,10 @@ async function refreshWeeklyReview(
   let saved: ReturnType<typeof parseWeeklyEvidence> = null;
   let savedAt: number | null = null;
   let delayMinutes = 15;
+  const paidHistory =
+    account.paid && background
+      ? capturePaidHistory(userId, account, window, now)
+      : null;
   try {
     const { evidence: data, status } = await readWeeklyEvidence(
       account.pubkey,
@@ -141,7 +173,7 @@ async function refreshWeeklyReview(
       });
       return;
     }
-    await saveWeeklyReview(
+    const recorded = await saveWeeklyReview(
       userId,
       window,
       data,
@@ -150,6 +182,7 @@ async function refreshWeeklyReview(
         ? undefined
         : { ...weeklyTotals(data, window), provenance: data.provenance }
     );
+    if (recorded === false) return;
     saved = data;
     savedAt = performance.now();
     if (data.conversations.count !== null && data.support.count !== null) {
@@ -157,26 +190,17 @@ async function refreshWeeklyReview(
     }
     if (account.paid && background) {
       const sourceFloor = data.provenance?.coverage.retained_from;
-      await Promise.allSettled([
-        captureFollowerObservation(userId, account.pubkey),
-        sourceFloor === undefined
-          ? null
-          : recoverWeeklyHistory(
-              userId,
-              account.pubkey,
-              window,
-              now,
-              sourceFloor
-            ),
-        ...["milestones", "post-age"].flatMap((route) =>
-          ["", "?kind=30023"].map((kind) =>
-            nostrmashRequest(
-              `/api/v1/authors/${account.pubkey}/analytics/${route}${kind}`,
-              { timeoutMs: 4800 }
-            )
-          )
-        ),
-      ]);
+      if (sourceFloor !== undefined) {
+        await Promise.allSettled([
+          recoverWeeklyHistory(
+            userId,
+            account.pubkey,
+            window,
+            now,
+            sourceFloor
+          ),
+        ]);
+      }
       await captureWeeklyParticipation(
         userId,
         window,
@@ -191,6 +215,7 @@ async function refreshWeeklyReview(
       error: error instanceof Error ? error.message : String(error),
     });
   } finally {
+    await paidHistory;
     recordWeeklyRefresh(
       account.paid,
       saved,
@@ -200,7 +225,16 @@ async function refreshWeeklyReview(
       userId,
       key,
       lease,
-      new Date(now.getTime() + delayMinutes * 60_000)
+      new Date(
+        now.getTime() +
+          (background &&
+          account.paid &&
+          account.requestedAt &&
+          +account.requestedAt < +now - 30 * REFRESH_MAX_AGE_MS
+            ? Math.max(delayMinutes, 12 * 60)
+            : delayMinutes) *
+            60_000
+      )
     );
   }
 }
@@ -232,16 +266,6 @@ export async function sweepWeeklyAnalytics(now = new Date()) {
 }
 
 export async function pruneAnalyticsHistory(now = new Date()) {
-  await pruneFollowerHistory(
-    new Date(now.getTime() - 180 * REFRESH_MAX_AGE_MS)
-  );
-  const archiveCutoff = new Date(
-    now.getTime() - WEEKLY_ARCHIVE_RETENTION_DAYS * REFRESH_MAX_AGE_MS
-  );
-  await Promise.all([
-    pruneWeeklyArchives(archiveCutoff),
-    pruneWeeklyParticipation(archiveCutoff),
-  ]);
   return pruneWeeklyAnalyticsHistory(
     new Date(now.getTime() - RETENTION_MS),
     new Date(now.getTime() - RETENTION_MS - 8 * REFRESH_MAX_AGE_MS)

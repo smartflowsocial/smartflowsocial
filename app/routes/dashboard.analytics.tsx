@@ -15,6 +15,7 @@ import { AnalyticsCohortPage } from "~/features/analytics/AnalyticsCohortPage";
 import { AnalyticsComparePage } from "~/features/analytics/AnalyticsComparePage";
 import { AnalyticsConversationsPage } from "~/features/analytics/AnalyticsConversationsPage";
 import { AnalyticsEngagementPage } from "~/features/analytics/AnalyticsEngagementPage";
+import { AnalyticsHistoryPage } from "~/features/analytics/AnalyticsHistoryPage";
 import { AnalyticsMetricGuide } from "~/features/analytics/AnalyticsMetricGuide";
 import {
   AnalyticsLink,
@@ -31,6 +32,8 @@ import { loadContentCohort } from "~/features/analytics/content-cohort.server";
 import { createAnalyticsFollowUp } from "~/features/analytics/content-insights.server";
 import { loadContentPatterns } from "~/features/analytics/content-patterns.server";
 import { loadConversationActivity } from "~/features/analytics/conversations-activity.server";
+import { clearAnalyticsHistory } from "~/features/analytics/data/clear-history.server";
+import { loadAnalyticsHistory } from "~/features/analytics/data/history.server";
 import { loadEngagementCalendar } from "~/features/analytics/engagement-calendar.server";
 import { loadPostAnalyticsPage } from "~/features/analytics/load-post-analytics.server";
 import { loadMetricDictionary } from "~/features/analytics/metric-dictionary.server";
@@ -76,6 +79,7 @@ export async function loader({ request, url }: LoaderFunctionArgs) {
     engagement: null,
     metricGuide: null,
     trends: null,
+    history: null,
     patterns: null,
     publishing: null,
     basic: null,
@@ -88,6 +92,12 @@ export async function loader({ request, url }: LoaderFunctionArgs) {
     return {
       ...additionalViews,
       metricGuide: { dictionary: await loadMetricDictionary() },
+    };
+  }
+  if (view === "history" && !account.paid) {
+    return {
+      ...additionalViews,
+      history: await loadAnalyticsHistory(userId, account, url.searchParams),
     };
   }
   if (!account.paid) {
@@ -120,6 +130,12 @@ export async function loader({ request, url }: LoaderFunctionArgs) {
     return {
       ...paidViews,
       metricGuide: { dictionary: await loadMetricDictionary() },
+    };
+  }
+  if (view === "history") {
+    return {
+      ...paidViews,
+      history: await loadAnalyticsHistory(userId, account, search),
     };
   }
   if (view === "trends") {
@@ -229,6 +245,27 @@ export async function loader({ request, url }: LoaderFunctionArgs) {
 export const action = withCSRFProtection(
   async ({ request }: ActionFunctionArgs) => {
     const userId = await requireUserId(request);
+    if (new URL(request.url).searchParams.get("view") === "history") {
+      const form = await request.formData();
+      if (
+        form.get("intent") !== "clear-analytics-history" ||
+        form.get("confirm") !== "CLEAR"
+      ) {
+        return Response.json(
+          { historyStatus: "Type CLEAR to confirm." },
+          { status: 400 }
+        );
+      }
+      const cleared = await clearAnalyticsHistory(userId);
+      return Response.json(
+        {
+          historyStatus: cleared
+            ? "Saved Analytics history cleared."
+            : "This account is unavailable.",
+        },
+        { status: cleared ? 200 : 409 }
+      );
+    }
     const account = await getAnalyticsAccount(userId);
     if (!account?.paid)
       throw new Response("Paid Analytics required", { status: 403 });
@@ -297,8 +334,18 @@ export function shouldRevalidate({
 
 export default function DashboardAnalyticsRoute() {
   const data = useLoaderData<typeof loader>();
-  const actionData = useActionData<{ recovery?: WeeklyRecovery }>();
-  const content = <AnalyticsView data={data} recovery={actionData?.recovery} />;
+  const actionData = useActionData<{
+    recovery?: WeeklyRecovery;
+    historyStatus?: string;
+  }>();
+  const content = data.history ? (
+    <AnalyticsHistoryPage
+      data={data.history}
+      status={actionData?.historyStatus}
+    />
+  ) : (
+    <AnalyticsView data={data} recovery={actionData?.recovery} />
+  );
   if (!data.navigation) return content;
   const { navigation, weekly } = data;
   return (
@@ -344,6 +391,7 @@ function AnalyticsView({
     return <AnalyticsPublishingPage data={data.publishing} />;
   if (data.basic) return <BasicAnalyticsPage data={data.basic} />;
   if (data.weekly) return <WeeklyAnalyticsPage data={data.weekly} />;
+  if (!data.posts) return null;
   return (
     <>
       <div className="mx-auto w-full max-w-6xl px-4 pt-6">

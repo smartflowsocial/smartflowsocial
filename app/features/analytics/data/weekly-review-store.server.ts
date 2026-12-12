@@ -8,12 +8,18 @@ import type {
   WeeklyTotals,
 } from "../weekly-review";
 
+import { canSaveAnalyticsHistory } from "./history-lock.server";
 import { saveWeeklyArchive } from "./weekly-archive.server";
 
 export function getAnalyticsUser(userId: string) {
   return prisma.user.findUnique({
     where: { id: userId },
-    select: { npub: true, timezone: true, analyticsFocus: true },
+    select: {
+      npub: true,
+      timezone: true,
+      analyticsFocus: true,
+      analyticsRequestedAt: true,
+    },
   });
 }
 
@@ -81,7 +87,25 @@ export function finishWeeklyAnalytics(
 export function listDueWeeklyAnalytics(now: Date) {
   return prisma.user.findMany({
     where: {
-      analyticsRequestedAt: { gte: new Date(now.getTime() - 30 * DAY_MS) },
+      OR: [
+        {
+          analyticsRequestedAt: { gte: new Date(now.getTime() - 30 * DAY_MS) },
+        },
+        {
+          analyticsRequestedAt: { not: null },
+          Subscription: {
+            is: {
+              status: "ACTIVE",
+              planId: { not: "free" },
+              OR: [
+                { currentPeriodEnd: null },
+                { currentPeriodEnd: { gte: now } },
+                { Plan: { is: { enableLifetimeAccess: true } } },
+              ],
+            },
+          },
+        },
+      ],
       analyticsNextCheckAt: { lte: now },
     },
     orderBy: [{ analyticsNextCheckAt: "asc" }, { id: "asc" }],
@@ -123,7 +147,9 @@ export async function saveWeeklyReview(
     ...reviewBounds(userId, window),
     revision: summary ? `summary:${source.revision}` : source.revision,
   };
-  await prisma.$transaction(async (tx) => {
+  return prisma.$transaction(async (tx) => {
+    if (!(await canSaveAnalyticsHistory(tx, userId, identity.startAt)))
+      return false;
     await tx.analyticsWeeklyReview.upsert({
       where: { userId_startAt_endAt_revision: identity },
       create: {
@@ -158,6 +184,7 @@ export async function saveWeeklyReview(
     }
     if (!summary)
       await saveWeeklyArchive(tx, userId, window, source, checkedAt);
+    return true;
   });
 }
 
