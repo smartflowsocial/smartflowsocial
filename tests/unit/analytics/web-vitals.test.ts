@@ -1,0 +1,58 @@
+import { register } from "prom-client";
+import { RouterContextProvider } from "react-router";
+import { afterEach, expect, it, vi } from "vitest";
+
+import { getUserId } from "~/features/auth/session.server";
+import { action } from "~/routes/api.web-vitals";
+
+vi.mock("~/features/auth/session.server", () => ({ getUserId: vi.fn() }));
+
+const origin = "http://localhost:3000";
+const report = {
+  scope: "analytics-document",
+  name: "INP",
+  device: "mobile",
+  value: 160,
+};
+
+function send(body: unknown, from: string | null = origin) {
+  const headers = from ? { origin: from } : undefined;
+  const request = new Request(`${origin}/api/web-vitals`, {
+    method: "POST",
+    body: JSON.stringify(body),
+    headers,
+  });
+  return action({
+    request,
+    params: {},
+    context: new RouterContextProvider(),
+    url: new URL(request.url),
+    pattern: "/api/web-vitals",
+  });
+}
+
+afterEach(() => vi.clearAllMocks());
+
+it("observes a signed-in Analytics report in seconds with bounded labels", async () => {
+  vi.mocked(getUserId).mockResolvedValue("private-account-id");
+  expect((await send(report)).status).toBe(204);
+  const metrics = await register.metrics();
+  expect(metrics).toContain(
+    'analytics_document_web_vital_seconds_bucket{le="0.2",metric="INP",device="mobile"} 1'
+  );
+  expect(metrics).toContain(
+    'analytics_document_web_vital_seconds_sum{metric="INP",device="mobile"} 0.16'
+  );
+  expect(metrics).not.toContain("private-account-id");
+});
+
+it("rejects foreign beacons, anonymous users, and private or invalid fields", async () => {
+  vi.mocked(getUserId).mockResolvedValue(undefined);
+  expect((await send(report, "https://other.invalid")).status).toBe(403);
+  expect((await send(report, null)).status).toBe(403);
+  expect((await send(report)).status).toBe(401);
+  expect((await send({ ...report, name: "CLS" })).status).toBe(400);
+  expect((await send({ ...report, value: -1 })).status).toBe(400);
+  expect((await send({ ...report, value: 120001 })).status).toBe(400);
+  expect((await send({ ...report, event: "1".repeat(64) })).status).toBe(400);
+});

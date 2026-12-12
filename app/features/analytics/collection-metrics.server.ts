@@ -36,6 +36,27 @@ const weeklyFindingInteractions = singleton(
     })
 );
 
+const webVitals = singleton(
+  "analyticsDocumentWebVitals",
+  () =>
+    new Histogram({
+      name: "analytics_document_web_vital_seconds",
+      help: "Web Vitals for initial signed-in Analytics documents",
+      labelNames: ["metric", "device"] as const,
+      buckets: [
+        0.05, 0.1, 0.15, 0.2, 0.3, 0.5, 0.8, 1, 1.5, 2, 2.5, 4, 8, 15, 30, 60,
+      ],
+    })
+);
+
+export function recordAnalyticsWebVital(
+  metric: "LCP" | "INP",
+  device: "mobile" | "other",
+  milliseconds: number
+) {
+  webVitals.observe({ metric, device }, milliseconds / 1000);
+}
+
 export function recordWeeklyFindingInteraction(
   action: "exposure" | "evidence" | "useful" | "irrelevant" | "hide",
   lead: string | null,
