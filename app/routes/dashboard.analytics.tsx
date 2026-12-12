@@ -1,6 +1,7 @@
 import {
   Link,
   redirect,
+  useActionData,
   useLoaderData,
   type ActionFunctionArgs,
   type LoaderFunctionArgs,
@@ -29,7 +30,10 @@ import { loadPublishingAnalytics } from "~/features/analytics/publishing-analyti
 import { loadResurfacedConversations } from "~/features/analytics/resurfaced-conversations.server";
 import { collectViewerPostAnalytics } from "~/features/analytics/run-sweep.server";
 import { loadSeriesParticipation } from "~/features/analytics/series-participation.server";
-import { recoverWeeklyHistory } from "~/features/analytics/weekly-history.server";
+import {
+  recoverWeeklyHistory,
+  type WeeklyRecovery,
+} from "~/features/analytics/weekly-history.server";
 import {
   getAnalyticsAccount,
   loadAnalyticsTrends,
@@ -181,14 +185,14 @@ export const action = withCSRFProtection(
     const form = await request.formData();
     if (form.get("intent") === "recover-history") {
       const now = new Date();
-      return Response.json(
-        await recoverWeeklyHistory(
+      return {
+        recovery: await recoverWeeklyHistory(
           userId,
           account.pubkey,
           weeklyWindow(account.timezone, now),
           now
-        )
-      );
+        ),
+      };
     }
     if (
       form.get("intent") === "analytics-follow-up" ||
@@ -243,9 +247,13 @@ export function shouldRevalidate({
 
 export default function DashboardAnalyticsRoute() {
   const data = useLoaderData<typeof loader>();
+  const actionData = useActionData<{ recovery?: WeeklyRecovery }>();
   if (data.metricGuide)
     return <AnalyticsMetricGuide dictionary={data.metricGuide.dictionary} />;
-  if (data.trends) return <AnalyticsTrendsPage data={data.trends} />;
+  if (data.trends)
+    return (
+      <AnalyticsTrendsPage data={data.trends} recovery={actionData?.recovery} />
+    );
   if (data.activity) return <AnalyticsConversationsPage data={data.activity} />;
   if (data.comparison) return <AnalyticsComparePage data={data.comparison} />;
   if (data.resurfaced)

@@ -1,5 +1,5 @@
 import { ArrowLeft } from "lucide-react";
-import { Form, Link, useFetcher } from "react-router";
+import { Form, Link, useNavigation } from "react-router";
 
 import { PageHeader } from "~/components/layout/PageHeader";
 import { Button } from "~/components/ui/button";
@@ -102,9 +102,15 @@ function WeeklySeries({
   );
 }
 
-export function AnalyticsTrendsPage({ data }: { data: Trends }) {
-  const recovery = useFetcher<WeeklyRecovery>();
-  const checking = recovery.state !== "idle";
+export function AnalyticsTrendsPage({
+  data,
+  recovery,
+}: {
+  data: Trends;
+  recovery?: WeeklyRecovery;
+}) {
+  const navigation = useNavigation();
+  const checking = navigation.formData?.get("intent") === "recover-history";
   return (
     <div className="mx-auto w-full max-w-6xl space-y-4 px-4 py-6">
       <Link
@@ -137,7 +143,7 @@ export function AnalyticsTrendsPage({ data }: { data: Trends }) {
             Apply
           </Button>
         </Form>
-        <recovery.Form method="post">
+        <Form method="post" action={`${path}?view=trends&weeks=${data.length}`}>
           <Button
             type="submit"
             name="intent"
@@ -148,15 +154,15 @@ export function AnalyticsTrendsPage({ data }: { data: Trends }) {
           >
             {checking ? "Checking history…" : "Recover earlier weeks"}
           </Button>
-        </recovery.Form>
+        </Form>
       </div>
       <p className="text-muted text-sm">
         SmartFlow checks up to three prior weeks while NostrMash still retains
         the evidence. Saved older reviews can extend this view.
       </p>
-      {recovery.data && !checking ? (
+      {recovery && !checking ? (
         <p role="status" className="text-muted text-sm">
-          {recoveryLabel(recovery.data)}
+          {recoveryLabel(recovery)}
         </p>
       ) : null}
       <div className="grid gap-3 lg:grid-cols-2">
