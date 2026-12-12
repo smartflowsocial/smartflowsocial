@@ -1,5 +1,6 @@
 import { prisma } from "~/lib/prisma.server";
 
+import type { FindingDecision } from "../weekly-finding";
 import type {
   Focus,
   ReviewWindow,
@@ -172,6 +173,44 @@ export async function findWeeklyReview(
       isDetailed: detailed,
     },
     orderBy: [{ checkedAt: "desc" }, { id: "desc" }],
+  });
+}
+
+export function storeWeeklyFinding(
+  userId: string,
+  reviewId: string,
+  decision: FindingDecision,
+  decidedAt: Date,
+  historical: boolean
+) {
+  return prisma.analyticsWeeklyReview.updateMany({
+    where: {
+      userId,
+      id: reviewId,
+      revision: decision.revision,
+      isDetailed: true,
+      OR: [
+        { findingDecidedAt: null },
+        ...(historical ? [] : [{ findingDecidedAt: { lt: decidedAt } }]),
+      ],
+    },
+    data: { findingDecision: decision, findingDecidedAt: decidedAt },
+  });
+}
+
+export function findPreviousWeeklyRevision(
+  userId: string,
+  window: ReviewWindow,
+  capturedAt: Date
+) {
+  return prisma.analyticsWeeklyReview.findFirst({
+    where: {
+      ...reviewBounds(userId, window),
+      isDetailed: true,
+      capturedAt: { lt: capturedAt },
+    },
+    orderBy: [{ capturedAt: "desc" }, { id: "desc" }],
+    select: { evidence: true },
   });
 }
 

@@ -3,17 +3,20 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { listWeeklyArchives } from "~/features/analytics/data/weekly-archive.server";
 import {
   claimWeeklyAnalytics,
+  findPreviousWeeklyRevision,
   findWeeklyReview,
   finishWeeklyAnalytics,
   getAnalyticsUser,
   listDueWeeklyAnalytics,
   listPreviousWeeklyReviews,
   saveWeeklyReview,
+  storeWeeklyFinding,
 } from "~/features/analytics/data/weekly-review-store.server";
 import {
   parseWeeklyEvidence,
   readWeeklyEvidence,
 } from "~/features/analytics/weekly-evidence.server";
+import { readWeeklyCorrection } from "~/features/analytics/weekly-finding.server";
 import { recoverWeeklyHistory } from "~/features/analytics/weekly-history.server";
 import {
   loadAnalyticsTrends,
@@ -44,6 +47,7 @@ vi.mock("~/features/analytics/data/weekly-archive.server", () => ({
 }));
 vi.mock("~/features/analytics/data/weekly-review-store.server", () => ({
   claimWeeklyAnalytics: vi.fn(),
+  findPreviousWeeklyRevision: vi.fn().mockResolvedValue(null),
   findWeeklyReview: vi.fn(),
   finishWeeklyAnalytics: vi.fn(),
   getAnalyticsUser: vi.fn(),
@@ -56,6 +60,7 @@ vi.mock("~/features/analytics/data/weekly-review-store.server", () => ({
   restoreWeeklyDismissals: vi.fn(),
   saveAnalyticsFocus: vi.fn(),
   saveWeeklyReview: vi.fn(),
+  storeWeeklyFinding: vi.fn().mockResolvedValue({ count: 1 }),
 }));
 vi.mock("~/features/analytics/weekly-evidence.server", async () => {
   const actual = await vi.importActual(
@@ -149,6 +154,8 @@ beforeEach(() => {
           revision: "b".repeat(64),
           checkedAt: now,
           capturedAt: now,
+          findingDecision: null,
+          findingDecidedAt: null,
           evidence: body(current),
         }
       : null
@@ -156,6 +163,130 @@ beforeEach(() => {
 });
 
 describe("retained analytics release paths", () => {
+  it("saves the decision and replays the historical focus after a preference change", async () => {
+    const report = await loadWeeklyReview(
+      "user",
+      account,
+      new URLSearchParams(),
+      now
+    );
+    expect(storeWeeklyFinding).toHaveBeenCalledWith(
+      "user",
+      "current-review",
+      {
+        focus: "highlights",
+        reason: "none",
+        rule: 1,
+        revision: "b".repeat(64),
+        ranked: [],
+        recency: null,
+        hasHidden: false,
+      },
+      now,
+      false
+    );
+    expect(report.reviewState).toBe("quiet");
+
+    const [old] = earlierWeeklyWindows(current, 1);
+    if (!old) throw new Error("expected an earlier week");
+    const evidence = {
+      ...body(old),
+      support: {
+        status: "covered",
+        count: 1,
+        items: [
+          {
+            id: "c".repeat(64),
+            at: old.start,
+            sats: 123,
+            target: "profile",
+            target_id: "",
+          },
+        ],
+      },
+    };
+    vi.mocked(findWeeklyReview).mockResolvedValueOnce({
+      id: "saved",
+      userId: "user",
+      isDetailed: true,
+      timezone: old.timezone,
+      startAt: new Date(old.start * 1000),
+      endAt: new Date(old.end * 1000),
+      revision: evidence.revision,
+      checkedAt: now,
+      capturedAt: now,
+      findingDecision: {
+        focus: "support",
+        reason: "focus",
+        rule: 1,
+        revision: evidence.revision,
+        ranked: ["support"],
+        recency: "support",
+        hasHidden: false,
+      },
+      findingDecidedAt: now,
+      evidence,
+    });
+    const historical = await loadWeeklyReview(
+      "user",
+      { ...account, focus: "conversations" },
+      new URLSearchParams("review=saved"),
+      now
+    );
+    expect(historical.focus).toBe("support");
+    expect(historical.lead?.sats).toBe(123);
+    expect(historical.findingReason).toBe("focus");
+    expect(storeWeeklyFinding).toHaveBeenCalledTimes(1);
+  });
+
+  it("dates changes to comparable totals and suppresses a weaker indexed result", async () => {
+    const prior = {
+      ...body(current),
+      revision: "c".repeat(64),
+      support: {
+        status: "covered",
+        count: 1,
+        items: [
+          {
+            id: "d".repeat(64),
+            at: current.start,
+            sats: 25,
+            target: "profile",
+            target_id: "",
+          },
+        ],
+      },
+    };
+    const currentEvidence = parseWeeklyEvidence(body(current), pubkey, current);
+    if (!currentEvidence) throw new Error("expected valid evidence");
+    vi.mocked(findPreviousWeeklyRevision).mockResolvedValueOnce({
+      evidence: prior,
+    });
+    await expect(
+      readWeeklyCorrection("user", current, currentEvidence, now)
+    ).resolves.toEqual({
+      checkedAt: now.toISOString(),
+      changes: [
+        { metric: "receipts", previous: 1, current: 0 },
+        { metric: "sats", previous: 25, current: 0 },
+      ],
+    });
+    vi.mocked(findPreviousWeeklyRevision).mockResolvedValueOnce({
+      evidence: prior,
+    });
+    await expect(
+      readWeeklyCorrection(
+        "user",
+        current,
+        {
+          ...currentEvidence,
+          support: { status: "pending", count: null, items: [] },
+        },
+        now
+      )
+    ).resolves.toBeNull();
+  });
+
   it("opens archived totals for the exact selected week without requesting live evidence", async () => {
     const [old] = earlierWeeklyWindows(current, 8).slice(-1);
     if (!old) throw new Error("expected historical week");

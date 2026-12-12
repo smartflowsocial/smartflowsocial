@@ -8,7 +8,10 @@ import { logInfo, logWarning } from "~/lib/error-logger.server";
 import { convertToHex } from "~/lib/nostr-conversion";
 
 import { captureFollowerObservation } from "./audience-history.server";
-import { recordWeeklyRefresh } from "./collection-metrics.server";
+import {
+  recordWeeklyFindingInteraction,
+  recordWeeklyRefresh,
+} from "./collection-metrics.server";
 import { buildContentPreview } from "./content-preview";
 import { listTrackedContentPreviews } from "./data/content-catalog.server";
 import {
@@ -45,18 +48,20 @@ import {
   readWeeklyEvidence,
 } from "./weekly-evidence.server";
 import {
+  readWeeklyCorrection,
+  resolveWeeklyFinding,
+} from "./weekly-finding.server";
+import {
   recoverWeeklyHistory,
   weeklyHistoryFloor,
 } from "./weekly-history.server";
 import {
   isFocus,
-  selectWeeklyInsight,
   supportByWork,
   supportParticipants,
   weeklyActivities,
   weeklyAudience,
   weeklyTotals,
-  WEEKLY_RULE_VERSION,
   type Activity,
   type Family,
   type Receipt,
@@ -522,20 +527,9 @@ export async function loadWeeklyReview(
       ? now.getTime() - snapshot.checkedAt.getTime() > REFRESH_MAX_AGE_MS
       : false;
   const dismissed = hidden.map((row) => row.candidate);
-  const allowed = {
-    conversations: !stale && data?.conversations.count != null,
-    support: !stale && data?.support.count != null,
-  };
   const activities = data ? weeklyActivities(data, window) : [];
-  const { ranked, recency } = selectWeeklyInsight(
-    activities,
-    account.focus,
-    dismissed,
-    allowed
-  );
-  const [lead] = ranked;
   const allReplies = data?.conversations.items ?? [];
-  const [audience, followers] = await Promise.all([
+  const [audience, followers, finding, correction] = await Promise.all([
     loadAudience(userId, account, window, data, detail === "audience"),
     detail === "audience"
       ? readFollowerHistory(
@@ -543,7 +537,23 @@ export async function loadWeeklyReview(
           isHistorical ? new Date(window.end * 1000) : now
         )
       : [],
+    resolveWeeklyFinding({
+      userId,
+      snapshot,
+      data,
+      activities,
+      focus: account.focus,
+      dismissed,
+      now,
+      historical: isHistorical,
+      stale,
+      overview: detail === null,
+    }),
+    detail === null && snapshot && data
+      ? readWeeklyCorrection(userId, window, data, snapshot.capturedAt)
+      : null,
   ]);
+  const { lead, decision } = finding;
   const root = search.get("thread");
   const filteredReplies = root
     ? allReplies.filter((item) => item.root === root)
@@ -579,7 +589,7 @@ export async function loadWeeklyReview(
     totals: detail && data ? weeklyTotals(data, window) : null,
     page,
     thread,
-    focus: account.focus,
+    focus: decision.focus,
     pubkey: account.pubkey,
     snapshot: data ? (snapshot?.id ?? null) : null,
     checkedAt:
@@ -597,9 +607,12 @@ export async function loadWeeklyReview(
         ? "quiet"
         : "pending",
     lead: lead ?? null,
-    recency,
-    runnersUp: ranked.slice(1).map((item) => item.id),
-    hasHidden: dismissed.length > 0,
+    recency: decision.recency,
+    runnersUp: decision.ranked.slice(1),
+    hasHidden: decision.hasHidden,
+    findingReason: decision.reason,
+    findingRule: decision.rule,
+    correction,
     conversations:
       data?.conversations.status ?? archive?.totals.conversations ?? "pending",
     support: data?.support.status ?? archive?.totals.support ?? "pending",
@@ -788,6 +801,11 @@ export async function updateWeeklyReview(
     if (!candidate || form.get("candidate") !== candidate) return false;
     await hideWeeklyFinding(userId, start, candidate);
   }
+  recordWeeklyFindingInteraction(
+    intent,
+    current.lead?.id ?? null,
+    current.recency
+  );
   logInfo("Weekly analytics interaction", {
     userId,
     week: current.window.start,
@@ -803,7 +821,7 @@ export async function updateWeeklyReview(
     review: current.snapshot,
     recency: hashID(current.recency),
     runnersUp: current.runnersUp.map((id) => hashID(id)),
-    rule: WEEKLY_RULE_VERSION,
+    rule: current.findingRule,
   });
   return true;
 }

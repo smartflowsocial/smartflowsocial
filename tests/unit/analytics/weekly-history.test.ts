@@ -149,6 +149,8 @@ describe("retained weekly history", () => {
             revision: prior.revision,
             checkedAt: new Date(+now - 2 * 86400_000),
             capturedAt: new Date(+now - 2 * 86400_000),
+            findingDecision: null,
+            findingDecidedAt: null,
             evidence: {
               ...prior,
               support: pending,
