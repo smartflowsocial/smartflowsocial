@@ -54,6 +54,13 @@ include publishing outcomes where captured. Paid aggregates are kept for the lif
 account, with the original scope, coverage, check time, and source when available. Detailed weekly
 evidence expires after 45 days. Older rows with an unknown timezone are shown in UTC.
 
+**Follower trends** opens from Audience and the follower archive. It reads up to 365 local days from
+the saved NostrMash observations, shows the latest recorded check per local day, and compares the
+first and last observed days. A single observed day can show a count. Two distinct observed days are
+required to report change. The archive stores one snapshot per UTC day. The chart uses the creator’s
+timezone and leaves gaps for days without a saved observation. The latest Audience review opens the
+follower chart through today. Earlier reviews open through their local week end.
+
 Detailed collection requires paid access. Saved history can be browsed again after re-upgrade.
 Owners on any plan can download a JSON Lines archive or clear saved Analytics from **History**.
 Clear removes saved measures and weekly evidence under an account lock, and recovery cannot write an
