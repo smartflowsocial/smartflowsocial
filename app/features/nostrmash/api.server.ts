@@ -1,5 +1,7 @@
 import { setDefaultResultOrder } from "node:dns";
 
+import { z } from "zod";
+
 import { env } from "~/lib/env.server";
 import { logWarning } from "~/lib/error-logger.server";
 
@@ -22,6 +24,79 @@ const ANALYTICS_TIMEOUT_MS = 8_000;
 const READ_TIMEOUT_MS = 2_000;
 const MAX_BODY_CHARS = 2_000_000;
 const PAGE_LIMIT = 100;
+export const NOTE_COUNT_BATCH_SIZE = 20;
+
+const batchProjection = z.object({
+  source: z.literal("nostrmash"),
+  dictionary_version: z.literal("1"),
+  projection_version: z.literal("note-counts-v1"),
+});
+const timestamp = z.iso.datetime({ offset: true });
+const batch = z.object({
+  measurement: batchProjection,
+  measured_at: timestamp,
+  items: z.array(z.unknown()).max(NOTE_COUNT_BATCH_SIZE),
+});
+const integralCount = z.int().nonnegative();
+const batchItem = z.object({
+  event_id: z.string().regex(/^[0-9a-f]{64}$/),
+  status: z.literal("available"),
+  first_indexed_at: timestamp,
+  counts: z.object({
+    reaction_count: integralCount,
+    reply_count: integralCount,
+    repost_count: integralCount,
+    zap_count: integralCount,
+    zap_msats: integralCount,
+  }),
+});
+
+export async function readCanonicalNoteCountsBatch(ids: readonly string[]) {
+  const requested = new Set(ids);
+  const available = new Map<
+    string,
+    {
+      counts: EventCountsSnapshot;
+      firstIndexedAt: Date;
+      sourceMeasuredAt: Date;
+      projection: string;
+    }
+  >();
+  if (!requested.size || requested.size > NOTE_COUNT_BATCH_SIZE)
+    return available;
+  const result = await nostrmashRequest("/api/v1/events/batch/counts", {
+    method: "POST",
+    body: JSON.stringify({ ids: [...requested] }),
+    timeoutMs: 3000,
+  });
+  const payload = batch.safeParse(
+    result?.status === 200 ? result.body : null
+  ).data;
+  if (!payload) return available;
+  const sourceMeasuredAt = new Date(payload.measured_at);
+  const seen = new Set<string>();
+  for (const raw of payload.items) {
+    const id = asRecord(raw)?.["event_id"];
+    if (typeof id !== "string" || !requested.has(id)) continue;
+    if (seen.has(id)) {
+      available.delete(id);
+      continue;
+    }
+    seen.add(id);
+    const item = batchItem.safeParse(raw).data;
+    if (!item) continue;
+    const firstIndexedAt = new Date(item.first_indexed_at);
+    const counts = parseCounts(item.counts);
+    if (firstIndexedAt > sourceMeasuredAt || !counts) continue;
+    available.set(id, {
+      counts,
+      firstIndexedAt,
+      sourceMeasuredAt,
+      projection: payload.measurement.projection_version,
+    });
+  }
+  return available;
+}
 
 export interface NostrMashAnalyticsClient {
   listAuthorPage(

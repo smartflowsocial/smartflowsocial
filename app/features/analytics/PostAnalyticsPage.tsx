@@ -49,7 +49,12 @@ function CollectionTime({ note }: { note: AnalyticsNoteView }) {
       {recordedAt ? (
         <p>
           {source ? `${source} · ` : ""}
-          {note.counts ? "Recorded" : "Checked"} {recordedAt}
+          {note.sourceMeasuredAt
+            ? "Measured"
+            : note.counts
+              ? "Recorded"
+              : "Checked"}{" "}
+          {note.sourceMeasuredAt ?? recordedAt}
         </p>
       ) : null}
       {note.lastAttemptAt && (!recordedAt || note.hasNewerAttempt) ? (
@@ -357,6 +362,9 @@ export function PostAnalyticsPage({ data }: { data: PostAnalyticsPageData }) {
                         {point.countSource ? (
                           <span className="text-muted block text-xs">
                             {countSourceLabel(point.countSource)}
+                            {point.sourceMeasuredAt
+                              ? ` · Measured ${point.sourceMeasuredAt}`
+                              : ""}
                           </span>
                         ) : null}
                       </td>
