@@ -1,4 +1,9 @@
-import { quantile, type Milestone, type MilestoneMetric } from "./milestones";
+import {
+  milestoneMetrics,
+  quantile,
+  type Milestone,
+  type MilestoneMetric,
+} from "./milestones";
 
 export type PostAgePoint = Record<MilestoneMetric, number> & {
   hour: number;
@@ -32,6 +37,48 @@ export const isPostAgeCheckpoint = (hour: number) =>
   Number.isInteger(hour) &&
   ((hour >= 1 && hour <= 48) || (hour >= 72 && hour <= 720 && hour % 24 === 0));
 
+const fixedAges = [1, 24, 168] as const;
+
+export function latestAgeCheckpoints(
+  checkpoints: Milestone[],
+  series: PostAgeSeries | undefined
+) {
+  if (!series?.captured_at) return checkpoints;
+  const capturedAt = series.captured_at;
+  const current = new Map(
+    checkpoints
+      .filter((point) => point.id === series.id)
+      .map((point) => [point.hours, point])
+  );
+  for (const hours of fixedAges) {
+    const point = series.points.find((point) => point.hour === hours);
+    const previous = current.get(hours);
+    if (
+      !point ||
+      (previous && Date.parse(previous.captured_at) >= Date.parse(capturedAt))
+    )
+      continue;
+    const revised =
+      previous &&
+      milestoneMetrics.some((metric) => previous[metric] !== point[metric]);
+    current.set(hours, {
+      ...point,
+      id: series.id,
+      created_at: series.created_at,
+      format: series.format,
+      hours,
+      captured_at: capturedAt,
+      corrected_at: revised
+        ? (series.corrected_at ?? previous.corrected_at)
+        : previous?.corrected_at,
+    });
+  }
+  return [
+    ...checkpoints.filter((point) => point.id !== series.id),
+    ...current.values(),
+  ];
+}
+
 export function postAgeRows(
   curve: PostAgeComparison | null,
   capturedCheckpoints: Milestone[],
@@ -39,13 +86,18 @@ export function postAgeRows(
   horizon: 48 | 720
 ) {
   const selected = new Map<number, PostAgePoint>(
-    capturedCheckpoints.map((point) => [
-      point.hours,
-      { ...point, hour: point.hours },
-    ])
+    (curve?.series.points ?? []).map((point) => [point.hour, point])
   );
-  for (const point of curve?.series.points ?? [])
-    selected.set(point.hour, point);
+  const capturedAt = curve?.series.captured_at;
+  for (const point of capturedCheckpoints) {
+    if (
+      !selected.has(point.hours) ||
+      !capturedAt ||
+      Date.parse(point.captured_at) >= Date.parse(capturedAt)
+    ) {
+      selected.set(point.hours, { ...point, hour: point.hours });
+    }
+  }
 
   const eligible = new Map<number, number[]>();
   for (const peer of curve?.peers ?? []) {
