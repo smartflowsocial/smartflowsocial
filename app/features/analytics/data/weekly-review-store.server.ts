@@ -117,6 +117,24 @@ export async function saveWeeklyReview(
     },
     update: {},
   });
+  const provenance = summary ? summary.provenance : source.provenance;
+  if (provenance) {
+    // An older app can save the same upstream revision during a rollout.
+    // Fill its missing provenance without replacing saved evidence or dates.
+    await prisma.$executeRaw`
+      UPDATE "AnalyticsWeeklyReview"
+      SET "checkedAt" = GREATEST("checkedAt", ${checkedAt}),
+          "evidence" = CASE
+            WHEN "evidence"->>'provenance' IS NULL
+            THEN jsonb_set("evidence", '{provenance}', ${JSON.stringify(provenance)}::jsonb)
+            ELSE "evidence"
+          END
+      WHERE "userId" = ${identity.userId} AND "startAt" = ${identity.startAt}
+        AND "endAt" = ${identity.endAt} AND "revision" = ${identity.revision}
+        AND ("checkedAt" < ${checkedAt} OR "evidence"->>'provenance' IS NULL)
+    `;
+    return;
+  }
   await prisma.analyticsWeeklyReview.updateMany({
     where: { ...identity, checkedAt: { lt: checkedAt } },
     data: { checkedAt },
