@@ -8,7 +8,7 @@ import { buildContentPreview } from "./content-preview";
 import type { SeriesParticipationView } from "./series-participation.server";
 
 const path = "/dashboard/analytics";
-const number = new Intl.NumberFormat();
+const number = new Intl.NumberFormat("en");
 const field =
   "border-border bg-surface focus-ring block min-h-11 w-full min-w-0 rounded-lg border px-3 text-sm";
 const visibility = {
@@ -22,7 +22,7 @@ function quantity(value: number, singular: string, plural = `${singular}s`) {
 }
 
 function Participation({ data }: { data: SeriesParticipationView }) {
-  const { series, current, lookbackStart } = data;
+  const { series } = data;
   if (!series)
     return (
       <p role="status" className="text-muted text-sm">
@@ -54,19 +54,6 @@ function Participation({ data }: { data: SeriesParticipationView }) {
         No public accounts replied to this series during the covered week.
       </p>
     );
-  const calendar = new Intl.DateTimeFormat(undefined, {
-    dateStyle: "medium",
-    timeZone: current.timezone,
-  });
-  const checked = new Intl.DateTimeFormat(undefined, {
-    dateStyle: "medium",
-    timeStyle: "short",
-    timeZone: current.timezone,
-  });
-  const lookback = calendar.formatRange(
-    lookbackStart * 1000,
-    (current.start - 1) * 1000
-  );
   const showsSplit =
     series.returning !== null && series.first_observed !== null;
   return (
@@ -146,7 +133,9 @@ function Participation({ data }: { data: SeriesParticipationView }) {
                 : "Returning and first-observed counts require confirmed coverage in both periods."}
             </p>
           )}
-          <p className="text-muted text-xs">Previous 14 days · {lookback}</p>
+          <p className="text-muted text-xs">
+            Previous 14 days · {data.lookbackLabel}
+          </p>
         </div>
         <details className="text-muted space-y-2 text-sm">
           <summary className="focus-ring inline-flex min-h-11 cursor-pointer items-center font-medium">
@@ -162,9 +151,7 @@ function Participation({ data }: { data: SeriesParticipationView }) {
             observed means the account appears this week and had no reply in
             that covered lookback. Small groups of one to four are withheld.
           </p>
-          <p>
-            NostrMash · Checked {checked.format(new Date(series.captured_at))}
-          </p>
+          <p>NostrMash · Checked {data.checkedLabel}</p>
         </details>
       </section>
       <section className="border-border bg-surface min-w-0 rounded-xl border p-4 sm:p-5">
@@ -184,7 +171,7 @@ function Participation({ data }: { data: SeriesParticipationView }) {
                   <ArrowRight size={16} className="shrink-0" aria-hidden />
                 </a>
                 <p className="text-muted text-xs">
-                  Published {calendar.format(item.at * 1000)} ·{" "}
+                  Published {data.publishedLabels[item.id]} ·{" "}
                   {quantity(item.replies, "direct reply", "direct replies")}
                 </p>
               </li>

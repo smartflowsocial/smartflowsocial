@@ -168,10 +168,32 @@ export async function loadSeriesParticipation(
       : [];
   const topic = requested ?? (!invalid ? suggestions[0] : undefined) ?? "";
   const series = requested || !topic ? specified : await readSeries(topic);
+  const calendar = new Intl.DateTimeFormat("en", {
+    dateStyle: "medium",
+    timeZone: current.timezone,
+  });
+  const checkedAt = new Intl.DateTimeFormat("en", {
+    dateStyle: "medium",
+    timeStyle: "short",
+    timeZone: current.timezone,
+  });
   return {
     current,
     previous,
     lookbackStart: lookback.start,
+    lookbackLabel: calendar.formatRange(
+      lookback.start * 1000,
+      (current.start - 1) * 1000
+    ),
+    checkedLabel: series
+      ? checkedAt.format(new Date(series.captured_at))
+      : null,
+    publishedLabels: Object.fromEntries(
+      (series?.installments ?? []).map(({ id, at }) => [
+        id,
+        calendar.format(at * 1000),
+      ])
+    ),
     topic,
     invalid,
     suggestions,
