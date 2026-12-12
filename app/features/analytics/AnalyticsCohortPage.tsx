@@ -140,9 +140,19 @@ export function AnalyticsCohortPage({ data }: { data: ContentCohortView }) {
                 <dt className="text-muted text-sm">Selected note</dt>
                 <dd className="text-h3 tabular-nums">
                   {cohort.subject_value === null
-                    ? "Unavailable"
+                    ? data.observed
+                      ? count.format(data.observed.value)
+                      : "Pending"
                     : count.format(cohort.subject_value)}
                 </dd>
+                {data.observed ? (
+                  <dd className="text-muted text-xs">
+                    Indexed observations · Coverage unconfirmed
+                    <span className="block">
+                      Checked {date.format(new Date(data.observed.capturedAt))}
+                    </span>
+                  </dd>
+                ) : null}
               </div>
               <div>
                 <dt className="text-muted text-sm">Cohort median</dt>

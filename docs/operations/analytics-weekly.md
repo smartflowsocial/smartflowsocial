@@ -106,7 +106,8 @@ still display its saved review. A week with no saved evidence remains unavailabl
   unavailable points and observed coverage visible. Copied links recheck account and plan access.
 - **Comparable notes** reads the full covered same-author cohort from NostrMash’s saved fixed-age
   checkpoints. It shows the eligible sample and uncovered exclusions, and opens metric-sorted
-  evidence in pages. The median and middle half require ten eligible original notes.
+  evidence in pages. The median and middle half require ten eligible original notes. A positive
+  observation on the selected note appears with its own check time when coverage is unconfirmed.
 - Article history includes exact revision checkpoints and an age curve, using references to that
   signed event ID. The account-level views include activity addressed to a work. Earlier revisions
   of the same article stay distinct. An upstream index gap keeps the revision provisional.
