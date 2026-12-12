@@ -17,6 +17,7 @@ export function weeklySupportUrl(data: WeeklyReviewView, page = 1, work = "") {
   const search = new URLSearchParams({
     view: "support",
     period: data.dates.from,
+    lookback: String(data.lookback),
   });
   if (data.snapshot) search.set("review", data.snapshot);
   if (data.supportedWorks) search.set("rank", data.supportedWorks.sort);
@@ -61,6 +62,7 @@ export function WeeklySupportWorks({ data }: { data: WeeklyReviewView }) {
         >
           <input type="hidden" name="view" value="support" />
           <input type="hidden" name="period" value={data.dates.from} />
+          <input type="hidden" name="lookback" value={data.lookback} />
           {data.snapshot ? (
             <input type="hidden" name="review" value={data.snapshot} />
           ) : null}

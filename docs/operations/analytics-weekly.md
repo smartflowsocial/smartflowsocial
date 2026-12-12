@@ -109,6 +109,11 @@ still display its saved review. A week with no saved evidence remains unavailabl
   An invalid or unavailable breakdown leaves the saved totals intact.
 - Audience stores one indexed follower observation per UTC day. An observed change needs at least
   two saved dates. Returning reply accounts and public supporters use covered preceding weeks.
+- Audience and Support offer one-, two-, and four-week lookbacks. Audience deduplicates public keys
+  across direct replies and publicly attributed zap receipts and shows daily counts. Combined
+  returning participation requires confirmed coverage in both families across the entire lookback.
+  Small groups and their complements are withheld. Confirmed aggregates and their input revisions
+  stay available for 90 days. The aggregate archive contains counts and no participant identifiers.
 - Participation by series is available from paid Audience and Topics. It counts distinct public keys
   replying directly to original notes tagged with the selected hashtag. It uses a completed local
   week and a preceding 14-day lookback. Both periods need confirmed indexed coverage to report

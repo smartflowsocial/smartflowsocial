@@ -7,7 +7,7 @@ import {
   Zap,
 } from "lucide-react";
 import { useEffect, useRef } from "react";
-import { Link, useFetcher } from "react-router";
+import { Form, Link, useFetcher } from "react-router";
 
 import { PageHeader } from "~/components/layout/PageHeader";
 import { Button } from "~/components/ui/button";
@@ -15,6 +15,7 @@ import { formatNpubShort } from "~/lib/nostr-conversion";
 import { cn } from "~/lib/utils";
 
 import { AnalyticsLink } from "./AnalyticsNavigation";
+import { participationLookbacks } from "./weekly-participation";
 import type { Activity, Family, Reply } from "./weekly-review";
 import type {
   BasicAnalyticsView,
@@ -48,7 +49,11 @@ function sectionUrl(
   page = 1,
   thread?: string
 ) {
-  const params = new URLSearchParams({ view: family, period: data.dates.from });
+  const params = new URLSearchParams({
+    view: family,
+    period: data.dates.from,
+    lookback: String(data.lookback),
+  });
   if (data.snapshot) params.set("review", data.snapshot);
   if (thread) params.set("thread", thread);
   if (page > 1) params.set("page", String(page));
@@ -409,8 +414,10 @@ function EvidenceChart({
 
 function SupportParticipants({
   profile,
+  lookback,
 }: {
   profile: NonNullable<WeeklyReviewView["supportProfile"]>;
+  lookback: number;
 }) {
   return (
     <dl className="border-border bg-surface grid gap-3 rounded-xl border p-4 sm:grid-cols-3">
@@ -424,7 +431,9 @@ function SupportParticipants({
       ) : null}
       {profile.returning === null ? null : (
         <div>
-          <dt className="text-muted text-sm">Also sent support last week</dt>
+          <dt className="text-muted text-sm">
+            Also sent support in the preceding {measure(lookback, "week")}
+          </dt>
           <dd className="text-h3 tabular-nums">
             {formatter.format(profile.returning)}
           </dd>
@@ -445,6 +454,55 @@ function SupportParticipants({
   );
 }
 
+function ParticipationLookback({
+  data,
+  view,
+}: {
+  data: WeeklyReviewView;
+  view: "audience" | "support";
+}) {
+  return (
+    <Form
+      method="get"
+      action={ANALYTICS_PATH}
+      className="flex flex-wrap items-end gap-2"
+    >
+      <input type="hidden" name="view" value={view} />
+      <input type="hidden" name="period" value={data.dates.from} />
+      {data.snapshot ? (
+        <input type="hidden" name="review" value={data.snapshot} />
+      ) : null}
+      {data.supportedWorks ? (
+        <input type="hidden" name="rank" value={data.supportedWorks.sort} />
+      ) : null}
+      {data.supportedWorks?.selected ? (
+        <input
+          type="hidden"
+          name="work"
+          value={data.supportedWorks.selected.id}
+        />
+      ) : null}
+      <label className="text-sm">
+        Returning accounts lookback
+        <select
+          name="lookback"
+          defaultValue={data.lookback}
+          key={data.lookback}
+          className="border-border bg-surface focus-ring block min-h-11 rounded-lg border px-3"
+        >
+          {participationLookbacks.map((weeks) => (
+            <option key={weeks} value={weeks}>
+              {measure(weeks, "week")}
+            </option>
+          ))}
+        </select>
+      </label>
+      <Button variant="outline" type="submit" className="min-h-11">
+        Apply lookback
+      </Button>
+    </Form>
+  );
+}
 function WeeklyEvidencePage({
   data,
   section,
@@ -473,6 +531,7 @@ function WeeklyEvidencePage({
       </AnalyticsLink>
       <h2 className="text-h2">{data.thread?.name ?? title}</h2>
       <ReviewSource data={data} />
+      {support ? <ParticipationLookback data={data} view="support" /> : null}
       <EvidenceChart data={data} section={section} />
       {support ? null : (
         <div className="flex flex-wrap gap-x-4">
@@ -519,7 +578,10 @@ function WeeklyEvidencePage({
             from Nostr receipts.
           </p>
           {data.supportProfile ? (
-            <SupportParticipants profile={data.supportProfile} />
+            <SupportParticipants
+              profile={data.supportProfile}
+              lookback={data.lookback}
+            />
           ) : null}
           <WeeklySupportWorks data={data} />
           <Link
@@ -736,6 +798,67 @@ function IndexedFollowers({ data }: { data: WeeklyReviewView }) {
   );
 }
 
+function CombinedParticipation({ data }: { data: WeeklyReviewView }) {
+  const participation = data.participation;
+  if (!participation) return null;
+  return (
+    <section className="space-y-3">
+      <h3 className="text-h3">Participation across replies and zaps</h3>
+      <p className="text-muted text-sm">
+        Counts each public key once across direct replies and publicly
+        attributed zap receipts.
+      </p>
+      {participation.archivedAt ? (
+        <p className="text-muted text-xs">
+          Archived totals · Saved{" "}
+          {formatTime(data, new Date(participation.archivedAt))}
+        </p>
+      ) : null}
+      <dl className="border-border bg-surface grid gap-3 rounded-xl border p-4 sm:grid-cols-3">
+        <div>
+          <dt className="text-muted text-sm">Distinct public accounts</dt>
+          <dd className="text-h3 tabular-nums">
+            {formatter.format(participation.active)}
+          </dd>
+        </div>
+        {participation.returning !== null &&
+        participation.firstObserved !== null ? (
+          <>
+            <div>
+              <dt className="text-muted text-sm">Returning accounts</dt>
+              <dd className="text-h3 tabular-nums">
+                {formatter.format(participation.returning)}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-muted text-sm">
+                First observed in this lookback
+              </dt>
+              <dd className="text-h3 tabular-nums">
+                {formatter.format(participation.firstObserved)}
+              </dd>
+            </div>
+          </>
+        ) : null}
+      </dl>
+      <p className="text-muted text-sm">
+        {participation.comparable
+          ? participation.returning === null
+            ? "Small groups are hidden."
+            : `Returning accounts also participated in the preceding ${measure(data.lookback, "week")}.`
+          : `The comparison needs confirmed coverage for both sources across this week and the preceding ${measure(data.lookback, "week")}.`}
+      </p>
+      <ReviewChart
+        buckets={participation.daily}
+        days={data.window.days}
+        unit="accounts"
+        title="Distinct public accounts by day"
+        observed={participation.observed}
+      />
+    </section>
+  );
+}
+
 function AudiencePage({ data }: { data: WeeklyReviewView }) {
   return (
     <section className="space-y-4">
@@ -748,6 +871,8 @@ function AudiencePage({ data }: { data: WeeklyReviewView }) {
       <h2 className="text-h2">Audience</h2>
       <ReviewSource data={data} />
       <IndexedFollowers data={data} />
+      <ParticipationLookback data={data} view="audience" />
+      <CombinedParticipation data={data} />
       <AnalyticsLink
         className="text-link focus-ring inline-flex min-h-11 items-center gap-2 text-sm"
         to={`${ANALYTICS_PATH}?view=series`}
@@ -771,7 +896,9 @@ function AudiencePage({ data }: { data: WeeklyReviewView }) {
             </div>
             {data.audience.returning === null ? null : (
               <div>
-                <dt className="text-muted text-sm">Also replied last week</dt>
+                <dt className="text-muted text-sm">
+                  Also replied in the preceding {measure(data.lookback, "week")}
+                </dt>
                 <dd className="text-h3 tabular-nums">
                   {formatter.format(data.audience.returning)}
                 </dd>
@@ -788,8 +915,8 @@ function AudiencePage({ data }: { data: WeeklyReviewView }) {
           </dl>
           <p className="text-muted text-sm">
             {data.audience.returning === null
-              ? "The comparison appears when both weeks have complete indexed evidence."
-              : "Counts use distinct public keys across direct replies in the two completed weeks."}
+              ? "The comparison appears when the entire lookback has confirmed indexed evidence."
+              : "Counts use distinct public keys across direct replies within the selected lookback."}
           </p>
           <Link
             className="text-link focus-ring inline-flex min-h-11 items-center gap-2 text-sm"
