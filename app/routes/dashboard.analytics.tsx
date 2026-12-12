@@ -24,6 +24,7 @@ import {
   AnalyticsNavigation,
 } from "~/features/analytics/AnalyticsNavigation";
 import { AnalyticsPatternsPage } from "~/features/analytics/AnalyticsPatternsPage";
+import { AnalyticsPollsPage } from "~/features/analytics/AnalyticsPollsPage";
 import { AnalyticsPublishingHistoryPage } from "~/features/analytics/AnalyticsPublishingHistoryPage";
 import { AnalyticsPublishingPage } from "~/features/analytics/AnalyticsPublishingPage";
 import { AnalyticsRelayReportPage } from "~/features/analytics/AnalyticsRelayReportPage";
@@ -33,6 +34,7 @@ import { AnalyticsTrendsPage } from "~/features/analytics/AnalyticsTrendsPage";
 import { loadNoteComparison } from "~/features/analytics/compare-notes.server";
 import { readContentFilters } from "~/features/analytics/content-catalog";
 import { loadContentCohort } from "~/features/analytics/content-cohort.server";
+import { loadAnalyticsPolls } from "~/features/analytics/content-formats.server";
 import { createAnalyticsFollowUp } from "~/features/analytics/content-insights.server";
 import { loadContentPatterns } from "~/features/analytics/content-patterns.server";
 import { loadConversationActivity } from "~/features/analytics/conversations-activity.server";
@@ -98,6 +100,7 @@ export async function loader({ request, url }: LoaderFunctionArgs) {
     trends: null,
     history: null,
     patterns: null,
+    polls: null,
     publishing: null,
     publishingHistory: null,
     relayReport: null,
@@ -238,6 +241,12 @@ export async function loader({ request, url }: LoaderFunctionArgs) {
     return {
       ...paidViews,
       patterns: await loadContentPatterns(account.pubkey, url.searchParams),
+    };
+  }
+  if (view === "polls") {
+    return {
+      ...paidViews,
+      polls: await loadAnalyticsPolls(account.pubkey, search),
     };
   }
   if (view === "publishing") {
@@ -439,6 +448,13 @@ function AnalyticsView({
   if (data.engagement)
     return <AnalyticsEngagementPage data={data.engagement} />;
   if (data.patterns) return <AnalyticsPatternsPage data={data.patterns} />;
+  if (data.polls)
+    return (
+      <AnalyticsPollsPage
+        data={data.polls}
+        timezone={data.navigation.timezone}
+      />
+    );
   if (data.publishingHistory)
     return <AnalyticsPublishingHistoryPage data={data.publishingHistory} />;
   if (data.relayReport)
