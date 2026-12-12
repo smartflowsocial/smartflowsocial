@@ -57,6 +57,7 @@ const parentView: Readonly<Record<string, string | undefined>> = {
   recycle: "content",
   patterns: "content",
   engagement: "content",
+  "publishing-history": "publishing",
 };
 
 export function AnalyticsPeriodField() {

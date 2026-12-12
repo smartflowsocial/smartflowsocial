@@ -4,7 +4,7 @@ import { Form, Link } from "react-router";
 import { PageHeader } from "~/components/layout/PageHeader";
 import { Button } from "~/components/ui/button";
 
-import { AnalyticsLink } from "./AnalyticsNavigation";
+import { AnalyticsLink, analyticsPath } from "./AnalyticsNavigation";
 import type { PublishingAnalyticsView } from "./publishing-analytics.server";
 import { PublishingDelivery } from "./PublishingDelivery";
 
@@ -38,6 +38,13 @@ export function AnalyticsPublishingPage({
         title="Publishing & distribution"
         subtitle={`SmartFlow publish records · ${data.timezone}`}
       />
+      <AnalyticsLink
+        to={`${analyticsPath}?view=publishing-history`}
+        restoreFocusOnBack="publishing-saved-queue-history"
+        className="text-link focus-ring inline-flex min-h-11 items-center gap-2 text-sm font-medium"
+      >
+        Browse saved queue history
+      </AnalyticsLink>
       <Form method="get" className="flex flex-wrap items-end gap-3">
         <input type="hidden" name="view" value="publishing" />
         <label className="text-sm">

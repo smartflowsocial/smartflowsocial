@@ -174,6 +174,13 @@ still display its saved review. A week with no saved evidence remains unavailabl
   Active items still awaiting publication after that grace period show as overdue. Held items,
   failed items, and publications with missing timestamps stay visible. The view uses the current
   publishing records, so reschedules and removals can change past results.
+- **Saved queue history** displays up to 52 completed weeks at a time. Choose an earlier end date to
+  browse older captures. SmartFlow saves the first paid measurement from 24 hours after the week
+  closes, including each queue's aggregate outcomes, the original timezone and UTC bounds, the
+  on-time allowance, and the capture time. It keeps that measurement through later edits to
+  publishing records. Older weeks without a measurement remain gaps. The export includes these
+  aggregates in each publishing record. A history reset removes them and blocks capture for weeks
+  that started before the reset.
 - Conversation activity shows public mentions, quotes, and authored replies. The indexed feed can
   contain gaps. The weekly review continues to reconcile against its saved direct replies.
 

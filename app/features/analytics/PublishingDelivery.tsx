@@ -10,9 +10,11 @@ import {
 } from "./AnalyticsNavigation";
 import type { PublishingAnalyticsView } from "./publishing-analytics.server";
 import {
+  deliveryCount,
   deliveryGraceMinutes,
   deliveryOutcomes,
   deliveryPageSize,
+  type DeliveryCounts,
   type DeliveryOutcome,
 } from "./publishing-delivery";
 
@@ -40,10 +42,6 @@ function deliveryDate(timezone: string) {
   });
 }
 
-function sum(counts: Partial<Record<DeliveryOutcome, number>>) {
-  return Object.values(counts).reduce((total, value) => total + value, 0);
-}
-
 function deliveryUrl(
   data: PublishingAnalyticsView,
   queue: string | null,
@@ -61,12 +59,8 @@ function deliveryUrl(
   return `${analyticsPath}?${search}#delivery-evidence`;
 }
 
-function DeliveryBar({
-  counts,
-}: {
-  counts: Partial<Record<DeliveryOutcome, number>>;
-}) {
-  const total = sum(counts);
+export function DeliveryBar({ counts }: { counts: DeliveryCounts }) {
+  const total = deliveryCount(counts);
   const segments = deliveryOutcomes.filter((outcome) => counts[outcome]);
   return (
     <>
@@ -271,7 +265,7 @@ export function PublishingDelivery({
   data: PublishingAnalyticsView;
 }) {
   const { delivery } = data;
-  const total = sum(delivery.totals);
+  const total = deliveryCount(delivery.totals);
   return (
     <section
       className="border-border bg-surface space-y-5 rounded-xl border p-4 sm:p-5"
@@ -301,7 +295,7 @@ export function PublishingDelivery({
                     <h3 className="min-w-0 font-medium wrap-anywhere">
                       {group.name}{" "}
                       <span className="text-muted text-sm tabular-nums">
-                        · {count.format(sum(group.counts))} due
+                        · {count.format(deliveryCount(group.counts))} due
                       </span>
                     </h3>
                     <AnalyticsLink
