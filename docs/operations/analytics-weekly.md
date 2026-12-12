@@ -123,6 +123,10 @@ still display its saved review. A week with no saved evidence remains unavailabl
 - Compare two notes reads measurements for two events scoped to the current creator. The headline
   uses the latest age with a measurement for both. The chart and exact values keep each note’s
   unavailable points and observed coverage visible. Copied links recheck account and plan access.
+- Opening a thread from Weekly Conversations shows lifetime indexed replies, distinct public keys,
+  deepest reply level, and the last indexed activity. The weekly evidence still uses the selected
+  dates and counts replies to the creator’s work. A selected work in Support shows lifetime zap goal
+  progress when NostrMash identifies that event as a goal owned by the creator.
 - **Comparable notes** reads the full covered same-author cohort from NostrMash’s saved fixed-age
   checkpoints. It shows the eligible sample and uncovered exclusions, and opens metric-sorted
   evidence in pages. The median and middle half require ten eligible original notes. A positive

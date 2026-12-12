@@ -506,6 +506,53 @@ function ParticipationLookback({
     </Form>
   );
 }
+function WholeThread({ data }: { data: WeeklyReviewView }) {
+  const summary = data.threadSummary;
+  if (!summary) return null;
+  return (
+    <section className="border-border bg-surface space-y-3 rounded-xl border p-4">
+      <div>
+        <h3 className="text-h3">Whole thread</h3>
+        <p className="text-muted text-sm">
+          Lifetime activity indexed by NostrMash, including other branches.
+        </p>
+      </div>
+      <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div>
+          <dt className="text-muted text-sm">Thread replies</dt>
+          <dd className="font-medium tabular-nums">
+            {summary.reply_count.toLocaleString()}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-muted text-sm">Distinct participants</dt>
+          <dd className="font-medium tabular-nums">
+            {summary.participant_count.toLocaleString()}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-muted text-sm">Deepest reply level</dt>
+          <dd className="font-medium tabular-nums">
+            {summary.max_depth.toLocaleString()}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-muted text-sm">Last indexed activity</dt>
+          <dd className="font-medium">
+            {formatTime(data, new Date(summary.last_activity_at * 1000))}
+          </dd>
+        </div>
+      </dl>
+      <a
+        className="text-link focus-ring inline-flex min-h-11 items-center text-sm"
+        href={`https://nostrmash.com/notes/${summary.root_event_id}`}
+      >
+        Open whole thread on NostrMash
+      </a>
+    </section>
+  );
+}
+
 function WeeklyEvidencePage({
   data,
   section,
@@ -536,6 +583,7 @@ function WeeklyEvidencePage({
       <ReviewSource data={data} />
       {support ? <ParticipationLookback data={data} view="support" /> : null}
       <EvidenceChart data={data} section={section} />
+      <WholeThread data={data} />
       {support ? null : (
         <div className="flex flex-wrap gap-x-4">
           <AnalyticsLink
@@ -646,6 +694,14 @@ function WeeklyEvidencePage({
               >
                 {replies[0]?.parent_excerpt ?? "Open public thread"}
               </a>
+              {!data.thread ? (
+                <AnalyticsLink
+                  className="text-link focus-ring flex min-h-11 w-fit items-center gap-2 text-sm"
+                  to={sectionUrl(data, "conversations", 1, root)}
+                >
+                  View thread analytics <ArrowRight size={16} aria-hidden />
+                </AnalyticsLink>
+              ) : null}
               <ul className="divide-border mt-2 divide-y">
                 {replies.map((reply) => (
                   <li key={reply.id} className="py-2">
