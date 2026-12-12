@@ -167,8 +167,13 @@ export function AnalyticsNavigation({
       const links = document.querySelectorAll<HTMLAnchorElement>(
         `[data-analytics-return="${CSS.escape(position.link)}"]`
       );
-      const visible = [...links].find((link) => link.getClientRects().length);
+      const visible =
+        [...links].find((link) => link.getClientRects().length) ??
+        (links.length === 1 ? links[0] : undefined);
       if (!visible) return;
+      const disclosure = visible.closest("details");
+      if (disclosure) disclosure.open = true;
+      if (!visible.getClientRects().length) return;
       const main = document.querySelector("main#page-content");
       if (main) main.scrollTop = position.top;
       visible.focus({ preventScroll: true });
