@@ -240,6 +240,12 @@ export async function createPostWithOutbox(
   return prisma.$transaction(async (tx) => {
     const scheduledAtUtcDate = toScheduledAtUtcDate(data.scheduledAtUtc);
     const initialState = scheduledAtUtcDate ? "SCHEDULED" : "DRAFT";
+    const recycleSource = data.recycledFromPostId
+      ? await tx.post.findUniqueOrThrow({
+          where: { id: data.recycledFromPostId, userId },
+          select: { id: true, reuseOrigin: { select: { originalId: true } } },
+        })
+      : null;
 
     // Create post
     const post = await tx.post.create({
@@ -328,6 +334,15 @@ export async function createPostWithOutbox(
           }),
       },
     });
+    if (recycleSource) {
+      await tx.postReuse.create({
+        data: {
+          copyId: post.id,
+          sourceId: recycleSource.id,
+          originalId: recycleSource.reuseOrigin?.originalId ?? recycleSource.id,
+        },
+      });
+    }
 
     // Record an initial transition for audit/history.
     // Use a no-op transition (STATE -> STATE) to avoid inventing an invalid "NONE" state.
