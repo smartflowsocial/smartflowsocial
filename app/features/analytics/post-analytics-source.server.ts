@@ -49,12 +49,15 @@ export function createPostAnalyticsSource(
   return {
     listAuthorPage: native.listAuthorPage,
     async readSnapshot(eventId) {
-      const summary = await native.readNoteSummary(eventId);
+      const summary = await native.readNoteSummary(eventId, true);
       if (summary.counts) {
         return {
           status: "counts",
           counts: summary.counts,
           source: "NOSTRMASH",
+          ...(summary.firstIndexedAt
+            ? { firstIndexedAt: summary.firstIndexedAt }
+            : {}),
         };
       }
       const lookup =

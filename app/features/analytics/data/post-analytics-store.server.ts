@@ -4,7 +4,12 @@ import type { AuthorStream, DiscoveredEvent } from "~/features/nostrmash/parse";
 import { convertToHex } from "~/lib/nostr-conversion";
 import { prisma } from "~/lib/prisma.server";
 
-import { recordSnapshotCheck } from "../collection-metrics.server";
+import {
+  recordCollectionInventory,
+  recordFirstCanonicalTiming,
+  recordSnapshotCheck,
+  type CollectionInventoryState,
+} from "../collection-metrics.server";
 import { publishedEventId, publishedNoteExcerpt } from "../published-events";
 import type { AnalyticsDirectory, ObservationInput, SyncState } from "../sweep";
 
@@ -22,6 +27,171 @@ function observationData(row: ObservationInput) {
     missingFromIndex: row.missingFromIndex,
     checkedAt: row.checkedAt,
   };
+}
+
+async function saveFirstCanonicalTiming(
+  tx: Pick<Prisma.TransactionClient, "$queryRaw">,
+  row: ObservationInput,
+  indexedAt: Date
+) {
+  const completedAt = new Date();
+  if (indexedAt > completedAt) return;
+  const oldest = new Date(+completedAt - 48 * 3600_000);
+  const [timing] = await tx.$queryRaw<Array<{ publishedAt: Date }>>`
+    WITH publication AS (
+      SELECT "publishedAt" FROM "Post"
+        WHERE id = ${row.postId} AND "userId" = ${row.userId}
+          AND "nostrEventId" = ${row.nostrEventId} AND "currentState" = 'PUBLISHED'
+          AND NOT repost AND "publishedAt" BETWEEN ${oldest} AND ${completedAt}
+      UNION ALL
+      SELECT "publishedAt" FROM "LongFormPost"
+        WHERE "userId" = ${row.userId} AND "nostrEventId" = ${row.nostrEventId}
+          AND "currentState" = 'PUBLISHED' AND "publishedAt" BETWEEN ${oldest} AND ${completedAt}
+    ), first_publication AS (
+      SELECT MIN("publishedAt") AS "publishedAt" FROM publication
+    )
+    UPDATE "TrackedAuthorEvent" t
+    SET "firstIndexedAt" = ${indexedAt}, "firstCanonicalSnapshotAt" = ${completedAt}
+    FROM first_publication p
+    WHERE t."userId" = ${row.userId} AND t."nostrEventId" = ${row.nostrEventId}
+      AND t."firstCanonicalSnapshotAt" IS NULL AND p."publishedAt" IS NOT NULL
+      AND ${indexedAt} >= p."publishedAt" - interval '1 minute'
+      AND NOT EXISTS (
+        SELECT 1 FROM "PostPerformanceLatest" l
+        WHERE l."userId" = t."userId" AND l."nostrEventId" = t."nostrEventId"
+          AND l."countSource" = 'NOSTRMASH'
+      )
+    RETURNING p."publishedAt"
+  `;
+  return timing ? { ...timing, indexedAt, completedAt } : undefined;
+}
+
+export async function collectRecentPublicationInventory(
+  userIds: string[],
+  now: Date
+) {
+  if (!userIds.length) {
+    recordCollectionInventory([]);
+    return;
+  }
+  const oldest = new Date(+now - 48 * 3600_000);
+  const rows = await prisma.$queryRaw<
+    Array<{ state: CollectionInventoryState; total: number; oldestAge: number }>
+  >`
+    WITH eligible AS (
+      SELECT "userId", "nostrEventId", "publishedAt" FROM "Post"
+        WHERE "userId" IN (${Prisma.join(userIds)}) AND "currentState" = 'PUBLISHED'
+          AND NOT repost AND "publishedAt" BETWEEN ${oldest} AND ${now}
+      UNION ALL
+      SELECT "userId", "nostrEventId", "publishedAt" FROM "LongFormPost"
+        WHERE "userId" IN (${Prisma.join(userIds)}) AND "currentState" = 'PUBLISHED'
+          AND "publishedAt" BETWEEN ${oldest} AND ${now}
+    ),
+    publications AS (
+      SELECT "userId", "nostrEventId", MIN("publishedAt") AS "publishedAt" FROM eligible
+        WHERE "nostrEventId" ~ '^[0-9a-f]{64}$' GROUP BY "userId", "nostrEventId"
+    )
+    SELECT CASE
+      WHEN l."countSource" = 'NOSTRMASH' THEN 'canonical'
+      WHEN l."countSource" = 'NOSTR_CACHE' THEN 'cached'
+      WHEN l."missingFromIndex" THEN 'index_miss'
+      WHEN t."lastSnapshotAttemptAt" IS NULL THEN 'not_checked'
+      ELSE 'unavailable'
+    END AS state, COUNT(*)::int AS total,
+    EXTRACT(EPOCH FROM (${now}::timestamp - MIN(p."publishedAt")))::float8 AS "oldestAge"
+    FROM publications p
+    LEFT JOIN "TrackedAuthorEvent" t
+      ON t."userId" = p."userId" AND t."nostrEventId" = p."nostrEventId"
+    LEFT JOIN "PostPerformanceLatest" l
+      ON l."userId" = p."userId" AND l."nostrEventId" = p."nostrEventId"
+    GROUP BY 1
+  `;
+  recordCollectionInventory(rows);
+}
+
+interface RecentPublication {
+  userId: string;
+  nostrEventId: string;
+  postId: string | null;
+  kind: number;
+  eventCreatedAt: Date;
+  content: string | null;
+  caption: string | null;
+  media: string | null;
+}
+
+export async function listRecentUncollectedPublications(
+  now: Date,
+  retryBefore: Date,
+  limit: number
+) {
+  const oldest = new Date(+now - 3 * 3600_000);
+  return prisma.$queryRaw<RecentPublication[]>`
+    WITH eligible AS (
+      SELECT "userId", "nostrEventId", id AS "postId", 1 AS kind,
+        "publishedAt" AS "eventCreatedAt", content, caption, "fileUrl"[1] AS media
+      FROM "Post"
+        WHERE "currentState" = 'PUBLISHED' AND NOT repost AND "publishedAt" BETWEEN ${oldest} AND ${now}
+      UNION ALL
+      SELECT "userId", "nostrEventId", NULL, 30023, "publishedAt", content, COALESCE(title, summary), NULL
+      FROM "LongFormPost"
+        WHERE "currentState" = 'PUBLISHED' AND "publishedAt" BETWEEN ${oldest} AND ${now}
+    ),
+    publications AS (
+      SELECT DISTINCT ON ("userId", "nostrEventId") * FROM eligible
+        WHERE "nostrEventId" ~ '^[0-9a-f]{64}$'
+        ORDER BY "userId", "nostrEventId", "eventCreatedAt", "postId" NULLS LAST
+    ),
+    waiting AS (
+      SELECT p.*, ROW_NUMBER() OVER (
+        PARTITION BY p."userId" ORDER BY p."eventCreatedAt", p."nostrEventId"
+      ) AS position
+      FROM publications p
+      LEFT JOIN "TrackedAuthorEvent" t
+        ON t."userId" = p."userId" AND t."nostrEventId" = p."nostrEventId"
+      LEFT JOIN "PostPerformanceLatest" l
+        ON l."userId" = p."userId" AND l."nostrEventId" = p."nostrEventId"
+      WHERE l."countSource" IS DISTINCT FROM 'NOSTRMASH'
+        AND (t."lastSnapshotAttemptAt" IS NULL OR t."lastSnapshotAttemptAt" < ${retryBefore})
+        AND EXISTS (
+          SELECT 1 FROM "Subscription" s LEFT JOIN "Plan" plan ON plan.id = s."planId"
+          WHERE s."userId" = p."userId" AND s.status = 'ACTIVE'
+            AND (s."currentPeriodEnd" IS NULL OR s."currentPeriodEnd" >= ${now} OR plan."enableLifetimeAccess")
+        )
+    )
+    SELECT "userId", "nostrEventId", "postId", kind, "eventCreatedAt", content, caption, media
+    FROM waiting WHERE position <= 2
+    ORDER BY position, "eventCreatedAt", "nostrEventId"
+    LIMIT ${limit}
+  `;
+}
+
+export async function indexRecentPublications(rows: RecentPublication[]) {
+  if (!rows.length) return;
+  await prisma.trackedAuthorEvent.createMany({
+    data: rows.map(
+      ({
+        userId,
+        nostrEventId,
+        postId,
+        kind,
+        eventCreatedAt,
+        content,
+        caption,
+        media,
+      }) => ({
+        userId,
+        nostrEventId,
+        postId,
+        kind,
+        eventCreatedAt,
+        contentExcerpt: publishedNoteExcerpt(
+          kind === 30023 ? [caption, content] : [content, caption, media]
+        ),
+      })
+    ),
+    skipDuplicates: true,
+  });
 }
 
 export function createAnalyticsDirectory(
@@ -146,7 +316,11 @@ export function createAnalyticsDirectory(
     },
     async appendObservation(row) {
       const data = observationData(row);
-      await prisma.$transaction(async (tx) => {
+      const timing = await prisma.$transaction(async (tx) => {
+        const first =
+          row.countSource === "NOSTRMASH" && row.firstIndexedAt
+            ? await saveFirstCanonicalTiming(tx, row, row.firstIndexedAt)
+            : undefined;
         await tx.postPerformanceObservation.create({ data });
         await tx.postPerformanceLatest.createMany({
           data,
@@ -182,7 +356,9 @@ export function createAnalyticsDirectory(
             checkedAt: data.checkedAt,
           },
         });
+        return first;
       });
+      if (timing) recordFirstCanonicalTiming(timing);
     },
   };
 }

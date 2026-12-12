@@ -13,6 +13,33 @@ groups:
           summary: "Repeated Analytics count differences for {{ $labels.metric }}"
           description: "At least two sampled checks disagreed after the saved count matched a repeated note-summary read. Inspect the Analytics note count endpoints disagreed worker logs."
           runbook: docs/operations/analytics-weekly.md#collection-telemetry
+      - alert: AnalyticsCanonicalCollectionBacklog
+        expr: max by (state) (analytics_post_oldest_recent_publication_seconds{state=~"not_checked|unavailable"}) > 900
+        for: 15m
+        labels:
+          severity: warning
+          service: analytics
+          slo: post_collection
+        annotations:
+          summary: "SmartFlow publications are waiting for Analytics collection"
+          description: "The oldest eligible recent publication has been in the {{ $labels.state }} state for over 15 minutes. Check the sweep heartbeat and NostrMash availability."
+          runbook: docs/operations/analytics-weekly.md#collection-telemetry
+      - alert: AnalyticsFirstCanonicalCollectionBelowTarget
+        expr: |
+          (
+            sum(increase(analytics_post_first_collection_seconds_bucket{stage="index_to_snapshot",le="900"}[24h]))
+            / sum(increase(analytics_post_first_collection_seconds_count{stage="index_to_snapshot"}[24h]))
+          ) < 0.95
+          and sum(increase(analytics_post_first_collection_seconds_count{stage="index_to_snapshot"}[24h])) >= 20
+        for: 15m
+        labels:
+          severity: warning
+          service: analytics
+          slo: post_collection
+        annotations:
+          summary: "Analytics first canonical collection is below 95% within 15 minutes"
+          description: "At least 20 eligible posts have a timed first snapshot in the last 24 hours. Review the recent publication inventory alongside the measured lag."
+          runbook: docs/operations/analytics-weekly.md#collection-telemetry
 
   - name: api_latency_and_errors_slos
     interval: 30s

@@ -134,36 +134,6 @@ export async function createAnalyticsFollowUp(userId: string, form: FormData) {
   return { draftId };
 }
 
-const recycleRows = z.object({
-  items: z
-    .array(
-      z.object({
-        event_id: eventId,
-        content: z.string(),
-        created_at: z.int().positive(),
-        performance_percentile: z.number(),
-        reply_count: z.int().nonnegative(),
-        zap_msats: z.int().nonnegative(),
-      })
-    )
-    .max(50),
-});
-
-export async function loadContentIdeas(pubkey: string) {
-  const response = await nostrmashRequest(
-    `/api/v1/authors/${pubkey}/analytics/recycle-candidates?window=30d&min_age=7d&limit=8`,
-    { timeoutMs: 1800 }
-  );
-  if (response?.status !== 200) return null;
-  const result = recycleRows.safeParse(response.body);
-  return result.success
-    ? result.data.items.map((note) => ({
-        ...note,
-        content: note.content.slice(0, 280),
-      }))
-    : null;
-}
-
 const milestoneResponse = z.object({
   pubkey: eventId,
   selected: z.union([eventId, z.literal("")]),

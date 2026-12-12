@@ -326,7 +326,7 @@ export function PostAnalyticsPage({ data }: { data: PostAnalyticsPageData }) {
             key={data.history.nostrEventId}
           />
           <FollowUps history={data.history} />
-          <Distribution data={data.history.distribution} />
+          <Distribution history={data.history} />
           {data.history.points.length ? (
             <div className="border-border overflow-x-auto rounded-lg border">
               <table className="w-full min-w-[640px] text-left text-sm">
@@ -617,57 +617,131 @@ function ContentPagination({ data }: { data: PostAnalyticsPageData }) {
 }
 
 function RecycleIdeas({ data }: { data: PostAnalyticsPageData }) {
+  const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
   return (
-    <section className="border-border bg-surface space-y-3 rounded-xl border p-4">
-      <h2 className="text-h3">Posts to revisit</h2>
-      <p className="text-muted text-sm">
-        NostrMash ranks these older notes using indexed engagement in the last
-        30 days.
-      </p>
-      {data.ideas === null ? (
-        <p className="text-sm">Candidate data is unavailable.</p>
-      ) : data.ideas.length === 0 ? (
-        <p className="text-sm">No candidates matched the current window.</p>
-      ) : (
-        <ul className="divide-border divide-y">
-          {data.ideas.map((idea) => (
-            <li className="space-y-1 py-3" key={idea.event_id}>
-              <AnalyticsLink
-                className="text-link focus-ring line-clamp-2 wrap-anywhere"
-                to={contentUrl(data.filters, { event: idea.event_id })}
-              >
-                {idea.content || "Open note"}
-              </AnalyticsLink>
-              <p className="text-muted text-xs">
-                {new Date(idea.created_at * 1000).toISOString().slice(0, 10)} ·{" "}
-                {idea.reply_count} replies · {Math.floor(idea.zap_msats / 1000)}{" "}
-                sats
-              </p>
-            </li>
-          ))}
-        </ul>
-      )}
-      <AnalyticsLink
-        className="text-link focus-ring text-sm"
-        to="/dashboard/recyclables"
-      >
-        Open your recycling queue
-      </AnalyticsLink>
-    </section>
+    <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+      <section className="border-border bg-surface min-w-0 space-y-3 rounded-xl border p-4">
+        <h2 className="text-h3">Posts to revisit</h2>
+        <p className="text-muted text-sm">
+          NostrMash ranks these older notes using indexed engagement in the last
+          30 days.
+        </p>
+        {data.ideas === null ? (
+          <p className="text-sm">Candidate data is unavailable.</p>
+        ) : data.ideas.length === 0 ? (
+          <p className="text-sm">No candidates matched the current window.</p>
+        ) : (
+          <ul className="divide-border divide-y">
+            {data.ideas.map((idea) => (
+              <li className="space-y-1 py-3" key={idea.event_id}>
+                <AnalyticsLink
+                  className="text-link focus-ring flex min-h-11 items-center gap-3 text-sm"
+                  to={contentUrl(data.filters, { event: idea.event_id })}
+                >
+                  {idea.preview.thumbnail ? (
+                    <img
+                      className="size-11 shrink-0 rounded-md object-cover"
+                      loading="lazy"
+                      src={idea.preview.thumbnail.url}
+                      alt={idea.preview.thumbnail.alt}
+                    />
+                  ) : null}
+                  <span className="line-clamp-2 wrap-anywhere">
+                    {idea.preview.warning
+                      ? "Content warning"
+                      : idea.preview.caption || idea.preview.label}
+                  </span>
+                </AnalyticsLink>
+                <p className="text-muted text-xs tabular-nums">
+                  {number.format(idea.ageDays)} days old · Engagement percentile{" "}
+                  {number.format(idea.performance_percentile)}
+                </p>
+                <p className="text-muted text-xs tabular-nums">
+                  {number.format(idea.reply_count)} replies ·{" "}
+                  {number.format(Math.floor(idea.zap_msats / 1000))} sats
+                </p>
+                {idea.lastReusedAt ? (
+                  <p className="text-muted text-xs">
+                    Last republished in SmartFlow on{" "}
+                    <time dateTime={idea.lastReusedAt}>
+                      {idea.lastReusedAt.slice(0, 10)} UTC
+                    </time>
+                  </p>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        )}
+        <AnalyticsLink
+          className="text-link focus-ring inline-flex min-h-11 items-center text-sm"
+          to="/dashboard/recyclables"
+        >
+          Open your recycling queue
+        </AnalyticsLink>
+      </section>
+      <section className="border-border bg-surface min-w-0 space-y-3 self-start rounded-xl border p-4">
+        <h2 className="text-h3">Rising topics you’ve used</h2>
+        <p className="text-muted text-sm">
+          NostrMash tracks seven-day hashtag momentum. Each topic includes a
+          dated count of public accounts.
+        </p>
+        {data.risingTopics === null ? (
+          <p className="text-sm">Topic activity is unavailable.</p>
+        ) : data.risingTopics.length ? (
+          <ul className="divide-border divide-y">
+            {data.risingTopics.map(({ hashtag, day, authors }) => (
+              <li className="py-2" key={hashtag}>
+                <AnalyticsLink
+                  className="text-link focus-ring inline-flex min-h-11 items-center text-sm wrap-anywhere"
+                  to={`/dashboard/analytics?${new URLSearchParams({ view: "patterns", topic: hashtag, window: "30d" })}`}
+                >
+                  #{hashtag}
+                </AnalyticsLink>
+                <p className="text-muted text-xs">
+                  {number.format(authors)} distinct posting accounts on{" "}
+                  <time dateTime={day}>{day} UTC</time>
+                </p>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-sm">
+            No emerging hashtag matched your recent topics.
+          </p>
+        )}
+      </section>
+    </div>
   );
 }
 
 function Distribution({
-  data,
+  history,
 }: {
-  data: NonNullable<PostAnalyticsPageData["history"]>["distribution"];
+  history: NonNullable<PostAnalyticsPageData["history"]>;
 }) {
+  const {
+    distribution: data,
+    firstIndexedAt,
+    firstCanonicalSnapshotAt,
+  } = history;
   return (
     <section
       className="border-border space-y-3 rounded-lg border p-4"
       aria-label="Relay distribution"
     >
       <h3 className="font-medium">Relay distribution</h3>
+      {firstIndexedAt && firstCanonicalSnapshotAt ? (
+        <dl className="bg-surface-hover grid gap-2 rounded-lg p-3 text-sm sm:grid-cols-2">
+          <div>
+            <dt className="text-muted">First indexed by NostrMash</dt>
+            <dd className="tabular-nums">{firstIndexedAt}</dd>
+          </div>
+          <div>
+            <dt className="text-muted">First counts saved by SmartFlow</dt>
+            <dd className="tabular-nums">{firstCanonicalSnapshotAt}</dd>
+          </div>
+        </dl>
+      ) : null}
       <div className="grid gap-4 md:grid-cols-2">
         <RelayEvidence
           title="Latest SFS publish responses"

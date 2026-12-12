@@ -27,7 +27,10 @@ Opening Analytics schedules an account automatically and allows a short first lo
 checks due accounts every minute, with at most 16 accounts per pass and four requests at a time. It
 refreshes active free accounts every six hours and paid accounts hourly when data is available.
 Missing evidence is retried in 15 minutes. Accounts remain scheduled for 30 days after viewing
-Analytics. The paid post collector continues on its configured interval.
+Analytics. The paid post collector continues its regular discovery and history sweep on the
+configured interval. While collection is enabled, a separate five-minute pass checks up to eight
+recent SmartFlow publications, with up to two per profile. It uses the same canonical source,
+server-side plan check, and database claim as the regular collector.
 
 NostrMash returns bounded evidence. The 1,000-row cap per family protects the query and response. A
 family over that cap reports limited coverage. SFS stores aggregate weekly data for free accounts
@@ -103,6 +106,11 @@ still display its saved review. A week with no saved evidence remains unavailabl
 - **Comparable notes** reads the full covered same-author cohort from NostrMash’s saved fixed-age
   checkpoints. It shows the eligible sample and uncovered exclusions, and opens metric-sorted
   evidence in pages. The median and middle half require ten eligible original notes.
+- **Posts to revisit** pairs NostrMash’s public engagement ranking with the most recent published
+  SmartFlow recycle recorded for that source. New copies record their source when the draft or queue
+  item is created. Only completed publications appear as reuse. Older copies without a recorded
+  source omit the date. Rising topics intersect the profile’s recent topics with NostrMash’s
+  emerging hashtags and show the distinct posting accounts on one completed UTC day.
 - Post history labels lifetime totals with their recording time and source. If a newer attempt has
   yet to replace the saved totals, its timestamp appears separately. The collection sweep keeps the
   last usable totals through a source outage.
@@ -137,6 +145,12 @@ Check the worker’s log for `Weekly analytics evidence unavailable` and query t
 the exact public key and UTC bounds. Compare the returned coverage and revision with the review. For
 post counts, compare with the canonical NostrMash note summary at a matching cutoff.
 
+The shared weekly fixture lives at `tests/fixtures/analytics/weekly-v3.json` in SmartFlow and
+`internal/api/testdata/analytics-weekly-v3.json` in NostrMash. Keep the fixture byte-identical when
+changing the weekly projection. Producer tests read the projection from PostgreSQL, including a
+removed event and signed zap attribution. Consumer tests reconcile the same revisions with the daily
+chart and finding selection across a daylight-saving boundary.
+
 ## Collection telemetry
 
 The existing protected Prometheus endpoints expose these collector metrics. Scrape both the app and
@@ -165,11 +179,27 @@ worker to include viewer-triggered reads and background sweeps.
   excludes client-side route changes, and INP requires a browser interaction. Inspect the sample
   count for each metric together with its p75. Targets are 2.5 seconds for LCP and 0.2 seconds for
   INP. Reports carry only the metric, its duration, and the device segment.
+- `analytics_post_first_collection_seconds` separates SmartFlow publication to NostrMash index
+  observation, index observation to first canonical snapshot, and publication to first canonical
+  snapshot. The sample requires a SmartFlow note or article from the last 48 hours and an index
+  timestamp in its first saved canonical summary. Publication and upstream clocks can differ
+  slightly. If the index timestamp precedes SmartFlow's recorded publish time, omit that first
+  stage. Posts with earlier saved counts or unavailable source timing remain outside the histogram.
+- `analytics_post_recent_publications` and `analytics_post_oldest_recent_publication_seconds`
+  measure the last 48 hours of eligible SmartFlow publications, including items awaiting a first
+  check. An index miss means the last usable check could not find the event in NostrMash. Cached
+  totals, source outages, and completed canonical collections each have their own state. Read the
+  inventory and histogram together when assessing collection freshness.
 
 ```promql
 histogram_quantile(0.75, sum by (le, metric) (
   rate(analytics_document_web_vital_seconds_bucket{device="mobile"}[24h])
 ))
+```
+
+```promql
+sum(increase(analytics_post_first_collection_seconds_bucket{stage="index_to_snapshot",le="900"}[24h]))
+  / sum(increase(analytics_post_first_collection_seconds_count{stage="index_to_snapshot"}[24h]))
 ```
 
 [Prometheus alert rules](../monitoring/queue-slo-alerts.yml)
