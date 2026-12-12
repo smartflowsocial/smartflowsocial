@@ -64,6 +64,12 @@ of the same length. Show how many weeks contributed to each subtotal. Report cha
 periods have confirmed coverage under the same metric definition. Keep unavailable weeks visible as
 gaps and link to individual weekly evidence while it remains available.
 
+Save daily content engagement as well as weekly account totals. Keep direct replies, reactions,
+reposts, note and article zap receipts, and sats at their original local-day boundaries. Record
+coverage and the check and correction times. Show older daily totals in Engagement over time and
+include them in the owner export. Individual contributing notes come from NostrMash while the source
+evidence is available.
+
 ## How the overview chooses a finding
 
 **Use the creator’s stated goal and evidence they can inspect.** The rules below are the initial

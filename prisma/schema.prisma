@@ -69,6 +69,7 @@ model User {
   analyticsRequestedAt       DateTime?
   analyticsNextCheckAt       DateTime?
   analyticsHistoryNextCheckAt DateTime?
+  analyticsEngagementNextCheckAt DateTime?
   analyticsHistoryClearedAt   DateTime?
   /// Set for the duration of the account-deletion transaction. Uploads take the same row lock and then fail.
   deletionStartedAt          DateTime?
@@ -83,6 +84,7 @@ model User {
   analyticsWeeklyArchives AnalyticsWeeklyArchive[]
   analyticsWeeklyParticipation AnalyticsWeeklyParticipation[]
   analyticsContentCheckpoints AnalyticsContentCheckpoint[]
+  analyticsEngagementDays AnalyticsEngagementDay[]
   analyticsPublishingWeeks AnalyticsPublishingWeek[]
   analyticsHistoryCorrections AnalyticsHistoryCorrection[]
   analyticsWeeklyDismissals AnalyticsWeeklyDismissal[]
@@ -1772,6 +1774,23 @@ model AnalyticsContentCheckpoint {
 
   @@id([userId, pubkey, eventId, hours])
   @@index([userId, pubkey, publishedAt])
+}
+
+model AnalyticsEngagementDay {
+  userId      String
+  pubkey      String
+  metric      String
+  startAt     DateTime
+  endAt       DateTime
+  timezone    String
+  covered     Boolean
+  count       BigInt
+  targets     Int
+  capturedAt  DateTime
+  correctedAt DateTime?
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, pubkey, metric, startAt, endAt])
 }
 
 model AnalyticsPublishingWeek {

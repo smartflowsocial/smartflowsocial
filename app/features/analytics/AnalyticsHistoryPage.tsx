@@ -84,12 +84,20 @@ export function AnalyticsHistoryPage({
             ))}
           </nav>
           {data.category === "weekly" ? (
-            <AnalyticsLink
-              to={`${analyticsPath}?view=trends`}
-              className="text-link focus-ring inline-flex min-h-11 items-center gap-1 text-sm font-medium"
-            >
-              Explore account trends
-            </AnalyticsLink>
+            <div className="flex flex-wrap gap-x-4">
+              <AnalyticsLink
+                to={`${analyticsPath}?view=trends`}
+                className="text-link focus-ring inline-flex min-h-11 items-center gap-1 text-sm font-medium"
+              >
+                Explore account trends
+              </AnalyticsLink>
+              <AnalyticsLink
+                to={`${analyticsPath}?view=engagement`}
+                className="text-link focus-ring inline-flex min-h-11 items-center gap-1 text-sm font-medium"
+              >
+                Browse daily engagement
+              </AnalyticsLink>
+            </div>
           ) : null}
           {data.items.length ? (
             <HistoryMeasurements data={data} />

@@ -34,6 +34,7 @@ import {
   saveAnalyticsFocus,
   saveWeeklyReview,
 } from "./data/weekly-review-store.server";
+import { captureEngagementHistory } from "./engagement-calendar.server";
 import {
   keepsWeeklyCoverage,
   readWeeklyProvenance,
@@ -117,6 +118,15 @@ function reviewKey(window: ReviewWindow, paid: boolean) {
   return `${window.start}:${window.end}:${paid ? "detailed" : "basic"}`;
 }
 
+export function scheduleWeeklyAnalytics(
+  userId: string,
+  account: AnalyticsAccount,
+  now: Date,
+  window = weeklyWindow(account.timezone, now)
+) {
+  return requestWeeklyAnalytics(userId, reviewKey(window, account.paid), now);
+}
+
 async function capturePaidHistory(
   userId: string,
   account: AnalyticsAccount,
@@ -126,6 +136,7 @@ async function capturePaidHistory(
   const { pubkey } = account;
   const results = await Promise.allSettled([
     captureFollowerObservation(userId, pubkey),
+    captureEngagementHistory(userId, pubkey, window.timezone, checkedAt),
     savePublishingWeek(userId, pubkey, window, checkedAt),
     Promise.all([
       readContentMilestones(pubkey, "", 1, 4800),
@@ -279,7 +290,7 @@ async function findCurrentWeeklyReview(
   window: ReviewWindow,
   now: Date
 ) {
-  await requestWeeklyAnalytics(userId, reviewKey(window, account.paid), now);
+  await scheduleWeeklyAnalytics(userId, account, now, window);
   const stored = await findWeeklyReview(userId, window, null, account.paid);
   if (stored) return stored;
   await refreshWeeklyReview(userId, account, window, false);

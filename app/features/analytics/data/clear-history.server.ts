@@ -15,6 +15,7 @@ export async function clearAnalyticsHistory(userId: string) {
           analyticsReviewKey: null,
           analyticsNextCheckAt: clearedAt,
           analyticsHistoryNextCheckAt: null,
+          analyticsEngagementNextCheckAt: null,
         },
       });
       await tx.analyticsWeeklyReview.deleteMany({ where });
@@ -23,6 +24,7 @@ export async function clearAnalyticsHistory(userId: string) {
       await tx.analyticsWeeklyDismissal.deleteMany({ where });
       await tx.analyticsFollowerObservation.deleteMany({ where });
       await tx.analyticsContentCheckpoint.deleteMany({ where });
+      await tx.analyticsEngagementDay.deleteMany({ where });
       await tx.analyticsPublishingWeek.deleteMany({ where });
       await tx.analyticsHistoryCorrection.deleteMany({ where });
       await tx.postPerformanceObservation.deleteMany({ where });
