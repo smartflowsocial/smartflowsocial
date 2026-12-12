@@ -11,6 +11,7 @@ import {
   listContentAcks,
 } from "./data/content-catalog.server";
 import { isPostAgeCheckpoint } from "./post-age";
+import { readEventRelaySightings } from "./relay-sightings.server";
 
 const eventId = z.string().regex(/^[0-9a-f]{64}$/);
 const reactionCounts = z.object({
@@ -57,26 +58,11 @@ export async function readContentReactionBreakdown(
   };
 }
 
-const seenOn = z.object({
-  event_id: eventId,
-  seen_on: z
-    .array(
-      z.object({
-        relay_url: z.string(),
-        seen_at: z.iso.datetime({ offset: true }),
-      })
-    )
-    .max(500),
-});
-
 export async function readContentDistribution(userId: string, event: string) {
-  const [acks, response] = await Promise.all([
+  const [acks, sightings] = await Promise.all([
     listContentAcks(userId, event),
-    nostrmashRequest(`/api/v1/events/${event}/seen-on`, { timeoutMs: 1800 }),
+    readEventRelaySightings(event),
   ]);
-  const parsed = seenOn.safeParse(
-    response?.status === 200 ? response.body : null
-  );
   const recentAttempts = [
     ...new Map(
       acks
@@ -91,13 +77,7 @@ export async function readContentDistribution(userId: string, event: string) {
       status: ack.status,
       at: ack.receivedAt?.toISOString() ?? ack.createdAt.toISOString(),
     })),
-    sightings:
-      parsed.success && parsed.data.event_id === event
-        ? parsed.data.seen_on.map((row) => ({
-            url: row.relay_url,
-            at: row.seen_at,
-          }))
-        : null,
+    sightings,
   };
 }
 

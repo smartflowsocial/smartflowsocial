@@ -36,6 +36,7 @@ const dateViews = new Set([
   "engagement",
   "conversation-activity",
   "resurfaced",
+  "relay-report",
 ]);
 const sections = [
   ["", "Overview"],
@@ -58,6 +59,7 @@ const parentView: Readonly<Record<string, string | undefined>> = {
   patterns: "content",
   engagement: "content",
   "publishing-history": "publishing",
+  "relay-report": "publishing",
 };
 
 export function AnalyticsPeriodField() {

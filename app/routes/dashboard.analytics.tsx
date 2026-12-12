@@ -26,6 +26,7 @@ import {
 import { AnalyticsPatternsPage } from "~/features/analytics/AnalyticsPatternsPage";
 import { AnalyticsPublishingHistoryPage } from "~/features/analytics/AnalyticsPublishingHistoryPage";
 import { AnalyticsPublishingPage } from "~/features/analytics/AnalyticsPublishingPage";
+import { AnalyticsRelayReportPage } from "~/features/analytics/AnalyticsRelayReportPage";
 import { AnalyticsResurfacedPage } from "~/features/analytics/AnalyticsResurfacedPage";
 import { AnalyticsSeriesPage } from "~/features/analytics/AnalyticsSeriesPage";
 import { AnalyticsTrendsPage } from "~/features/analytics/AnalyticsTrendsPage";
@@ -44,6 +45,7 @@ import { loadMetricDictionary } from "~/features/analytics/metric-dictionary.ser
 import { PostAnalyticsPage } from "~/features/analytics/PostAnalyticsPage";
 import { loadPublishingAnalytics } from "~/features/analytics/publishing-analytics.server";
 import { loadPublishingHistory } from "~/features/analytics/publishing-history.server";
+import { loadRelayReport } from "~/features/analytics/relay-report.server";
 import { loadResurfacedConversations } from "~/features/analytics/resurfaced-conversations.server";
 import { collectViewerPostAnalytics } from "~/features/analytics/run-sweep.server";
 import { loadSeriesParticipation } from "~/features/analytics/series-participation.server";
@@ -98,6 +100,7 @@ export async function loader({ request, url }: LoaderFunctionArgs) {
     patterns: null,
     publishing: null,
     publishingHistory: null,
+    relayReport: null,
     basic: null,
     weekly: null,
     posts: null,
@@ -257,6 +260,12 @@ export async function loader({ request, url }: LoaderFunctionArgs) {
         search,
         now
       ),
+    };
+  }
+  if (view === "relay-report") {
+    return {
+      ...paidViews,
+      relayReport: await loadRelayReport(userId, account, search, now),
     };
   }
   if (!selected && view !== "content" && view !== "recycle") {
@@ -432,6 +441,8 @@ function AnalyticsView({
   if (data.patterns) return <AnalyticsPatternsPage data={data.patterns} />;
   if (data.publishingHistory)
     return <AnalyticsPublishingHistoryPage data={data.publishingHistory} />;
+  if (data.relayReport)
+    return <AnalyticsRelayReportPage data={data.relayReport} />;
   if (data.publishing)
     return <AnalyticsPublishingPage data={data.publishing} />;
   if (data.basic) return <BasicAnalyticsPage data={data.basic} />;

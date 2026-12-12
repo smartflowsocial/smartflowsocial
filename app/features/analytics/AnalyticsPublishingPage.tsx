@@ -7,13 +7,8 @@ import { Button } from "~/components/ui/button";
 import { AnalyticsLink, analyticsPath } from "./AnalyticsNavigation";
 import type { PublishingAnalyticsView } from "./publishing-analytics.server";
 import { PublishingDelivery } from "./PublishingDelivery";
+import { relayOutcomeNames, relayReportUrl } from "./relay-report";
 
-const statusNames: Record<string, string> = {
-  ACCEPTED: "Accepted",
-  FAILED: "Failed",
-  TIMEOUT: "Timed out",
-  PENDING: "No response recorded",
-};
 const formatter = new Intl.NumberFormat();
 
 export function AnalyticsPublishingPage({
@@ -129,11 +124,11 @@ export function AnalyticsPublishingPage({
           </AnalyticsLink>
         </section>
       ) : null}
-      <section className="space-y-2">
+      <section className="space-y-2" id="publishing-relays">
         <h2 className="text-h3">Relay responses during this period</h2>
         <p className="text-muted text-sm">
           Each row counts saved responses by relay and outcome across publish
-          attempts. Post history shows individual relay responses and indexed
+          attempts. Open a count to inspect the attempts and check their public
           sightings.
         </p>
         {data.relays.length ? (
@@ -154,16 +149,23 @@ export function AnalyticsPublishingPage({
               </thead>
               <tbody>
                 {data.relays.map((row) => (
-                  <tr
-                    className="border-border border-t"
-                    key={`${row.relay}:${row.status}`}
-                  >
+                  <tr className="border-border border-t" key={row.id}>
                     <td className="p-3 wrap-anywhere">{row.relay}</td>
-                    <td className="p-3">
-                      {statusNames[row.status] ?? row.status}
-                    </td>
+                    <td className="p-3">{relayOutcomeNames[row.status]}</td>
                     <td className="p-3 text-right tabular-nums">
-                      {formatter.format(row.count)}
+                      <AnalyticsLink
+                        className="text-link focus-ring inline-flex min-h-11 min-w-11 items-center justify-end text-right"
+                        aria-label={`Inspect ${relayOutcomeNames[row.status].toLowerCase()} attempts for ${row.relay}`}
+                        restoreFocusOnBack={`publishing-relay-${row.id}`}
+                        to={relayReportUrl({
+                          from: data.from,
+                          to: data.to,
+                          relay: row.id,
+                          outcome: row.status,
+                        })}
+                      >
+                        {formatter.format(row.count)}
+                      </AnalyticsLink>
                     </td>
                   </tr>
                 ))}
