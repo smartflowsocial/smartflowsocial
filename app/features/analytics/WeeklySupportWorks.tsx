@@ -14,7 +14,10 @@ const percent = new Intl.NumberFormat("en", {
 });
 
 export function weeklySupportUrl(data: WeeklyReviewView, page = 1, work = "") {
-  const search = new URLSearchParams({ view: "support" });
+  const search = new URLSearchParams({
+    view: "support",
+    period: data.dates.from,
+  });
   if (data.snapshot) search.set("review", data.snapshot);
   if (data.supportedWorks) search.set("rank", data.supportedWorks.sort);
   if (page > 1) search.set("page", String(page));
@@ -57,6 +60,7 @@ export function WeeklySupportWorks({ data }: { data: WeeklyReviewView }) {
           className="flex flex-wrap items-end gap-2"
         >
           <input type="hidden" name="view" value="support" />
+          <input type="hidden" name="period" value={data.dates.from} />
           {data.snapshot ? (
             <input type="hidden" name="review" value={data.snapshot} />
           ) : null}

@@ -1,9 +1,10 @@
 import { ArrowLeft, ArrowRight } from "lucide-react";
-import { Form, Link } from "react-router";
+import { Form } from "react-router";
 
 import { PageHeader } from "~/components/layout/PageHeader";
 import { Button } from "~/components/ui/button";
 
+import { AnalyticsLink } from "./AnalyticsNavigation";
 import type { EngagementCalendarView } from "./engagement-calendar.server";
 import { milestoneMetrics } from "./milestones";
 
@@ -73,13 +74,13 @@ function CalendarChart({
         </p>
       )}
       {top ? (
-        <Link
+        <AnalyticsLink
           to={dayLink(data, top.date)}
           className="focus-ring text-link inline-flex min-h-11 flex-wrap items-center gap-x-2 text-sm font-medium"
         >
           {dateLabel(top.date)} had {formatCount.format(top.count ?? 0)}, the
           highest indexed day <ArrowRight size={16} aria-hidden />
-        </Link>
+        </AnalyticsLink>
       ) : null}
       <div aria-hidden="true">
         <div
@@ -137,12 +138,12 @@ function CalendarChart({
             {days.map((day) => (
               <tr key={day.date}>
                 <th scope="row" className="font-normal">
-                  <Link
+                  <AnalyticsLink
                     to={dayLink(data, day.date)}
                     className="text-link focus-ring inline-flex min-h-11 items-center"
                   >
                     {dateLabel(day.date)}
-                  </Link>
+                  </AnalyticsLink>
                 </th>
                 <td className="px-2">
                   {day.count === null ? "—" : formatCount.format(day.count)}
@@ -222,7 +223,7 @@ function SelectedDay({
                   className="flex min-w-0 items-center justify-between gap-3 py-2.5"
                   key={work.id}
                 >
-                  <Link
+                  <AnalyticsLink
                     className="text-link focus-ring inline-flex min-h-11 min-w-0 flex-col justify-center text-sm"
                     to={`${analytics}?view=content&event=${work.id}`}
                   >
@@ -232,7 +233,7 @@ function SelectedDay({
                     <span className="text-muted text-xs">
                       Published {published}
                     </span>
-                  </Link>
+                  </AnalyticsLink>
                   <span className="text-sm font-semibold tabular-nums">
                     {formatCount.format(work.count)}
                   </span>
@@ -264,12 +265,12 @@ export function AnalyticsEngagementPage({
   const { range, measurements } = data;
   return (
     <div className="mx-auto max-w-6xl space-y-5 px-4 py-6">
-      <Link
+      <AnalyticsLink
         to={analytics}
         className="text-link focus-ring inline-flex min-h-11 items-center gap-2 text-sm"
       >
         <ArrowLeft size={16} aria-hidden /> Weekly review
-      </Link>
+      </AnalyticsLink>
       <PageHeader
         title="Engagement over time"
         subtitle="See when people interacted with your notes and articles, including work published before this period."

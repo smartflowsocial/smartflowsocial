@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import { nostrmashRequest } from "~/features/nostrmash/api.server";
 
-import { weeklyWindow } from "./weekly-window.server";
+import { selectedAnalyticsWeek, weeklyWindow } from "./weekly-window.server";
 
 const hex = z.string().regex(/^[0-9a-f]{64}$/);
 const topicSchema = z
@@ -115,7 +115,8 @@ export async function loadSeriesParticipation(
   params: URLSearchParams,
   now = new Date()
 ) {
-  const latest = weeklyWindow(timezone, now);
+  const anchor = selectedAnalyticsWeek(timezone, params.get("period"), now);
+  const latest = anchor?.window ?? weeklyWindow(timezone, now);
   const previous = params.get("week") === "previous";
   const current = previous
     ? weeklyWindow(latest.timezone, new Date(latest.start * 1000))
@@ -179,6 +180,7 @@ export async function loadSeriesParticipation(
   });
   return {
     current,
+    period: anchor?.from ?? null,
     previous,
     lookbackStart: lookback.start,
     lookbackLabel: calendar.formatRange(

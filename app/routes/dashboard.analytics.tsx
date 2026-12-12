@@ -1,5 +1,4 @@
 import {
-  Link,
   redirect,
   useActionData,
   useLoaderData,
@@ -8,10 +7,18 @@ import {
   type ShouldRevalidateFunctionArgs,
 } from "react-router";
 
+import {
+  analyticsRange,
+  withAnalyticsPeriod,
+} from "~/features/analytics/analytics-range.server";
 import { AnalyticsComparePage } from "~/features/analytics/AnalyticsComparePage";
 import { AnalyticsConversationsPage } from "~/features/analytics/AnalyticsConversationsPage";
 import { AnalyticsEngagementPage } from "~/features/analytics/AnalyticsEngagementPage";
 import { AnalyticsMetricGuide } from "~/features/analytics/AnalyticsMetricGuide";
+import {
+  AnalyticsLink,
+  AnalyticsNavigation,
+} from "~/features/analytics/AnalyticsNavigation";
 import { AnalyticsPatternsPage } from "~/features/analytics/AnalyticsPatternsPage";
 import { AnalyticsPublishingPage } from "~/features/analytics/AnalyticsPublishingPage";
 import { AnalyticsResurfacedPage } from "~/features/analytics/AnalyticsResurfacedPage";
@@ -41,13 +48,17 @@ import {
   loadWeeklyReview,
   updateWeeklyReview,
 } from "~/features/analytics/weekly-review.server";
-import { weeklyWindow } from "~/features/analytics/weekly-window.server";
+import {
+  analyticsWeeks,
+  weeklyWindow,
+} from "~/features/analytics/weekly-window.server";
 import {
   BasicAnalyticsPage,
   WeeklyAnalyticsPage,
 } from "~/features/analytics/WeeklyAnalyticsPage";
 import { requireUserId } from "~/features/auth/auth.server";
 import { withCSRFProtection } from "~/lib/csrf.server";
+import { formatNpubShort } from "~/lib/nostr-conversion";
 
 export async function loader({ request, url }: LoaderFunctionArgs) {
   const userId = await requireUserId(request);
@@ -67,9 +78,10 @@ export async function loader({ request, url }: LoaderFunctionArgs) {
     basic: null,
     weekly: null,
     posts: null,
+    navigation: null,
   };
   const view = url.searchParams.get("view");
-  if (view === "metric-definitions") {
+  if (view === "metric-definitions" && !account.paid) {
     return {
       ...additionalViews,
       metricGuide: { dictionary: await loadMetricDictionary() },
@@ -81,16 +93,41 @@ export async function loader({ request, url }: LoaderFunctionArgs) {
       basic: await loadBasicAnalytics(userId, account),
     };
   }
+  const now = new Date();
+  const weeks = analyticsWeeks(account.timezone, now);
+  const search = url.searchParams;
+  const range = analyticsRange(account.timezone, search, now);
+  const explicitRange = search.has("from") && search.has("to") && !range.error;
+  const period = explicitRange
+    ? weeks.find((week) => week.from === range.from && week.to === range.to)
+    : weeks.find((week) => week.from === search.get("period"));
+  const paidViews = {
+    ...additionalViews,
+    navigation: {
+      view: view ?? (search.has("event") ? "content" : ""),
+      pubkey: account.pubkey,
+      timezone: range.timezone,
+      weeks: weeks.map(({ from, window }) => ({ from, label: window.label })),
+      period: period?.from ?? null,
+      range: explicitRange ? { from: range.from, to: range.to } : null,
+    },
+  };
   const selected = url.searchParams.get("event")?.trim() ?? null;
+  if (view === "metric-definitions") {
+    return {
+      ...paidViews,
+      metricGuide: { dictionary: await loadMetricDictionary() },
+    };
+  }
   if (view === "trends") {
     return {
-      ...additionalViews,
-      trends: await loadAnalyticsTrends(userId, account, url.searchParams),
+      ...paidViews,
+      trends: await loadAnalyticsTrends(userId, account, search, now),
     };
   }
   if (view === "conversation-activity") {
     return {
-      ...additionalViews,
+      ...paidViews,
       activity: await loadConversationActivity(
         account.pubkey,
         account.timezone,
@@ -100,7 +137,7 @@ export async function loader({ request, url }: LoaderFunctionArgs) {
   }
   if (view === "engagement") {
     return {
-      ...additionalViews,
+      ...paidViews,
       engagement: await loadEngagementCalendar(
         account.pubkey,
         account.timezone,
@@ -110,7 +147,7 @@ export async function loader({ request, url }: LoaderFunctionArgs) {
   }
   if (view === "compare") {
     return {
-      ...additionalViews,
+      ...paidViews,
       comparison: await loadNoteComparison(
         userId,
         account.pubkey,
@@ -120,33 +157,35 @@ export async function loader({ request, url }: LoaderFunctionArgs) {
   }
   if (view === "resurfaced") {
     return {
-      ...additionalViews,
+      ...paidViews,
       resurfaced: await loadResurfacedConversations(
         account.pubkey,
         account.timezone,
-        url.searchParams
+        url.searchParams,
+        now
       ),
     };
   }
   if (view === "series") {
     return {
-      ...additionalViews,
+      ...paidViews,
       series: await loadSeriesParticipation(
         account.pubkey,
         account.timezone,
-        url.searchParams
+        url.searchParams,
+        now
       ),
     };
   }
   if (view === "patterns") {
     return {
-      ...additionalViews,
+      ...paidViews,
       patterns: await loadContentPatterns(account.pubkey, url.searchParams),
     };
   }
   if (view === "publishing") {
     return {
-      ...additionalViews,
+      ...paidViews,
       publishing: await loadPublishingAnalytics(
         userId,
         account.timezone,
@@ -156,19 +195,21 @@ export async function loader({ request, url }: LoaderFunctionArgs) {
   }
   if (!selected && view !== "content" && view !== "recycle") {
     return {
-      ...additionalViews,
-      weekly: await loadWeeklyReview(userId, account, url.searchParams),
+      ...paidViews,
+      weekly: await loadWeeklyReview(userId, account, search, now),
     };
   }
   const indexUnavailable = await collectViewerPostAnalytics(userId, selected);
   return {
-    ...additionalViews,
+    ...paidViews,
     posts: await loadPostAnalyticsPage({
       userId,
       collectionActive: true,
       selectedEventId: selected,
       indexUnavailable,
-      filters: readContentFilters(url.searchParams),
+      filters: readContentFilters(
+        withAnalyticsPeriod(account.timezone, search, now)
+      ),
       timezone: account.timezone,
       pubkey: account.pubkey,
       ideasPubkey: view === "recycle" ? account.pubkey : undefined,
@@ -248,12 +289,37 @@ export function shouldRevalidate({
 export default function DashboardAnalyticsRoute() {
   const data = useLoaderData<typeof loader>();
   const actionData = useActionData<{ recovery?: WeeklyRecovery }>();
+  const content = <AnalyticsView data={data} recovery={actionData?.recovery} />;
+  if (!data.navigation) return content;
+  const { navigation, weekly } = data;
+  return (
+    <AnalyticsNavigation
+      scope={{
+        period: weekly?.dates.from ?? navigation.period,
+        range: weekly?.dates ?? navigation.range,
+        review: weekly?.snapshot ?? null,
+      }}
+      view={weekly?.detail ?? (weekly ? "" : navigation.view)}
+      profile={formatNpubShort(navigation.pubkey)}
+      timezone={weekly?.window.timezone ?? navigation.timezone}
+      weeks={navigation.weeks}
+    >
+      {content}
+    </AnalyticsNavigation>
+  );
+}
+
+function AnalyticsView({
+  data,
+  recovery,
+}: {
+  data: ReturnType<typeof useLoaderData<typeof loader>>;
+  recovery?: WeeklyRecovery;
+}) {
   if (data.metricGuide)
     return <AnalyticsMetricGuide dictionary={data.metricGuide.dictionary} />;
   if (data.trends)
-    return (
-      <AnalyticsTrendsPage data={data.trends} recovery={actionData?.recovery} />
-    );
+    return <AnalyticsTrendsPage data={data.trends} recovery={recovery} />;
   if (data.activity) return <AnalyticsConversationsPage data={data.activity} />;
   if (data.comparison) return <AnalyticsComparePage data={data.comparison} />;
   if (data.resurfaced)
@@ -269,13 +335,13 @@ export default function DashboardAnalyticsRoute() {
   return (
     <>
       <div className="mx-auto w-full max-w-6xl px-4 pt-6">
-        <Link
+        <AnalyticsLink
           className="text-link focus-ring text-sm"
           to="/dashboard/analytics"
           viewTransition
         >
           ← Weekly review
-        </Link>
+        </AnalyticsLink>
       </div>
       <PostAnalyticsPage data={data.posts} />
     </>

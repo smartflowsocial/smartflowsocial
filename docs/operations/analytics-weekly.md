@@ -50,6 +50,12 @@ the review and archive together. Both timestamps and the weekly bounds stay scop
 creator. Archived totals appear without receipt or conversation links when the detailed review has
 expired. The twelve-week view compares returning accounts across the latest four detailed weeks.
 
+The paid Analytics navigation carries the selected completed local week across Overview, Audience,
+Conversations, and Support. Content and Publishing open with that date range, and Content offers
+**View all dates** to return to the full catalog. A saved review keeps its original evidence and
+timezone. When only archived totals remain, the week keeps its totals and shows that detailed
+evidence has expired. Calendar views label weeks outside their source retention.
+
 **Recover earlier weeks** checks up to three prior weeks against NostrMash’s current retention
 cutoff. New background refreshes also check one eligible prior week per paid account, prioritizing
 missing history and then the oldest provisional review. The app uses a shared five-minute check

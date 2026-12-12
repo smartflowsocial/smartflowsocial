@@ -1,9 +1,10 @@
 import { ArrowLeft } from "lucide-react";
-import { Form, Link } from "react-router";
+import { Form } from "react-router";
 
 import { PageHeader } from "~/components/layout/PageHeader";
 import { Button } from "~/components/ui/button";
 
+import { AnalyticsLink } from "./AnalyticsNavigation";
 import type { PublishingAnalyticsView } from "./publishing-analytics.server";
 
 const statusNames: Record<string, string> = {
@@ -26,12 +27,12 @@ export function AnalyticsPublishingPage({
   });
   return (
     <div className="mx-auto max-w-6xl space-y-5 px-4 py-6">
-      <Link
+      <AnalyticsLink
         to="/dashboard/analytics"
         className="text-link focus-ring inline-flex min-h-11 items-center gap-2 text-sm"
       >
         <ArrowLeft size={16} aria-hidden /> Weekly review
-      </Link>
+      </AnalyticsLink>
       <PageHeader
         title="Publishing & distribution"
         subtitle={`SmartFlow publish records · ${data.timezone}`}
@@ -102,12 +103,12 @@ export function AnalyticsPublishingPage({
               </li>
             ))}
           </ul>
-          <Link
+          <AnalyticsLink
             className="text-link focus-ring inline-flex min-h-11 items-center text-sm"
             to="/dashboard/scheduled"
           >
             Open scheduled posts
-          </Link>
+          </AnalyticsLink>
         </section>
       ) : null}
       <section className="space-y-2">

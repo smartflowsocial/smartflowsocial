@@ -44,7 +44,7 @@ export function engagementCalendarRequest(
   now = new Date()
 ) {
   const metric = metricSchema.safeParse(params.get("metric")).data ?? "replies";
-  const { range, oldest, latest } = retainedAnalyticsRange(
+  const { range, oldest, latest, outsideRetention } = retainedAnalyticsRange(
     timezone,
     params,
     now
@@ -64,7 +64,16 @@ export function engagementCalendarRequest(
   const selected =
     days.find((day) => day.date === params.get("day")) ?? days.at(-1)!;
   const bounds = [...days.map((day) => day.start), range.end.getTime() / 1000];
-  return { range, oldest, latest, metric, days, selected, bounds };
+  return {
+    range,
+    oldest,
+    latest,
+    metric,
+    days,
+    selected,
+    bounds,
+    outsideRetention,
+  };
 }
 
 export async function loadEngagementCalendar(
@@ -72,8 +81,18 @@ export async function loadEngagementCalendar(
   timezone: string | null,
   params: URLSearchParams
 ) {
-  const { range, oldest, latest, metric, days, selected, bounds } =
-    engagementCalendarRequest(timezone, params);
+  const {
+    range,
+    oldest,
+    latest,
+    metric,
+    days,
+    selected,
+    bounds,
+    outsideRetention,
+  } = engagementCalendarRequest(timezone, params);
+  const view = { range, oldest, latest, metric, days, selected: selected.date };
+  if (outsideRetention) return { ...view, measurements: null };
   const query = new URLSearchParams({ metric, day: String(selected.start) });
   for (const bound of bounds) query.append("boundary", String(bound));
   const response = await nostrmashRequest(
@@ -83,7 +102,6 @@ export async function loadEngagementCalendar(
   const result = calendarResponse.safeParse(
     response?.status === 200 ? response.body : null
   ).data;
-  const view = { range, oldest, latest, metric, days, selected: selected.date };
   if (
     result?.pubkey !== pubkey ||
     result.metric !== metric ||
