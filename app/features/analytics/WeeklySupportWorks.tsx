@@ -12,6 +12,7 @@ const percent = new Intl.NumberFormat("en", {
   style: "percent",
   maximumFractionDigits: 1,
 });
+const goalSats = new Intl.NumberFormat("en", { maximumFractionDigits: 3 });
 
 export function weeklySupportUrl(data: WeeklyReviewView, page = 1, work = "") {
   const search = new URLSearchParams({
@@ -141,6 +142,7 @@ export function WeeklySupportWorks({ data }: { data: WeeklyReviewView }) {
 export function WorkReceiptHeader({ data }: { data: WeeklyReviewView }) {
   const work = data.supportedWorks?.selected;
   if (!work) return <h3 className="text-h3">All receipts</h3>;
+  const goal = data.supportGoal;
   return (
     <div className="space-y-2">
       <Link
@@ -151,6 +153,30 @@ export function WorkReceiptHeader({ data }: { data: WeeklyReviewView }) {
       </Link>
       <h3 className="text-h3 wrap-anywhere">Receipts for {work.title}</h3>
       <WorkSignals work={work} />
+      {goal ? (
+        <div className="border-border bg-surface space-y-2 rounded-lg border p-3">
+          <h4 className="text-sm font-medium">Zap goal</h4>
+          <p className="text-sm tabular-nums">
+            {goalSats.format(goal.raised_sats)} of{" "}
+            {goalSats.format(goal.amount_msats / 1000)} sats raised
+          </p>
+          <progress
+            aria-label="Zap goal progress"
+            className="accent-brand-strong block h-2 w-full"
+            max={goal.amount_msats / 1000}
+            value={Math.min(goal.raised_sats, goal.amount_msats / 1000)}
+          />
+          <p className="text-muted text-xs">
+            Lifetime progress indexed by NostrMash.
+          </p>
+          <a
+            className="text-link focus-ring inline-flex min-h-11 items-center text-sm"
+            href={`https://nostrmash.com/notes/${goal.event_id}`}
+          >
+            Open zap goal
+          </a>
+        </div>
+      ) : null}
       {work.largestShare === null ? null : (
         <p className="text-muted text-sm">
           {percent.format(work.largestShare)} of this work’s sats came from its
