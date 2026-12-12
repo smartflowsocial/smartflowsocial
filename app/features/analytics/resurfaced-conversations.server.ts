@@ -46,9 +46,15 @@ const response = z.object({
 export async function loadResurfacedConversations(
   pubkey: string,
   timezone: string | null,
-  params: URLSearchParams
+  params: URLSearchParams,
+  now = new Date()
 ) {
-  const { range, oldest, latest } = retainedAnalyticsRange(timezone, params);
+  const { range, oldest, latest, outsideRetention } = retainedAnalyticsRange(
+    timezone,
+    params,
+    now
+  );
+  if (outsideRetention) return { range, oldest, latest, source: null };
   const start = range.start.getTime() / 1000;
   const end = range.end.getTime() / 1000;
   const result = await nostrmashRequest(

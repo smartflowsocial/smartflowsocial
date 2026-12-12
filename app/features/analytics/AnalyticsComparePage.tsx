@@ -1,9 +1,10 @@
 import { ArrowLeft } from "lucide-react";
-import { Form, Link } from "react-router";
+import { Form } from "react-router";
 
 import { PageHeader } from "~/components/layout/PageHeader";
 import { Button } from "~/components/ui/button";
 
+import { AnalyticsLink, AnalyticsPeriodField } from "./AnalyticsNavigation";
 import type { NoteComparisonView } from "./compare-notes.server";
 import { milestoneMetrics } from "./milestones";
 import { ageLabel } from "./post-age";
@@ -155,12 +156,12 @@ function Comparison({
 export function AnalyticsComparePage({ data }: { data: NoteComparisonView }) {
   return (
     <div className="mx-auto max-w-5xl space-y-5 px-4 py-6">
-      <Link
+      <AnalyticsLink
         to={`/dashboard/analytics?view=content${data.left ? `&event=${data.left}` : ""}`}
         className="text-link focus-ring inline-flex min-h-11 items-center gap-2 text-sm"
       >
         <ArrowLeft size={16} aria-hidden /> Content analytics
-      </Link>
+      </AnalyticsLink>
       <PageHeader
         title="Compare two notes"
         subtitle="See how two notes earned engagement at the same time after publication."
@@ -173,6 +174,7 @@ export function AnalyticsComparePage({ data }: { data: NoteComparisonView }) {
             key={`${data.left}/${data.right}/${data.metric}/${data.horizon}`}
           >
             <input type="hidden" name="view" value="compare" />
+            <AnalyticsPeriodField />
             <NotePicker notes={data.notes} name="left" value={data.left} />
             <NotePicker notes={data.notes} name="right" value={data.right} />
             <label className="min-w-0 text-sm">

@@ -7,6 +7,7 @@ import {
   finishWeeklyAnalytics,
   getAnalyticsUser,
   listDueWeeklyAnalytics,
+  listPreviousWeeklyReviews,
   saveWeeklyReview,
 } from "~/features/analytics/data/weekly-review-store.server";
 import {
@@ -16,10 +17,12 @@ import {
 import { recoverWeeklyHistory } from "~/features/analytics/weekly-history.server";
 import {
   loadAnalyticsTrends,
+  loadWeeklyReview,
   sweepWeeklyAnalytics,
 } from "~/features/analytics/weekly-review.server";
 import {
   earlierWeeklyWindows,
+  weeklyDates,
   weeklyWindow,
 } from "~/features/analytics/weekly-window.server";
 import { nostrmashRequest } from "~/features/nostrmash/api.server";
@@ -33,7 +36,7 @@ vi.mock("~/features/analytics/data/content-catalog.server", () => ({
 }));
 vi.mock("~/features/analytics/data/follower-history.server", () => ({
   pruneFollowerHistory: vi.fn(),
-  readFollowerHistory: vi.fn(),
+  readFollowerHistory: vi.fn().mockResolvedValue([]),
 }));
 vi.mock("~/features/analytics/data/weekly-archive.server", () => ({
   listWeeklyArchives: vi.fn(),
@@ -47,7 +50,7 @@ vi.mock("~/features/analytics/data/weekly-review-store.server", () => ({
   hideWeeklyFinding: vi.fn(),
   listDueWeeklyAnalytics: vi.fn(),
   listPreviousWeeklyReviews: vi.fn(),
-  listWeeklyDismissals: vi.fn(),
+  listWeeklyDismissals: vi.fn().mockResolvedValue([]),
   pruneWeeklyAnalyticsHistory: vi.fn(),
   requestWeeklyAnalytics: vi.fn(),
   restoreWeeklyDismissals: vi.fn(),
@@ -116,6 +119,7 @@ const account = {
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(listWeeklyArchives).mockResolvedValue([]);
+  vi.mocked(listPreviousWeeklyReviews).mockResolvedValue([]);
   vi.mocked(getAnalyticsUser).mockResolvedValue({
     npub: pubkey,
     timezone: "UTC",
@@ -152,6 +156,48 @@ beforeEach(() => {
 });
 
 describe("retained analytics release paths", () => {
+  it("opens archived totals for the exact selected week without requesting live evidence", async () => {
+    const [old] = earlierWeeklyWindows(current, 8).slice(-1);
+    if (!old) throw new Error("expected historical week");
+    vi.mocked(listWeeklyArchives).mockResolvedValue([
+      {
+        start: old.start,
+        end: old.end,
+        checkedAt: now.toISOString(),
+        totals: {
+          conversations: "observed",
+          support: "covered",
+          replies: 20,
+          receipts: 1,
+          sats: 123,
+        },
+      },
+    ]);
+
+    const date = weeklyDates(old).from;
+    for (const view of ["", "audience", "support"]) {
+      const report = await loadWeeklyReview(
+        "user",
+        account,
+        new URLSearchParams({ view, period: date }),
+        now
+      );
+      expect(report).toMatchObject({
+        dates: weeklyDates(old),
+        isHistorical: true,
+        archivedAt: now.toISOString(),
+        snapshot: null,
+        replyCount: 20,
+        receiptCount: 1,
+        sats: 123,
+        receipts: [],
+        audience: null,
+      });
+    }
+    expect(findWeeklyReview).not.toHaveBeenCalled();
+    expect(readWeeklyEvidence).not.toHaveBeenCalled();
+  });
+
   it("recovers history from a paid background refresh and skips a missing floor", async () => {
     const retained = parseWeeklyEvidence(body(current), pubkey, current);
     if (!retained?.provenance) throw new Error("expected retained evidence");

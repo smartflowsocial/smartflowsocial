@@ -1,8 +1,9 @@
-import { Form, Link } from "react-router";
+import { Form } from "react-router";
 
 import { PageHeader } from "~/components/layout/PageHeader";
 import { formatNpubShort } from "~/lib/nostr-conversion";
 
+import { AnalyticsLink } from "./AnalyticsNavigation";
 import type { loadConversationActivity } from "./conversations-activity.server";
 
 const path = "/dashboard/analytics";
@@ -32,12 +33,12 @@ export function AnalyticsConversationsPage({
         title="Conversation activity"
         subtitle={`NostrMash index · ${range.timezone}`}
       />
-      <Link
+      <AnalyticsLink
         to={`${path}?view=conversations`}
         className="text-link focus-ring inline-flex min-h-11 items-center text-sm"
       >
         ← Weekly conversations
-      </Link>
+      </AnalyticsLink>
       <Form method="get" className="grid gap-3 sm:grid-cols-4">
         <input type="hidden" name="view" value="conversation-activity" />
         <label className="text-sm">
@@ -118,20 +119,20 @@ export function AnalyticsConversationsPage({
           aria-label="Conversation activity pages"
         >
           {data.cursor ? (
-            <Link
+            <AnalyticsLink
               className="text-link focus-ring text-sm"
               to={`${path}?${scope}`}
             >
               Back to latest
-            </Link>
+            </AnalyticsLink>
           ) : null}
           {data.next ? (
-            <Link
+            <AnalyticsLink
               className="text-link focus-ring text-sm"
               to={`${path}?${scope}&cursor=${encodeURIComponent(data.next)}`}
             >
               Scan earlier activity
-            </Link>
+            </AnalyticsLink>
           ) : null}
         </nav>
       </section>

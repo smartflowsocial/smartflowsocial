@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import { analyticsCsv } from "~/features/analytics/analytics-csv";
-import { analyticsRange } from "~/features/analytics/analytics-range.server";
+import {
+  analyticsRange,
+  retainedAnalyticsRange,
+} from "~/features/analytics/analytics-range.server";
 import {
   sameAgeComparison,
   type Milestone,
@@ -45,6 +48,40 @@ describe("analytics date ranges", () => {
         ).error
       ).toBeTruthy();
     }
+  });
+
+  it("carries a completed week through a local daylight-saving change", () => {
+    const now = new Date("2026-03-16T12:00Z");
+    const week = analyticsRange(
+      "America/New_York",
+      new URLSearchParams("period=2026-03-02"),
+      now
+    );
+    expect(week.from).toBe("2026-03-02");
+    expect(week.to).toBe("2026-03-08");
+    expect(week.start.toISOString()).toBe("2026-03-02T05:00:00.000Z");
+    expect(week.end.toISOString()).toBe("2026-03-09T04:00:00.000Z");
+    expect(
+      analyticsRange(
+        "America/New_York",
+        new URLSearchParams("period=2026-03-02&from=2026-03-04&to=2026-03-05"),
+        now
+      ).from
+    ).toBe("2026-03-04");
+  });
+
+  it("keeps the dates of a selected week outside raw retention", () => {
+    const range = retainedAnalyticsRange(
+      "UTC",
+      new URLSearchParams("period=2026-02-02"),
+      new Date("2026-04-06T09:00Z")
+    );
+    expect(range.outsideRetention).toBe(true);
+    expect(range.range).toMatchObject({
+      from: "2026-02-02",
+      to: "2026-02-08",
+    });
+    expect(range.range.error).toContain("retained history");
   });
 });
 

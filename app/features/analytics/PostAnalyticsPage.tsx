@@ -8,6 +8,7 @@ import { EmptyState } from "~/components/ui/empty-state";
 import MediaThumbnail from "~/components/ui/MediaThumbnail";
 
 import { metricGuideUrl } from "./AnalyticsMetricGuide";
+import { AnalyticsLink } from "./AnalyticsNavigation";
 import { contentUrl } from "./content-catalog";
 import { buildContentPreview, type ContentPreview } from "./content-preview";
 import { ContentReactionBreakdown } from "./ContentReactionBreakdown";
@@ -100,12 +101,12 @@ function LifetimeTotals({ note }: { note: AnalyticsNoteView }) {
       <h3 className="text-h3">Lifetime totals</h3>
       <CountGrid status={note.status} counts={note.counts} />
       <CollectionTime note={note} />
-      <Link
+      <AnalyticsLink
         to={`${metricGuideUrl}#lifetime`}
         className="text-link focus-ring inline-flex min-h-11 items-center text-sm"
       >
         How lifetime metrics are counted
-      </Link>
+      </AnalyticsLink>
       {note.counts && note.hasNewerAttempt ? (
         <p className="text-muted text-sm">
           A newer check has yet to produce updated totals. These are the last
@@ -250,12 +251,12 @@ export function PostAnalyticsPage({ data }: { data: PostAnalyticsPageData }) {
         subtitle="Engagement on your public notes and articles."
       />
       {data.history ? null : (
-        <Link
+        <AnalyticsLink
           className="text-link focus-ring inline-flex min-h-11 w-fit items-center text-sm font-medium"
           to="/dashboard/analytics?view=compare"
         >
           Compare two notes
-        </Link>
+        </AnalyticsLink>
       )}
 
       {data.collectionActive ? (
@@ -284,9 +285,12 @@ export function PostAnalyticsPage({ data }: { data: PostAnalyticsPageData }) {
         >
           <div className="flex items-baseline justify-between gap-3">
             <h2 className="text-h3">Post history</h2>
-            <Link className="text-link text-sm" to={contentUrl(data.filters)}>
+            <AnalyticsLink
+              className="text-link text-sm"
+              to={contentUrl(data.filters)}
+            >
               Close
-            </Link>
+            </AnalyticsLink>
           </div>
           <NotePreview
             id={data.history.nostrEventId}
@@ -302,12 +306,12 @@ export function PostAnalyticsPage({ data }: { data: PostAnalyticsPageData }) {
               Open in NostrMash
             </a>
             {data.history.latest.kind === 1 ? (
-              <Link
+              <AnalyticsLink
                 className="text-link focus-ring inline-flex min-h-11 items-center text-sm font-medium"
                 to={`/dashboard/analytics?view=compare&left=${data.history.nostrEventId}`}
               >
                 Compare with another note
-              </Link>
+              </AnalyticsLink>
             ) : null}
           </div>
           <LifetimeTotals note={data.history.latest} />
@@ -411,13 +415,13 @@ export function PostAnalyticsPage({ data }: { data: PostAnalyticsPageData }) {
                 >
                   <NoteSummary note={note} previews={data.previews} />
                   <CountGrid status={note.status} counts={note.counts} />
-                  <Link
+                  <AnalyticsLink
                     className="text-link focus-ring inline-flex min-h-11 w-fit items-center text-sm"
                     to={contentUrl(data.filters, { event: note.nostrEventId })}
                     prefetch="intent"
                   >
                     History
-                  </Link>
+                  </AnalyticsLink>
                 </article>
               ))}
             </div>
@@ -442,7 +446,7 @@ export function PostAnalyticsPage({ data }: { data: PostAnalyticsPageData }) {
                     >
                       <td className="px-3 py-3">
                         <NoteSummary note={note} previews={data.previews} />
-                        <Link
+                        <AnalyticsLink
                           className="text-link mt-1 inline-block text-xs"
                           to={contentUrl(data.filters, {
                             event: note.nostrEventId,
@@ -450,7 +454,7 @@ export function PostAnalyticsPage({ data }: { data: PostAnalyticsPageData }) {
                           prefetch="intent"
                         >
                           History
-                        </Link>
+                        </AnalyticsLink>
                       </td>
                       <CountCells status={note.status} counts={note.counts} />
                     </tr>
@@ -562,18 +566,26 @@ function ContentFilters({ data }: { data: PostAnalyticsPageData }) {
         </p>
       ) : null}
       <div className="flex flex-wrap gap-4">
+        {filters.from || filters.to ? (
+          <Link
+            className="text-link focus-ring inline-flex min-h-11 items-center text-sm"
+            to={contentUrl({ ...filters, from: "", to: "", page: 1 })}
+          >
+            View all dates
+          </Link>
+        ) : null}
         <a
           className="text-link focus-ring text-sm"
           href={contentUrl(filters, { export: true })}
         >
           Export filtered content
         </a>
-        <Link
+        <AnalyticsLink
           className="text-link focus-ring text-sm"
           to="/dashboard/analytics?view=recycle"
         >
           Find posts to revisit
-        </Link>
+        </AnalyticsLink>
       </div>
     </div>
   );
@@ -584,21 +596,21 @@ function ContentPagination({ data }: { data: PostAnalyticsPageData }) {
   return (
     <nav className="flex items-center gap-4 text-sm" aria-label="Content pages">
       {data.filters.page > 1 ? (
-        <Link
+        <AnalyticsLink
           className="text-link focus-ring"
           to={contentUrl(data.filters, { page: data.filters.page - 1 })}
         >
           Previous page
-        </Link>
+        </AnalyticsLink>
       ) : null}
       <span>Page {data.filters.page}</span>
       {data.hasMore ? (
-        <Link
+        <AnalyticsLink
           className="text-link focus-ring"
           to={contentUrl(data.filters, { page: data.filters.page + 1 })}
         >
           Next page
-        </Link>
+        </AnalyticsLink>
       ) : null}
     </nav>
   );
@@ -620,12 +632,12 @@ function RecycleIdeas({ data }: { data: PostAnalyticsPageData }) {
         <ul className="divide-border divide-y">
           {data.ideas.map((idea) => (
             <li className="space-y-1 py-3" key={idea.event_id}>
-              <Link
+              <AnalyticsLink
                 className="text-link focus-ring line-clamp-2 wrap-anywhere"
                 to={contentUrl(data.filters, { event: idea.event_id })}
               >
                 {idea.content || "Open note"}
-              </Link>
+              </AnalyticsLink>
               <p className="text-muted text-xs">
                 {new Date(idea.created_at * 1000).toISOString().slice(0, 10)} ·{" "}
                 {idea.reply_count} replies · {Math.floor(idea.zap_msats / 1000)}{" "}
@@ -635,12 +647,12 @@ function RecycleIdeas({ data }: { data: PostAnalyticsPageData }) {
           ))}
         </ul>
       )}
-      <Link
+      <AnalyticsLink
         className="text-link focus-ring text-sm"
         to="/dashboard/recyclables"
       >
         Open your recycling queue
-      </Link>
+      </AnalyticsLink>
     </section>
   );
 }
@@ -954,19 +966,19 @@ function FollowUps({
         {history.followUps.map((item) => (
           <li key={item.id} className="space-y-1 py-2">
             {item.eventId ? (
-              <Link
+              <AnalyticsLink
                 className="text-link focus-ring"
                 to={`/dashboard/analytics?view=content&event=${item.eventId}`}
               >
                 Inspect published follow-up
-              </Link>
+              </AnalyticsLink>
             ) : item.state === "DRAFT" ? (
-              <Link
+              <AnalyticsLink
                 className="text-link focus-ring"
                 to={`/dashboard/compose?type=post&mode=edit_draft&id=${encodeURIComponent(item.id)}`}
               >
                 Open follow-up draft
-              </Link>
+              </AnalyticsLink>
             ) : (
               <p>{item.state.toLowerCase()}</p>
             )}

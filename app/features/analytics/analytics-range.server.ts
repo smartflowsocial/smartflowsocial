@@ -1,6 +1,24 @@
 import { Temporal } from "@js-temporal/polyfill";
 
-import { weeklyWindow } from "./weekly-window.server";
+import {
+  selectedAnalyticsWeek,
+  weeklyDates,
+  weeklyWindow,
+} from "./weekly-window.server";
+
+export function withAnalyticsPeriod(
+  timezone: string | null,
+  params: URLSearchParams,
+  now = new Date()
+) {
+  if (params.has("from") || params.has("to")) return params;
+  const week = selectedAnalyticsWeek(timezone, params.get("period"), now);
+  if (!week) return params;
+  const scoped = new URLSearchParams(params);
+  scoped.set("from", week.from);
+  scoped.set("to", week.to);
+  return scoped;
+}
 
 export function analyticsRange(
   timezone: string | null,
@@ -8,20 +26,16 @@ export function analyticsRange(
   now = new Date()
 ) {
   const week = weeklyWindow(timezone, now);
-  const localDate = (epoch: number) =>
-    Temporal.Instant.fromEpochMilliseconds(epoch * 1000)
-      .toZonedDateTimeISO(week.timezone)
-      .toPlainDate();
   const fallback = {
-    from: localDate(week.start).toString(),
-    to: localDate(week.end).subtract({ days: 1 }).toString(),
+    ...weeklyDates(week),
     start: new Date(week.start * 1000),
     end: new Date(week.end * 1000),
     timezone: week.timezone,
     error: null as string | null,
   };
-  const inputFrom = params.get("from"),
-    inputTo = params.get("to");
+  const scoped = withAnalyticsPeriod(timezone, params, now);
+  const inputFrom = scoped.get("from"),
+    inputTo = scoped.get("to");
   if (!inputFrom && !inputTo) return fallback;
   const isDate = (value: string | null): value is string =>
     value !== null && /^\d{4}-\d{2}-\d{2}$/.test(value);
@@ -76,10 +90,22 @@ export function retainedAnalyticsRange(
   const oldest = today.subtract({ days: 30 }).toString();
   const latest = today.subtract({ days: 1 }).toString();
   if (range.error || range.from < oldest || range.to > latest) {
+    const week = selectedAnalyticsWeek(timezone, params.get("period"), now);
+    if (!range.error && week?.from === range.from && week.to === range.to) {
+      return {
+        range: {
+          ...range,
+          error: "This week is outside the retained history for this view.",
+        },
+        oldest,
+        latest,
+        outsideRetention: true,
+      };
+    }
     range = {
       ...analyticsRange(timezone, new URLSearchParams(), now),
       error: "Choose dates from the last 30 completed days.",
     };
   }
-  return { range, oldest, latest };
+  return { range, oldest, latest, outsideRetention: false };
 }
