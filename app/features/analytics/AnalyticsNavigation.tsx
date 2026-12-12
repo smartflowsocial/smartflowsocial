@@ -10,6 +10,7 @@ interface AnalyticsScope {
   period: string | null;
   range: { from: string; to: string } | null;
   review: string | null;
+  lookback: number | null;
 }
 
 const AnalyticsScopeContext = createContext<AnalyticsScope | null>(null);
@@ -67,6 +68,13 @@ export function AnalyticsLink({
       !searchParams.has("review")
     ) {
       searchParams.set("review", scope.review);
+    }
+    if (
+      scope.lookback &&
+      weeklyViews.has(view) &&
+      !searchParams.has("lookback")
+    ) {
+      searchParams.set("lookback", String(scope.lookback));
     }
     if (
       scope.range &&
@@ -132,6 +140,9 @@ export function AnalyticsNavigation({
               className="flex max-w-full min-w-0 items-center gap-2"
             >
               {view ? <input type="hidden" name="view" value={view} /> : null}
+              {scope.lookback ? (
+                <input type="hidden" name="lookback" value={scope.lookback} />
+              ) : null}
               <label className="sr-only" htmlFor="analytics-period">
                 Review week
               </label>
