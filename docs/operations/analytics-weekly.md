@@ -27,7 +27,10 @@ Opening Analytics schedules an account automatically and allows a short first lo
 checks due accounts every minute, with at most 16 accounts per pass and four requests at a time. It
 refreshes active free accounts every six hours and paid accounts hourly when data is available.
 Missing evidence is retried in 15 minutes. Accounts remain scheduled for 30 days after viewing
-Analytics. The paid post collector continues on its configured interval.
+Analytics. The paid post collector continues its regular discovery and history sweep on the
+configured interval. While collection is enabled, a separate five-minute pass checks up to eight
+recent SmartFlow publications, with up to two per profile. It uses the same canonical source,
+server-side plan check, and database claim as the regular collector.
 
 NostrMash returns bounded evidence. The 1,000-row cap per family protects the query and response. A
 family over that cap reports limited coverage. SFS stores aggregate weekly data for free accounts

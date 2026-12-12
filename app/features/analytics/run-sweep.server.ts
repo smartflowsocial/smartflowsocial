@@ -7,6 +7,8 @@ import { getTrackedContent } from "./data/content-catalog.server";
 import {
   collectRecentPublicationInventory,
   createAnalyticsDirectory,
+  indexRecentPublications,
+  listRecentUncollectedPublications,
 } from "./data/post-analytics-store.server";
 import { createPostAnalyticsSource } from "./post-analytics-source.server";
 import { probePostParity } from "./post-parity.server";
@@ -41,6 +43,7 @@ export function postAnalyticsConcurrency(): number {
 const VIEWER_SNAPSHOT_LIMIT = 4;
 const VIEWER_RETRY_MS = 15 * 60_000;
 const DETAIL_RETRY_MS = 60_000;
+export const RECENT_POST_ANALYTICS_INTERVAL_MS = 5 * 60_000;
 
 /**
  * Check a bounded set of tracked notes when the viewer opens the page.
@@ -135,4 +138,46 @@ export async function runPaidPostAnalyticsSweep(): Promise<SweepResult> {
     });
     throw error;
   }
+}
+
+export async function runRecentPostAnalyticsSweep(now = new Date()) {
+  const checkedBefore = new Date(
+    +now - (RECENT_POST_ANALYTICS_INTERVAL_MS - 30_000)
+  );
+  const recent = await listRecentUncollectedPublications(now, checkedBefore, 8);
+  if (!recent.length) return;
+  const eligible = new Map(
+    await Promise.all(
+      [...new Set(recent.map(({ userId }) => userId))].map(
+        async (id) => [id, await isSubscriptionActiveForGating(id)] as const
+      )
+    )
+  );
+  const targets = recent.filter((target) => eligible.get(target.userId));
+  if (!targets.length) return;
+  await indexRecentPublications(targets);
+  const directory = createAnalyticsDirectory(isSubscriptionActiveForGating);
+  const source = createPostAnalyticsSource({ timeoutMs: 2000 });
+  const concurrency = Math.min(4, postAnalyticsConcurrency());
+  let failures = 0;
+  for (let offset = 0; offset < targets.length; offset += concurrency) {
+    const results = await Promise.allSettled(
+      targets
+        .slice(offset, offset + concurrency)
+        .map(({ userId, nostrEventId, postId }) =>
+          collectTrackedSnapshot(
+            source,
+            directory,
+            { userId, nostrEventId, postId },
+            now,
+            checkedBefore
+          )
+        )
+    );
+    failures += results.filter((result) => result.status === "rejected").length;
+  }
+  if (failures)
+    logWarning("Recent post analytics snapshots could not be saved", {
+      failures,
+    });
 }
