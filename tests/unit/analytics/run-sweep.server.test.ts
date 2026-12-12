@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createAnalyticsDirectory } from "~/features/analytics/data/post-analytics-store.server";
 import { createPostAnalyticsSource } from "~/features/analytics/post-analytics-source.server";
+import { probePostParity } from "~/features/analytics/post-parity.server";
 import {
   collectViewerPostAnalytics,
   runPaidPostAnalyticsSweep,
@@ -32,6 +33,9 @@ vi.mock("~/features/analytics/data/post-analytics-store.server", () => ({
 }));
 vi.mock("~/features/analytics/post-analytics-source.server", () => ({
   createPostAnalyticsSource: vi.fn(() => fixtures.source),
+}));
+vi.mock("~/features/analytics/post-parity.server", () => ({
+  probePostParity: vi.fn(),
 }));
 vi.mock("~/features/analytics/sweep", () => ({
   collectTrackedSnapshot: vi.fn(),
@@ -189,6 +193,39 @@ describe("post analytics entry points", () => {
         onCanonicalSnapshot: options?.onCanonicalSnapshot,
       }
     );
+  });
+
+  it("probes the first saved canonical snapshot and ignores the rest of the batch", async () => {
+    const first = {
+      eventId: "a".repeat(64),
+      counts: {
+        reactionCount: 1,
+        replyCount: 0,
+        repostCount: 0,
+        zapCount: 0,
+        zapMsats: 0n,
+      },
+    };
+    const second = { ...first, eventId: "b".repeat(64) };
+    vi.mocked(runPostAnalyticsSweep).mockImplementation(
+      async (_source, _directory, options) => {
+        options.onCanonicalSnapshot?.(first);
+        options.onCanonicalSnapshot?.(second);
+        return {
+          activeUsers: 1,
+          candidates: 2,
+          discovered: 0,
+          snapshotted: 2,
+          misses: 0,
+          skipped: 0,
+        };
+      }
+    );
+
+    await runPaidPostAnalyticsSweep();
+
+    expect(probePostParity).toHaveBeenCalledTimes(1);
+    expect(probePostParity).toHaveBeenCalledWith(first);
   });
 
   it("surfaces sweep failures to the scheduler", async () => {

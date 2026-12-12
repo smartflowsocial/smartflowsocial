@@ -23,8 +23,24 @@ export const weeklyProvenanceSchema = z.object({
 });
 
 export type WeeklyProvenance = z.infer<typeof weeklyProvenanceSchema>;
-type CoverageStatus = "covered" | "observed" | "pending" | "limited";
+export const weeklyCoverageStatus = z.enum([
+  "covered",
+  "observed",
+  "pending",
+  "limited",
+]);
+type CoverageStatus = z.infer<typeof weeklyCoverageStatus>;
 type CoverageReason = z.infer<typeof reason>;
+
+export function keepsWeeklyCoverage(
+  saved: CoverageStatus,
+  incoming: CoverageStatus
+) {
+  if (saved === "covered") return incoming === "covered";
+  if (saved === "observed")
+    return incoming === "covered" || incoming === "observed";
+  return true;
+}
 
 export function readWeeklyProvenance(
   body: unknown,

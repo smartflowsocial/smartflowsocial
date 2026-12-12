@@ -5,6 +5,7 @@ import {
   findWeeklyReview,
   saveWeeklyReview,
 } from "./data/weekly-review-store.server";
+import { keepsWeeklyCoverage } from "./weekly-coverage";
 import {
   parseWeeklyEvidence,
   readWeeklyEvidence,
@@ -26,14 +27,9 @@ function preservesEvidence(
   incoming: WeeklyEvidence
 ) {
   if (!prior) return true;
-  return families.every((family) => {
-    const saved = prior[family];
-    const next = incoming[family];
-    return (
-      (saved.status !== "covered" || next.status === "covered") &&
-      (saved.count === null || next.count !== null)
-    );
-  });
+  return families.every((family) =>
+    keepsWeeklyCoverage(prior[family].status, incoming[family].status)
+  );
 }
 
 interface Recovery {
