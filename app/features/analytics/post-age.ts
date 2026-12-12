@@ -10,6 +10,7 @@ export interface PostAgeSeries {
   created_at: number;
   format: string;
   captured_at: string | null;
+  corrected_at?: string;
   points: PostAgePoint[];
 }
 
