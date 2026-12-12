@@ -19,6 +19,25 @@ initSentry();
 type WebVitalName = "CLS" | "LCP" | "INP" | "FCP" | "TTFB";
 const WEB_VITALS_ENDPOINT = "/api/web-vitals";
 const NEEDS_IMPROVEMENT = "needs-improvement" as const;
+const analyticsDocument = /^\/dashboard\/analytics\/?$/;
+
+async function sendWebVitalReport(payload: string) {
+  try {
+    if (navigator.sendBeacon(WEB_VITALS_ENDPOINT, payload)) return;
+  } catch {
+    // Keepalive is the fallback when the browser cannot queue a beacon.
+  }
+  try {
+    await fetch(WEB_VITALS_ENDPOINT, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: payload,
+      keepalive: true,
+    });
+  } catch {
+    // Telemetry may be dropped when a page closes or goes offline.
+  }
+}
 
 function rateMetric(
   name: WebVitalName,
@@ -52,29 +71,43 @@ function rateMetric(
 
 function sendWebVital(name: WebVitalName, value: number, id?: string) {
   if (typeof window === "undefined") return;
-  const payload = JSON.stringify({
-    name,
-    value,
-    id,
-    path: window.location.pathname,
-    rating: rateMetric(name, value),
-  });
+  void sendWebVitalReport(
+    JSON.stringify({
+      name,
+      value,
+      id,
+      path: window.location.pathname,
+      rating: rateMetric(name, value),
+    })
+  );
+}
 
+async function initAnalyticsWebVitals() {
+  const documentUrl = location.href;
+  const device = matchMedia("(max-width: 767px) and (pointer: coarse)").matches
+    ? "mobile"
+    : "other";
   try {
-    const beaconSent = navigator.sendBeacon(WEB_VITALS_ENDPOINT, payload);
-    if (beaconSent) {
-      return;
-    }
+    const { onLCP, onINP } = await import("web-vitals");
+    const observed = new Set<"LCP" | "INP">();
+    const report = ({
+      name,
+      value,
+    }: {
+      name: "LCP" | "INP";
+      value: number;
+    }) => {
+      if (location.href !== documentUrl || observed.has(name)) return;
+      observed.add(name);
+      void sendWebVitalReport(
+        JSON.stringify({ scope: "analytics-document", name, value, device })
+      );
+    };
+    onLCP(report);
+    onINP(report);
   } catch {
-    // Fall back to fetch below.
+    // Monitoring is optional on browsers without performance observers.
   }
-
-  void fetch(WEB_VITALS_ENDPOINT, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: payload,
-    keepalive: true,
-  });
 }
 
 function initWebVitalsRUM() {
@@ -87,8 +120,7 @@ function initWebVitalsRUM() {
 
   try {
     // TTFB can be read directly from navigation timing.
-    const navigation = performance.getEntriesByType("navigation")[0] as
-      PerformanceNavigationTiming | undefined;
+    const navigation = performance.getEntriesByType("navigation")[0];
     if (navigation) {
       sendWebVital("TTFB", navigation.responseStart);
     }
@@ -139,11 +171,9 @@ function initWebVitalsRUM() {
         }
       }
     });
-    // Typings may lag behind browsers for event timing.
     const inpObserverConfig: PerformanceObserverInit = {
       type: "event",
       buffered: true,
-      // @ts-expect-error - durationThreshold is available in modern browsers.
       durationThreshold: 40,
     };
     inpObserver.observe(inpObserverConfig);
@@ -164,6 +194,8 @@ function initWebVitalsRUM() {
 }
 
 initWebVitalsRUM();
+if (analyticsDocument.test(window.location.pathname))
+  void initAnalyticsWebVitals();
 
 // Register service worker as soon as the app loads so it's ready for push
 // notifications when the user navigates to Settings (even if they landed on /login first).

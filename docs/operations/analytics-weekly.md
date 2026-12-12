@@ -160,6 +160,17 @@ worker to include viewer-triggered reads and background sweeps.
   disagreement increments `analytics_post_parity_differences_total` for the affected metric and logs
   the note ID prefix. The Prometheus rule flags repeated differences over four hours. Check the note
   in NostrMash and compare both projections at the same cutoff before interpreting an alert.
+- `analytics_document_web_vital_seconds` records LCP and INP from full Analytics page loads with a
+  signed-in browser. The mobile segment uses compact touch viewports under 768 px. The histogram
+  excludes client-side route changes, and INP requires a browser interaction. Inspect the sample
+  count for each metric together with its p75. Targets are 2.5 seconds for LCP and 0.2 seconds for
+  INP. Reports carry only the metric, its duration, and the device segment.
 
-  [Prometheus alert rules](../monitoring/queue-slo-alerts.yml)
-  [Analytics plan](../analytics-product-plan.md)
+```promql
+histogram_quantile(0.75, sum by (le, metric) (
+  rate(analytics_document_web_vital_seconds_bucket{device="mobile"}[24h])
+))
+```
+
+[Prometheus alert rules](../monitoring/queue-slo-alerts.yml)
+[Analytics plan](../analytics-product-plan.md)
