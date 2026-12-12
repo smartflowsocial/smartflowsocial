@@ -419,6 +419,7 @@ export function PostAnalyticsPage({ data }: { data: PostAnalyticsPageData }) {
                     className="text-link focus-ring inline-flex min-h-11 w-fit items-center text-sm"
                     to={contentUrl(data.filters, { event: note.nostrEventId })}
                     prefetch="intent"
+                    restoreFocusOnBack={note.nostrEventId}
                   >
                     History
                   </AnalyticsLink>
@@ -447,11 +448,12 @@ export function PostAnalyticsPage({ data }: { data: PostAnalyticsPageData }) {
                       <td className="px-3 py-3">
                         <NoteSummary note={note} previews={data.previews} />
                         <AnalyticsLink
-                          className="text-link mt-1 inline-block text-xs"
+                          className="text-link focus-ring mt-1 inline-flex min-h-11 items-center text-xs"
                           to={contentUrl(data.filters, {
                             event: note.nostrEventId,
                           })}
                           prefetch="intent"
+                          restoreFocusOnBack={note.nostrEventId}
                         >
                           History
                         </AnalyticsLink>

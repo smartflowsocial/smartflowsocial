@@ -57,7 +57,8 @@ The paid Analytics navigation carries the selected completed local week across O
 Conversations, and Support. Content and Publishing open with that date range, and Content offers
 **View all dates** to return to the full catalog. A saved review keeps its original evidence and
 timezone. When only archived totals remain, the week keeps its totals and shows that detailed
-evidence has expired. Calendar views label weeks outside their source retention.
+evidence has expired. Calendar views label weeks outside their source retention. Browser Back
+restores keyboard focus to the weekly finding action or the post’s History link after a drill-down.
 
 Paid weekly reviews save the finding order, focus, selection reason, and rule version with the
 evidence revision. A historical review reopens with its saved finding after the creator changes
