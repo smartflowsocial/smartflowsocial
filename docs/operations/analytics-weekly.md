@@ -168,6 +168,12 @@ still display its saved review. A week with no saved evidence remains unavailabl
 - Publishing dates apply to scheduled work and completed publications on their respective timelines.
   Relay acceptance comes from SmartFlow. Later relay sightings come from NostrMash. Failed items
   link to their existing editor, including articles and attached follow-ups.
+- Choose a relay count in **Publishing** to inspect the SmartFlow attempts behind it. The report
+  uses the selected local dates and shows each record's saved time and its acknowledgement time when
+  available. An individual public check queries NostrMash for that same event and matches the relay
+  address, including its path. No matching sighting and an unavailable source have separate states.
+  SmartFlow requires saved NostrMash index evidence before sending an event ID to NostrMash. Report
+  links use account-scoped record IDs.
 - **Queue reliability** follows notes and articles whose saved SmartFlow slots are due in the
   selected local dates. It groups current outcomes by queue and lets creators filter and page
   through the underlying records. A publication by 15 minutes after its slot counts as on time.

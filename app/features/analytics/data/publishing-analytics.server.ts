@@ -1,6 +1,8 @@
 import { buildComposeEditUrl } from "~/features/posts/composer/services/compose-route-contract";
 import { prisma } from "~/lib/prisma.server";
 
+import { relayDisplayAddress } from "../relay-report";
+
 export function failedPublishingItemUrl(item: {
   id: string;
   kind: "post" | "article";
@@ -56,6 +58,8 @@ export async function readPublishingEvidence(
         by: ["relayUrl", "status"],
         where: { userId, createdAt: range },
         _count: { _all: true },
+        _min: { id: true },
+        orderBy: [{ relayUrl: "asc" }, { status: "asc" }],
       }),
       prisma.post.findMany({
         where: failed,
@@ -110,10 +114,17 @@ export async function readPublishingEvidence(
     notes,
     articles,
     failures,
-    relays: relays.map((row) => ({
-      relay: row.relayUrl,
-      status: row.status,
-      count: row._count._all,
-    })),
+    relays: relays.flatMap((row) =>
+      row._min.id
+        ? [
+            {
+              relay: relayDisplayAddress(row.relayUrl),
+              id: row._min.id,
+              status: row.status,
+              count: row._count._all,
+            },
+          ]
+        : []
+    ),
   };
 }
