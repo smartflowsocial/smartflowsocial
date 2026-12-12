@@ -142,6 +142,12 @@ Check the worker’s log for `Weekly analytics evidence unavailable` and query t
 the exact public key and UTC bounds. Compare the returned coverage and revision with the review. For
 post counts, compare with the canonical NostrMash note summary at a matching cutoff.
 
+The shared weekly fixture lives at `tests/fixtures/analytics/weekly-v3.json` in SmartFlow and
+`internal/api/testdata/analytics-weekly-v3.json` in NostrMash. Keep the fixture byte-identical when
+changing the weekly projection. Producer tests read the projection from PostgreSQL, including a
+removed event and signed zap attribution. Consumer tests reconcile the same revisions with the daily
+chart and finding selection across a daylight-saving boundary.
+
 ## Collection telemetry
 
 The existing protected Prometheus endpoints expose these collector metrics. Scrape both the app and
