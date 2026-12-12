@@ -11,6 +11,13 @@ export function getTrackedContent(userId: string, eventId: string) {
   });
 }
 
+export function listTrackedContentPreviews(userId: string, eventIds: string[]) {
+  return prisma.trackedAuthorEvent.findMany({
+    where: { userId, nostrEventId: { in: eventIds } },
+    select: { nostrEventId: true, kind: true, contentExcerpt: true },
+  });
+}
+
 export function listContentQueues(userId: string) {
   return prisma.queueType.findMany({
     where: { userId },

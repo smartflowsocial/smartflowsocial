@@ -154,9 +154,61 @@ describe("support attribution", () => {
       },
     ];
     expect(supportByWork(data, true)).toEqual([
-      { id: "work-a", sats: 30, receipts: 2, supporters: 1 },
-      { id: "work-b", sats: 10, receipts: 1, supporters: 0 },
+      {
+        id: "work-a",
+        sats: 30,
+        receipts: 2,
+        supporters: 1,
+        returning: null,
+        largestShare: 2 / 3,
+      },
+      {
+        id: "work-b",
+        sats: 10,
+        receipts: 1,
+        supporters: 0,
+        returning: null,
+        largestShare: 1,
+      },
     ]);
     expect(supportByWork(data, false)[0]?.supporters).toBeNull();
+  });
+
+  it("uses the covered prior week across content and profile and suppresses small splits", () => {
+    const receipts = Array.from({ length: 10 }, (_, index) => ({
+      id: `receipt-${index}`,
+      at: 1,
+      target: "work" as const,
+      target_id: "work-a",
+      sats: 100,
+      public_sender: `sender-${index}`,
+    }));
+    const previous = receipts.slice(0, 5).map((receipt) => ({
+      ...receipt,
+      target: "profile" as const,
+      target_id: "",
+    }));
+    const anonymous = {
+      ...receipts[0]!,
+      id: "anonymous",
+      sats: 1000,
+      public_sender: undefined,
+    };
+    const current = [...receipts, anonymous, { ...receipts[0]!, id: "repeat" }];
+    expect(supportByWork(current, true, previous)[0]).toMatchObject({
+      receipts: 12,
+      sats: 2100,
+      supporters: 10,
+      returning: 5,
+      largestShare: 1000 / 2100,
+    });
+    expect(
+      supportByWork(current, true, previous.slice(0, 4))[0]?.returning
+    ).toBeNull();
+    expect(
+      supportByWork(current, true, receipts.slice(0, 6))[0]?.returning
+    ).toBeNull();
+    expect(supportByWork(current, true, [])[0]?.returning).toBe(0);
+    expect(supportByWork(current, false, previous)[0]?.returning).toBeNull();
   });
 });
