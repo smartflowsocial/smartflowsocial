@@ -51,7 +51,9 @@ export function earlierWeeklyWindows(current: ReviewWindow, count: number) {
   return windows;
 }
 
-export function weeklyDates(window: ReviewWindow) {
+export function weeklyDates(
+  window: Pick<ReviewWindow, "start" | "end" | "timezone">
+) {
   const date = (seconds: number) =>
     Temporal.Instant.fromEpochMilliseconds(seconds * 1000)
       .toZonedDateTimeISO(window.timezone)
