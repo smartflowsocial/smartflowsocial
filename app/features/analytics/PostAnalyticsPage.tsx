@@ -17,7 +17,12 @@ import type {
   AnalyticsNoteView,
   PostAnalyticsPageData,
 } from "./load-post-analytics.server";
-import { milestoneMetrics, sameAgeComparison } from "./milestones";
+import {
+  type Milestone,
+  type MilestoneMetric,
+  milestoneMetrics,
+  sameAgeComparison,
+} from "./milestones";
 import { latestAgeCheckpoints } from "./post-age";
 import { CorrectionTime, PostAgeCurve } from "./PostAgeCurve";
 
@@ -808,6 +813,58 @@ function RelayEvidence({
   );
 }
 
+function ComparisonLinks({
+  history,
+  checkpoints,
+  hours,
+  metric,
+  allFormats,
+}: {
+  history: NonNullable<PostAnalyticsPageData["history"]>;
+  checkpoints: Milestone[];
+  hours: Milestone["hours"];
+  metric: MilestoneMetric;
+  allFormats: boolean;
+}) {
+  if (history.latest.kind === 30023) return null;
+  const hasPublicComparison =
+    Boolean(history.postAge?.series) ||
+    checkpoints.some((row) => row.id === history.nostrEventId);
+  if (!hasPublicComparison && !history.canCompareQueue) return null;
+
+  const cohortLink = (format: string) =>
+    `${analyticsPath}?${new URLSearchParams({
+      view: "cohort",
+      event: history.nostrEventId,
+      hours: String(hours),
+      metric,
+      format,
+    })}`;
+  const linkClass =
+    "text-link focus-ring inline-flex min-h-11 items-center gap-2 text-sm";
+  return (
+    <div className="flex flex-wrap gap-x-5">
+      {hasPublicComparison ? (
+        <AnalyticsLink
+          className={linkClass}
+          to={cohortLink(allFormats ? "all" : "same")}
+        >
+          Inspect comparable notes
+        </AnalyticsLink>
+      ) : null}
+      {history.canCompareQueue ? (
+        <AnalyticsLink
+          className={linkClass}
+          restoreFocusOnBack="post-history-queue-cohort"
+          to={cohortLink("queue")}
+        >
+          Compare with the same SmartFlow queue
+        </AnalyticsLink>
+      ) : null}
+    </div>
+  );
+}
+
 function ContentMilestones({
   history,
 }: {
@@ -911,22 +968,13 @@ function ContentMilestones({
           {article ? "Update measurement" : "Update comparison"}
         </Button>
       </Form>
-      {!article &&
-      (history.postAge?.series ||
-        checkpoints.some((row) => row.id === history.nostrEventId)) ? (
-        <AnalyticsLink
-          className="text-link focus-ring inline-flex min-h-11 items-center gap-2 text-sm"
-          to={`${analyticsPath}?${new URLSearchParams({
-            view: "cohort",
-            event: history.nostrEventId,
-            hours: String(hours),
-            metric,
-            format: allFormats ? "all" : "same",
-          })}`}
-        >
-          Inspect comparable notes
-        </AnalyticsLink>
-      ) : null}
+      <ComparisonLinks
+        history={history}
+        checkpoints={checkpoints}
+        hours={hours}
+        metric={metric}
+        allFormats={allFormats}
+      />
       <PostAgeCurve
         curve={history.postAge}
         checkpoints={checkpoints.filter(

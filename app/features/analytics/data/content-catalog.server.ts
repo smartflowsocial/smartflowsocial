@@ -7,7 +7,19 @@ import { CONTENT_PAGE_SIZE, type ContentFilters } from "../content-catalog";
 export function getTrackedContent(userId: string, eventId: string) {
   return prisma.trackedAuthorEvent.findUnique({
     where: { userId_nostrEventId: { userId, nostrEventId: eventId } },
-    include: { post: { select: { isRecyclable: true } } },
+    include: {
+      post: {
+        select: {
+          isRecyclable: true,
+          userId: true,
+          currentState: true,
+          postKind: true,
+          repost: true,
+          isQuotedPost: true,
+          queueType: { select: { id: true, name: true, userId: true } },
+        },
+      },
+    },
   });
 }
 

@@ -9,7 +9,18 @@ import {
 import { buildContentPreview, type ContentPreview } from "./content-preview";
 import { readContentPreviews } from "./content-preview.server";
 import { getTrackedContent } from "./data/content-catalog.server";
-import { milestoneMetrics } from "./milestones";
+import { checkpointCounts } from "./data/content-checkpoints.server";
+import {
+  originalNoteQueue,
+  queueCohortLimit,
+  readQueueCheckpoints,
+} from "./data/queue-cohort.server";
+import {
+  type Milestone,
+  type MilestoneMetric,
+  milestoneMetrics,
+  quantile,
+} from "./milestones";
 import { latestAgeCheckpoints } from "./post-age";
 
 const hex = z.string().regex(/^[0-9a-f]{64}$/);
@@ -20,6 +31,7 @@ const noteFormat = z.enum(["text", "image", "link", "video"]);
 const checkedAt = z.iso.datetime({ offset: true });
 const count = z.int().nonnegative();
 const estimate = z.number().nonnegative().nullable();
+const evidencePageSize = 12;
 const cursorType = z
   .string()
   .max(1024)
@@ -50,9 +62,100 @@ const cohortResponse = z.object({
         captured_at: checkedAt,
       })
     )
-    .max(12),
+    .max(evidencePageSize),
   next_cursor: cursorType.optional(),
 });
+
+async function loadQueueEvidence(
+  userId: string,
+  pubkey: string,
+  queueId: string,
+  event: string,
+  hours: Milestone["hours"],
+  metric: MilestoneMetric,
+  cursor: string | undefined
+) {
+  const rows = await readQueueCheckpoints(
+    userId,
+    pubkey,
+    queueId,
+    event,
+    hours
+  );
+  const subject = rows.find((row) => row.eventId === event);
+  if (!subject)
+    throw new Response("Original queue note unavailable", { status: 404 });
+
+  const offset =
+    cursor && /^\d{1,3}$/.test(cursor) && Number(cursor) < queueCohortLimit
+      ? Number(cursor)
+      : 0;
+  const candidates = rows.filter((row) => row.eventId !== event);
+  const sample = candidates.slice(0, queueCohortLimit);
+  const measurement = (row: (typeof rows)[number]) => {
+    if (
+      !row.capturedAt ||
+      +row.capturedAt < +row.publishedAt + hours * 3600_000
+    )
+      return null;
+    const counts = checkpointCounts.safeParse(row.counts).data;
+    return counts
+      ? {
+          value: counts[metric],
+          capturedAt: row.capturedAt.toISOString(),
+        }
+      : null;
+  };
+  const peers = sample.flatMap((note) => {
+    const measured = note.covered ? measurement(note) : null;
+    return measured ? [{ note, ...measured }] : [];
+  });
+  peers.sort(
+    (a, b) =>
+      b.value - a.value ||
+      +b.note.publishedAt - +a.note.publishedAt ||
+      a.note.eventId.localeCompare(b.note.eventId)
+  );
+  const values = peers.map((peer) => peer.value).reverse();
+  const at = (fraction: number) =>
+    values.length < 10 ? null : quantile(values, fraction);
+  const selected = measurement(subject);
+  const items = peers.slice(offset, offset + evidencePageSize);
+  const next = offset + evidencePageSize;
+  return {
+    cursor: offset ? String(offset) : undefined,
+    limited: candidates.length > sample.length,
+    subjectWarning: subject.hasWarning,
+    observed: !subject.covered && selected?.value ? selected : null,
+    previews: Object.fromEntries(
+      items.map(({ note }) => [
+        note.eventId,
+        buildContentPreview(
+          1,
+          note.contentExcerpt,
+          note.hasWarning ? [["content-warning"]] : []
+        ),
+      ])
+    ),
+    cohort: {
+      as_of: null,
+      subject_format: null,
+      subject_value: subject.covered ? (selected?.value ?? null) : null,
+      eligible: peers.length,
+      excluded_uncovered: sample.length - peers.length,
+      lower_quartile: at(0.25),
+      median: at(0.5),
+      upper_quartile: at(0.75),
+      items: items.map(({ note, value, capturedAt }) => ({
+        id: note.eventId,
+        created_at: +note.publishedAt / 1000,
+        value,
+        captured_at: capturedAt,
+      })),
+      next_cursor: next < peers.length ? String(next) : undefined,
+    },
+  };
+}
 
 export async function loadContentCohort(
   userId: string,
@@ -62,13 +165,40 @@ export async function loadContentCohort(
   const event = hex.safeParse(params.get("event")).data;
   const hours = checkpoint.safeParse(params.get("hours")).data ?? "24";
   const metric = metricType.safeParse(params.get("metric")).data ?? "replies";
-  const format = cohortFormat.safeParse(params.get("format")).data ?? "same";
+  const scope = params.get("format");
+  const format =
+    scope === "queue" ? scope : (cohortFormat.safeParse(scope).data ?? "same");
   const cursor = cursorType.safeParse(params.get("cursor")).data;
   const note = event ? await getTrackedContent(userId, event) : null;
   if (!event || note?.kind !== 1)
     throw new Response("Original note unavailable", { status: 404 });
 
   const preview = buildContentPreview(note.kind, note.contentExcerpt);
+  const queue = originalNoteQueue(userId, note);
+  const title = preview.caption || preview.label;
+  if (format === "queue") {
+    if (!queue)
+      throw new Response("Original queue note unavailable", { status: 404 });
+    const { subjectWarning, ...evidence } = await loadQueueEvidence(
+      userId,
+      pubkey,
+      queue.id,
+      event,
+      hours === "1" ? 1 : hours === "168" ? 168 : 24,
+      metric,
+      cursor
+    );
+    return {
+      event,
+      hours,
+      metric,
+      format,
+      title: subjectWarning ? "Content warning" : title,
+      queueName: queue.name,
+      ...evidence,
+    };
+  }
+
   const request = new URLSearchParams({ event, hours, metric, format });
   if (cursor) request.set("cursor", cursor);
   const response = await nostrmashRequest(
@@ -84,7 +214,9 @@ export async function loadContentCohort(
     hours,
     metric,
     format,
-    title: preview.caption || preview.label,
+    title,
+    queueName: queue?.name ?? null,
+    limited: false,
     cursor,
     previews,
     observed: null,
