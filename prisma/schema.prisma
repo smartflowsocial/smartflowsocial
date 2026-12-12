@@ -80,6 +80,7 @@ model User {
 
   analyticsWeeklyReviews AnalyticsWeeklyReview[]
   analyticsWeeklyArchives AnalyticsWeeklyArchive[]
+  analyticsWeeklyParticipation AnalyticsWeeklyParticipation[]
   analyticsWeeklyDismissals AnalyticsWeeklyDismissal[]
   analyticsFollowerObservations AnalyticsFollowerObservation[]
   analyticsFollowUps AnalyticsFollowUp[]
@@ -1728,6 +1729,24 @@ model AnalyticsWeeklyArchive {
   user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@id([userId, pubkey, startAt, endAt])
+  @@index([endAt])
+}
+
+model AnalyticsWeeklyParticipation {
+  userId         String
+  pubkey         String
+  startAt        DateTime
+  endAt          DateTime
+  lookback       Int
+  active         Int
+  returning      Int?
+  firstObserved  Int?
+  daily          Int[]
+  revisions      String[]
+  checkedAt      DateTime
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, pubkey, startAt, endAt, lookback], map: "AnalyticsWeeklyParticipation_pkey")
   @@index([endAt])
 }
 

@@ -41,9 +41,18 @@ vi.mock("~/features/analytics/data/follower-history.server", () => ({
   pruneFollowerHistory: vi.fn(),
   readFollowerHistory: vi.fn().mockResolvedValue([]),
 }));
-vi.mock("~/features/analytics/data/weekly-archive.server", () => ({
-  listWeeklyArchives: vi.fn(),
-  pruneWeeklyArchives: vi.fn(),
+vi.mock(
+  import("~/features/analytics/data/weekly-archive.server"),
+  async (original) => ({
+    ...(await original()),
+    listWeeklyArchives: vi.fn(),
+    pruneWeeklyArchives: vi.fn(),
+  })
+);
+vi.mock("~/features/analytics/data/weekly-participation.server", () => ({
+  readWeeklyParticipation: vi.fn().mockResolvedValue(null),
+  saveWeeklyParticipation: vi.fn(),
+  pruneWeeklyParticipation: vi.fn(),
 }));
 vi.mock("~/features/analytics/data/weekly-review-store.server", () => ({
   claimWeeklyAnalytics: vi.fn(),

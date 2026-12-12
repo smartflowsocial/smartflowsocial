@@ -23,6 +23,7 @@ import {
   pruneWeeklyArchives,
   WEEKLY_ARCHIVE_RETENTION_DAYS,
 } from "./data/weekly-archive.server";
+import { pruneWeeklyParticipation } from "./data/weekly-participation.server";
 import {
   findWeeklyReview,
   getAnalyticsUser,
@@ -55,6 +56,12 @@ import {
   recoverWeeklyHistory,
   weeklyHistoryFloor,
 } from "./weekly-history.server";
+import { parseParticipationLookback } from "./weekly-participation";
+import {
+  captureWeeklyParticipation,
+  loadWeeklyParticipation,
+  readParticipationLookback,
+} from "./weekly-participation.server";
 import {
   isFocus,
   supportByWork,
@@ -170,6 +177,13 @@ async function refreshWeeklyReview(
           { timeoutMs: 4800 }
         ),
       ]);
+      await captureWeeklyParticipation(
+        userId,
+        window,
+        data,
+        now,
+        new Date(+now - RETENTION_MS)
+      );
     }
   } catch (error) {
     logWarning("Weekly analytics refresh failed", {
@@ -221,9 +235,13 @@ export async function pruneAnalyticsHistory(now = new Date()) {
   await pruneFollowerHistory(
     new Date(now.getTime() - 180 * REFRESH_MAX_AGE_MS)
   );
-  await pruneWeeklyArchives(
-    new Date(now.getTime() - WEEKLY_ARCHIVE_RETENTION_DAYS * REFRESH_MAX_AGE_MS)
+  const archiveCutoff = new Date(
+    now.getTime() - WEEKLY_ARCHIVE_RETENTION_DAYS * REFRESH_MAX_AGE_MS
   );
+  await Promise.all([
+    pruneWeeklyArchives(archiveCutoff),
+    pruneWeeklyParticipation(archiveCutoff),
+  ]);
   return pruneWeeklyAnalyticsHistory(
     new Date(now.getTime() - RETENTION_MS),
     new Date(now.getTime() - RETENTION_MS - 8 * REFRESH_MAX_AGE_MS)
@@ -294,58 +312,36 @@ export async function loadBasicAnalytics(
 
 export type BasicAnalyticsView = Awaited<ReturnType<typeof loadBasicAnalytics>>;
 
-async function loadAudience(
-  userId: string,
-  account: AnalyticsAccount,
-  window: ReviewWindow,
+function reviewAudience(
   data: ReturnType<typeof parseWeeklyEvidence>,
-  includeComparison: boolean
+  previous: Array<ReturnType<typeof parseWeeklyEvidence>>
 ) {
   if (data?.conversations.count == null) return null;
-  let previousReplies = null;
-  if (includeComparison && data.conversations.status === "covered") {
-    const previousWindow = weeklyWindow(
-      window.timezone,
-      new Date(window.start * 1000)
-    );
-    const previous = await findWeeklyReview(userId, previousWindow, null, true);
-    const evidence = parseWeeklyEvidence(
-      previous?.evidence,
-      account.pubkey,
-      previousWindow
-    );
-    if (evidence?.conversations.status === "covered") {
-      previousReplies = evidence.conversations.items;
-    }
-  }
+  const comparable =
+    data.conversations.status === "covered" &&
+    previous.length > 0 &&
+    previous.every((week) => week?.conversations.status === "covered");
+  const previousReplies = comparable
+    ? previous.flatMap((week) => week?.conversations.items ?? [])
+    : null;
   return weeklyAudience(data.conversations.items, previousReplies);
 }
 
-async function readSupportParticipants(
-  userId: string,
-  account: AnalyticsAccount,
-  window: ReviewWindow,
-  current: NonNullable<ReturnType<typeof parseWeeklyEvidence>>
+function reviewSupportParticipants(
+  current: NonNullable<ReturnType<typeof parseWeeklyEvidence>>,
+  previous: Array<ReturnType<typeof parseWeeklyEvidence>>
 ) {
-  const previousWindow = weeklyWindow(
-    window.timezone,
-    new Date(window.start * 1000)
-  );
   const comparable =
-    current.support.status === "covered" && current.support_public_attribution;
-  const previous = comparable
-    ? await findWeeklyReview(userId, previousWindow, null, true)
+    current.support.status === "covered" &&
+    current.support_public_attribution &&
+    previous.length > 0 &&
+    previous.every(
+      (week) =>
+        week?.support_public_attribution && week.support.status === "covered"
+    );
+  const priorReceipts = comparable
+    ? previous.flatMap((week) => week?.support.items ?? [])
     : null;
-  const previousEvidence = parseWeeklyEvidence(
-    previous?.evidence,
-    account.pubkey,
-    previousWindow
-  );
-  const priorReceipts =
-    previousEvidence?.support_public_attribution &&
-    previousEvidence.support.status === "covered"
-      ? previousEvidence.support.items
-      : null;
   return {
     profile: {
       ...supportParticipants(current.support.items, priorReceipts),
@@ -409,19 +405,13 @@ async function loadSupportedWorks(
 
 async function loadWeeklySupport(
   userId: string,
-  account: AnalyticsAccount,
-  window: ReviewWindow,
   search: URLSearchParams,
   data: ReturnType<typeof parseWeeklyEvidence>,
+  previous: Array<ReturnType<typeof parseWeeklyEvidence>>,
   offset: number
 ) {
   if (data?.support.count == null) return null;
-  const { profile, priorReceipts } = await readSupportParticipants(
-    userId,
-    account,
-    window,
-    data
-  );
+  const { profile, priorReceipts } = reviewSupportParticipants(data, previous);
   const receipts = data.support.items;
   const works = await loadSupportedWorks(
     userId,
@@ -512,11 +502,21 @@ export async function loadWeeklyReview(
     Math.min(40, Number.parseInt(search.get("page") ?? "", 10) || 1)
   );
   const isHistorical = window.start < currentWindow.start;
-  const [hidden, past, archives] = await Promise.all([
+  const lookback = parseParticipationLookback(search.get("lookback"));
+  const [hidden, past, archives, previous] = await Promise.all([
     data ? listWeeklyDismissals(userId, window.start) : [],
     detail ? [] : listPreviousWeeklyReviews(userId, currentWindow.start),
     isHistorical && !data
       ? listWeeklyArchives(userId, account.pubkey, window.start, window.end)
+      : [],
+    data && (detail === "audience" || detail === "support")
+      ? readParticipationLookback(
+          userId,
+          account.pubkey,
+          window,
+          lookback,
+          new Date(+now - RETENTION_MS)
+        )
       : [],
   ]);
   const archive = archives.find(
@@ -529,8 +529,7 @@ export async function loadWeeklyReview(
   const dismissed = hidden.map((row) => row.candidate);
   const activities = data ? weeklyActivities(data, window) : [];
   const allReplies = data?.conversations.items ?? [];
-  const [audience, followers, finding, correction] = await Promise.all([
-    loadAudience(userId, account, window, data, detail === "audience"),
+  const [followers, finding, correction, participation] = await Promise.all([
     detail === "audience"
       ? readFollowerHistory(
           userId,
@@ -552,6 +551,18 @@ export async function loadWeeklyReview(
     detail === null && snapshot && data
       ? readWeeklyCorrection(userId, window, data, snapshot.capturedAt)
       : null,
+    detail === "audience"
+      ? loadWeeklyParticipation({
+          userId,
+          pubkey: account.pubkey,
+          window,
+          lookback,
+          data,
+          previous,
+          now,
+          pinned: search.has("review"),
+        })
+      : null,
   ]);
   const { lead, decision } = finding;
   const root = search.get("thread");
@@ -564,7 +575,7 @@ export async function loadWeeklyReview(
   const offset = (page - 1) * PAGE_SIZE;
   const support =
     detail === "support"
-      ? await loadWeeklySupport(userId, account, window, search, data, offset)
+      ? await loadWeeklySupport(userId, search, data, previous, offset)
       : null;
   const thread = root
     ? (activities.find(
@@ -581,7 +592,9 @@ export async function loadWeeklyReview(
       label: weeklyWindow(row.timezone, row.endAt).label,
     })),
     detail,
-    audience,
+    lookback,
+    participation,
+    audience: reviewAudience(data, detail === "audience" ? previous : []),
     followers: followers.map((row) => ({
       count: row.count,
       checkedAt: row.checkedAt.toISOString(),

@@ -298,6 +298,7 @@ export default function DashboardAnalyticsRoute() {
         period: weekly?.dates.from ?? navigation.period,
         range: weekly?.dates ?? navigation.range,
         review: weekly?.snapshot ?? null,
+        lookback: weekly?.lookback ?? null,
       }}
       view={weekly?.detail ?? (weekly ? "" : navigation.view)}
       profile={formatNpubShort(navigation.pubkey)}
