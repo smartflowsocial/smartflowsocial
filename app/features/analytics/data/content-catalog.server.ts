@@ -71,6 +71,19 @@ export function listContentAcks(userId: string, eventId: string) {
   });
 }
 
+export async function listRecentReuses(userId: string, eventIds: string[]) {
+  if (!eventIds.length) return [];
+  return prisma.$queryRaw<Array<{ eventId: string; publishedAt: Date }>>`
+    SELECT source."nostrEventId" AS "eventId", MAX(copy."publishedAt") AS "publishedAt"
+    FROM "Post" source
+    JOIN "PostReuse" r ON r."sourceId" = source.id OR r."originalId" = source.id
+    JOIN "Post" copy ON copy.id = r."copyId" AND copy."userId" = source."userId"
+    WHERE source."userId" = ${userId} AND source."nostrEventId" IN (${Prisma.join(eventIds)})
+      AND copy."currentState" = 'PUBLISHED' AND copy."publishedAt" IS NOT NULL
+    GROUP BY source."nostrEventId"
+  `;
+}
+
 export function linkAnalyticsDraft(
   userId: string,
   draftId: string,

@@ -1031,6 +1031,9 @@ model Post {
   draftGroup              DraftGroup?  @relation(fields: [draftGroupId], references: [id], onDelete: SetNull)
   trackedAuthorEvents     TrackedAuthorEvent[] @relation("TrackedAuthorEventPost")
   analyticsFollowUp       AnalyticsFollowUp?
+  reuseOrigin             PostReuse?            @relation("PostReuseCopy")
+  directReuses            PostReuse[]           @relation("PostReuseSource")
+  descendantReuses        PostReuse[]           @relation("PostReuseOriginal")
   postPerformanceObservations PostPerformanceObservation[] @relation("PerformanceObservationPost")
   postPerformanceLatests  PostPerformanceLatest[] @relation("PerformanceLatestPost")
 
@@ -1146,6 +1149,18 @@ model LongFormPost {
   @@index([userId, scheduledAtUtc])
   @@index([queueTypeId, queueHoldStatus, scheduledAtUtc])
   @@index([publishedAt])
+}
+
+model PostReuse {
+  copyId     String @id
+  sourceId   String
+  originalId String
+  copy       Post   @relation("PostReuseCopy", fields: [copyId], references: [id], onDelete: Cascade)
+  source     Post   @relation("PostReuseSource", fields: [sourceId], references: [id], onDelete: Cascade)
+  original   Post   @relation("PostReuseOriginal", fields: [originalId], references: [id], onDelete: Cascade)
+
+  @@index([sourceId])
+  @@index([originalId])
 }
 
 model DraftVersion {

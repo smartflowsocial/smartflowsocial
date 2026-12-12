@@ -8,6 +8,9 @@ import {
 } from "./content-catalog";
 import {
   loadContentIdeas,
+  loadRisingContentTopics,
+} from "./content-ideas.server";
+import {
   readContentDistribution,
   readContentMilestones,
   readContentPostAge,
@@ -71,6 +74,7 @@ export interface PostAnalyticsPageData {
   queues: Awaited<ReturnType<typeof listContentQueues>>;
   hasMore: boolean;
   ideas: Awaited<ReturnType<typeof loadContentIdeas>>;
+  risingTopics: Awaited<ReturnType<typeof loadRisingContentTopics>>;
   showIdeas: boolean;
   selectionMissing: boolean;
   history: {
@@ -161,20 +165,22 @@ export async function loadPostAnalyticsPage(args: {
 }): Promise<PostAnalyticsPageData> {
   const filters = args.filters ?? readContentFilters(new URLSearchParams());
   const range = contentDateRange(args.timezone ?? null, filters);
-  const [page, notesChecked, selected, queues, ideas] = await Promise.all([
-    listContentPage(
-      args.userId,
-      filters,
-      undefined,
-      range?.error ? null : range
-    ),
-    notesBackfillComplete(args.userId),
-    args.selectedEventId
-      ? getTrackedContent(args.userId, args.selectedEventId)
-      : null,
-    listContentQueues(args.userId),
-    args.ideasPubkey ? loadContentIdeas(args.ideasPubkey) : null,
-  ]);
+  const [page, notesChecked, selected, queues, ideas, risingTopics] =
+    await Promise.all([
+      listContentPage(
+        args.userId,
+        filters,
+        undefined,
+        range?.error ? null : range
+      ),
+      notesBackfillComplete(args.userId),
+      args.selectedEventId
+        ? getTrackedContent(args.userId, args.selectedEventId)
+        : null,
+      listContentQueues(args.userId),
+      args.ideasPubkey ? loadContentIdeas(args.userId, args.ideasPubkey) : null,
+      args.ideasPubkey ? loadRisingContentTopics(args.ideasPubkey) : null,
+    ]);
   const notes = page.slice(0, CONTENT_PAGE_SIZE);
   const previews = args.pubkey
     ? readContentPreviews(
@@ -282,6 +288,7 @@ export async function loadPostAnalyticsPage(args: {
     queues,
     hasMore: page.length > CONTENT_PAGE_SIZE,
     ideas,
+    risingTopics,
     showIdeas: Boolean(args.ideasPubkey),
     selectionMissing: Boolean(args.selectedEventId && !selected),
     history,

@@ -149,6 +149,7 @@ export class RecyclePostUseCase {
         queueTypeId,
         hashTagPresetId: originalPost.hashTagPresetId,
         isRecyclable: originalPost.isRecyclable, // Inherit recyclable status
+        recycledFromPostId: originalPost.id,
         signedEvent: originalPost.signedEvent as unknown as
           SignedEvent | undefined,
         nostrEvent: originalPost.nostrEvent as unknown as

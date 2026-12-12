@@ -103,6 +103,11 @@ still display its saved review. A week with no saved evidence remains unavailabl
 - **Comparable notes** reads the full covered same-author cohort from NostrMash’s saved fixed-age
   checkpoints. It shows the eligible sample and uncovered exclusions, and opens metric-sorted
   evidence in pages. The median and middle half require ten eligible original notes.
+- **Posts to revisit** pairs NostrMash’s public engagement ranking with the most recent published
+  SmartFlow recycle recorded for that source. New copies record their source when the draft or queue
+  item is created. Only completed publications appear as reuse. Older copies without a recorded
+  source omit the date. Rising topics intersect the profile’s recent topics with NostrMash’s
+  emerging hashtags and show the distinct posting accounts on one completed UTC day.
 - Post history labels lifetime totals with their recording time and source. If a newer attempt has
   yet to replace the saved totals, its timestamp appears separately. The collection sweep keeps the
   last usable totals through a source outage.

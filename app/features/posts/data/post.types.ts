@@ -28,6 +28,7 @@ export interface CreatePostData {
   repost?: boolean;
   isQuotedPost?: boolean;
   isRecyclable?: boolean;
+  recycledFromPostId?: string;
   hashTagPresetId?: string | null;
   /** Idempotency key for post creation */
   creationIdempotencyKey?: string;

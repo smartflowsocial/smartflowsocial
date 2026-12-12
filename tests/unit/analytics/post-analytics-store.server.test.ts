@@ -194,7 +194,6 @@ vi.mock("~/features/analytics/content-insights.server", () => ({
   readContentDistribution: vi
     .fn()
     .mockResolvedValue({ sends: [], sightings: null }),
-  loadContentIdeas: vi.fn(),
   readContentMilestones: vi.fn(),
   readContentPostAge: vi.fn().mockResolvedValue(null),
   readContentReactionBreakdown: vi.fn().mockResolvedValue(null),
