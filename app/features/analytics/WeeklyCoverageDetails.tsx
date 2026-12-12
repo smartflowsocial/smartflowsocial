@@ -1,7 +1,7 @@
 import { Info } from "lucide-react";
-import { Link } from "react-router";
 
 import { metricGuideUrl } from "./AnalyticsMetricGuide";
+import { AnalyticsLink } from "./AnalyticsNavigation";
 import type { WeeklyProvenance } from "./weekly-coverage";
 import type { WeeklyTotals } from "./weekly-review";
 
@@ -83,12 +83,12 @@ export function WeeklyCoverageDetails({
             </div>
           </dl>
         ) : null}
-        <Link
+        <AnalyticsLink
           to={`${metricGuideUrl}#weekly`}
           className="text-link focus-ring inline-flex min-h-11 items-center text-sm"
         >
           How weekly metrics are counted
-        </Link>
+        </AnalyticsLink>
       </div>
     </details>
   );

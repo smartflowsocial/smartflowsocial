@@ -1,9 +1,10 @@
 import { ArrowLeft, ArrowRight, MessageCircle, Quote } from "lucide-react";
-import { Form, Link } from "react-router";
+import { Form } from "react-router";
 
 import { PageHeader } from "~/components/layout/PageHeader";
 import { Button } from "~/components/ui/button";
 
+import { AnalyticsLink } from "./AnalyticsNavigation";
 import type { ResurfacedConversationsView } from "./resurfaced-conversations.server";
 
 const analytics = "/dashboard/analytics";
@@ -32,12 +33,12 @@ export function AnalyticsResurfacedPage({
   });
   return (
     <div className="mx-auto max-w-6xl space-y-5 px-4 py-6">
-      <Link
+      <AnalyticsLink
         to={`${analytics}?view=conversations`}
         className="text-link focus-ring inline-flex min-h-11 items-center gap-2 text-sm"
       >
         <ArrowLeft size={16} aria-hidden /> Conversations
-      </Link>
+      </AnalyticsLink>
       <PageHeader
         title="New activity on older work"
         subtitle="Find earlier notes and articles receiving new public replies or quotes."
@@ -126,12 +127,12 @@ export function AnalyticsResurfacedPage({
                       >
                         Open conversation
                       </a>
-                      <Link
+                      <AnalyticsLink
                         className="text-link focus-ring inline-flex min-h-11 items-center gap-2 text-sm font-medium"
                         to={`${analytics}?view=content&event=${work.id}`}
                       >
                         Post history <ArrowRight size={16} aria-hidden />
-                      </Link>
+                      </AnalyticsLink>
                     </div>
                     <details>
                       <summary className="focus-ring flex min-h-11 cursor-pointer items-center text-sm font-medium">

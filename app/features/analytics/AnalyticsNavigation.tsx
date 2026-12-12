@@ -1,0 +1,164 @@
+import { createContext, useContext, type ReactNode } from "react";
+import { Form, Link, type LinkProps } from "react-router";
+
+import { Button } from "~/components/ui/button";
+import { cn } from "~/lib/utils";
+
+export const analyticsPath = "/dashboard/analytics";
+
+interface AnalyticsScope {
+  period: string | null;
+  range: { from: string; to: string } | null;
+  review: string | null;
+}
+
+const AnalyticsScopeContext = createContext<AnalyticsScope | null>(null);
+const weeklyViews = new Set(["", "audience", "conversations", "support"]);
+const dateViews = new Set([
+  "content",
+  "recycle",
+  "publishing",
+  "engagement",
+  "conversation-activity",
+  "resurfaced",
+]);
+const sections = [
+  ["", "Overview"],
+  ["audience", "Audience"],
+  ["conversations", "Conversations"],
+  ["support", "Support"],
+  ["content", "Content"],
+  ["publishing", "Publishing"],
+] as const;
+const parentView: Readonly<Record<string, string | undefined>> = {
+  "conversation-activity": "conversations",
+  resurfaced: "conversations",
+  series: "audience",
+  trends: "audience",
+  compare: "content",
+  recycle: "content",
+  patterns: "content",
+  engagement: "content",
+};
+
+export function AnalyticsPeriodField() {
+  const scope = useContext(AnalyticsScopeContext);
+  return scope?.period ? (
+    <input type="hidden" name="period" value={scope.period} />
+  ) : null;
+}
+
+export function AnalyticsLink({
+  to,
+  ...props
+}: Omit<LinkProps, "to"> & { to: string }) {
+  const scope = useContext(AnalyticsScopeContext);
+  const url = new URL(to, "https://analytics.invalid");
+  if (scope && url.pathname === analyticsPath) {
+    const view = url.searchParams.get("view") ?? "";
+    const { searchParams } = url;
+    if (scope.period && !searchParams.has("period")) {
+      searchParams.set("period", scope.period);
+    }
+    if (
+      scope.review &&
+      weeklyViews.has(view) &&
+      searchParams.get("period") === scope.period &&
+      !searchParams.has("review")
+    ) {
+      searchParams.set("review", scope.review);
+    }
+    if (
+      scope.range &&
+      dateViews.has(view) &&
+      !searchParams.has("from") &&
+      !searchParams.has("to")
+    ) {
+      searchParams.set("from", scope.range.from);
+      searchParams.set("to", scope.range.to);
+    }
+    return <Link to={`${url.pathname}${url.search}${url.hash}`} {...props} />;
+  }
+  return <Link to={to} {...props} />;
+}
+
+export function AnalyticsNavigation({
+  scope,
+  view,
+  profile,
+  timezone,
+  weeks,
+  children,
+}: {
+  scope: AnalyticsScope;
+  view: string;
+  profile: string;
+  timezone: string;
+  weeks: Array<{ from: string; label: string }>;
+  children: ReactNode;
+}) {
+  const section = parentView[view] ?? view;
+  return (
+    <AnalyticsScopeContext.Provider value={scope}>
+      <div className="mx-auto w-full max-w-6xl px-4 pt-3">
+        <nav
+          aria-label="Analytics sections"
+          className="border-border flex gap-1 overflow-x-auto border-b"
+        >
+          {sections.map(([key, title]) => (
+            <AnalyticsLink
+              key={key}
+              to={key ? `${analyticsPath}?view=${key}` : analyticsPath}
+              aria-current={section === key ? "page" : undefined}
+              className={cn(
+                "focus-ring inline-flex min-h-11 shrink-0 items-center rounded-t-md border-b-2 px-3 text-sm font-medium",
+                section === key
+                  ? "border-primary text-primary"
+                  : "text-muted hover:text-foreground border-transparent"
+              )}
+            >
+              {title}
+            </AnalyticsLink>
+          ))}
+        </nav>
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+          <p className="text-muted text-xs">
+            {profile} · {timezone}
+          </p>
+          {weeklyViews.has(view) ? (
+            <Form
+              method="get"
+              action={analyticsPath}
+              className="flex max-w-full min-w-0 items-center gap-2"
+            >
+              {view ? <input type="hidden" name="view" value={view} /> : null}
+              <label className="sr-only" htmlFor="analytics-period">
+                Review week
+              </label>
+              <select
+                className="border-border bg-surface focus-ring min-h-11 min-w-0 flex-1 rounded-lg border px-2 text-sm"
+                id="analytics-period"
+                name="period"
+                key={scope.period}
+                defaultValue={scope.period ?? ""}
+              >
+                {weeks[0]?.from === scope.period ? null : (
+                  <option value="">Latest completed week</option>
+                )}
+                {weeks.map(({ from, label }) => (
+                  <option key={from} value={from}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+              <Button type="submit" variant="outline" className="min-h-11">
+                Apply week
+              </Button>
+            </Form>
+          ) : null}
+        </div>
+      </div>
+      {children}
+    </AnalyticsScopeContext.Provider>
+  );
+}

@@ -14,6 +14,7 @@ import { Button } from "~/components/ui/button";
 import { formatNpubShort } from "~/lib/nostr-conversion";
 import { cn } from "~/lib/utils";
 
+import { AnalyticsLink } from "./AnalyticsNavigation";
 import type { Activity, Family, Reply } from "./weekly-review";
 import type {
   BasicAnalyticsView,
@@ -47,7 +48,7 @@ function sectionUrl(
   page = 1,
   thread?: string
 ) {
-  const params = new URLSearchParams({ view: family });
+  const params = new URLSearchParams({ view: family, period: data.dates.from });
   if (data.snapshot) params.set("review", data.snapshot);
   if (thread) params.set("thread", thread);
   if (page > 1) params.set("page", String(page));
@@ -454,50 +455,39 @@ function WeeklyEvidencePage({
     else groupedReplies.set(reply.root, [reply]);
   }
   const title = support ? "Support" : "Conversations";
-  const date = new Intl.DateTimeFormat("sv-SE", {
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    timeZone: data.window.timezone,
-  });
-  const activityScope = new URLSearchParams({
-    from: date.format(data.window.start * 1000),
-    to: date.format((data.window.end - 1) * 1000),
-  });
-  const overview =
-    data.isHistorical && data.snapshot
-      ? `${ANALYTICS_PATH}?review=${data.snapshot}`
-      : ANALYTICS_PATH;
+  const activityScope = new URLSearchParams(data.dates);
   return (
     <section className="space-y-4">
-      <Link
-        to={overview}
+      <AnalyticsLink
+        to={ANALYTICS_PATH}
         className="text-link focus-ring inline-flex min-h-11 items-center gap-2 text-sm"
         viewTransition
       >
         <ArrowLeft aria-hidden size={16} /> Weekly review
-      </Link>
+      </AnalyticsLink>
       <h2 className="text-h2">{data.thread?.name ?? title}</h2>
       <ReviewSource data={data} />
       <EvidenceChart data={data} section={section} />
       {support ? null : (
         <div className="flex flex-wrap gap-x-4">
-          <Link
+          <AnalyticsLink
             className="text-link focus-ring inline-flex min-h-11 items-center gap-2 text-sm"
             to={`${ANALYTICS_PATH}?view=conversation-activity&${activityScope}`}
           >
             Browse mentions, quotes and your replies{" "}
             <ArrowRight size={16} aria-hidden />
-          </Link>
-          <Link
+          </AnalyticsLink>
+          <AnalyticsLink
             className="text-link focus-ring inline-flex min-h-11 items-center gap-2 text-sm"
             to={`${ANALYTICS_PATH}?view=resurfaced&${activityScope}`}
           >
             New activity on older work <ArrowRight size={16} aria-hidden />
-          </Link>
+          </AnalyticsLink>
         </div>
       )}
-      {status !== "covered" && status !== "observed" ? (
+      {data.archivedAt ? (
+        <ArchivedEvidence data={data} section={section} />
+      ) : status !== "covered" && status !== "observed" ? (
         <p>{coverageText(status)}</p>
       ) : support ? (
         <>
@@ -662,6 +652,31 @@ function WeeklyEvidencePage({
   );
 }
 
+function ArchivedEvidence({
+  data,
+  section,
+}: {
+  data: WeeklyReviewView;
+  section: Family;
+}) {
+  const total =
+    section === "support"
+      ? data.receiptCount === null || data.sats === null
+        ? null
+        : `${measure(data.sats, "sat")} across ${measure(data.receiptCount, "indexed receipt")}`
+      : data.replyCount === null
+        ? null
+        : measure(data.replyCount, replyNoun, repliesNoun);
+  return (
+    <div className="border-border bg-surface space-y-1 rounded-xl border p-4">
+      {total ? <p className="font-medium">{total}</p> : null}
+      <p className="text-muted text-sm">
+        Archived totals · Detailed evidence has expired.
+      </p>
+    </div>
+  );
+}
+
 function IndexedFollowers({ data }: { data: WeeklyReviewView }) {
   const latest = data.followers.at(-1);
   const first = data.followers[0];
@@ -716,33 +731,29 @@ function IndexedFollowers({ data }: { data: WeeklyReviewView }) {
 }
 
 function AudiencePage({ data }: { data: WeeklyReviewView }) {
-  const overview =
-    data.isHistorical && data.snapshot
-      ? `${ANALYTICS_PATH}?review=${data.snapshot}`
-      : ANALYTICS_PATH;
   return (
     <section className="space-y-4">
-      <Link
-        to={overview}
+      <AnalyticsLink
+        to={ANALYTICS_PATH}
         className="text-link focus-ring inline-flex min-h-11 items-center gap-2 text-sm"
       >
         <ArrowLeft size={16} aria-hidden /> Weekly review
-      </Link>
+      </AnalyticsLink>
       <h2 className="text-h2">Audience</h2>
       <ReviewSource data={data} />
       <IndexedFollowers data={data} />
-      <Link
+      <AnalyticsLink
         className="text-link focus-ring inline-flex min-h-11 items-center gap-2 text-sm"
         to={`${ANALYTICS_PATH}?view=series`}
       >
         Participation by series <ArrowRight size={16} aria-hidden />
-      </Link>
-      <Link
+      </AnalyticsLink>
+      <AnalyticsLink
         className="text-link focus-ring inline-flex min-h-11 items-center gap-2 text-sm"
         to={`${ANALYTICS_PATH}?view=trends`}
       >
         Compare participation across weeks <ArrowRight size={16} aria-hidden />
-      </Link>
+      </AnalyticsLink>
       {data.audience ? (
         <>
           <dl className="border-border bg-surface grid gap-3 rounded-xl border p-4 sm:grid-cols-3">
@@ -781,6 +792,11 @@ function AudiencePage({ data }: { data: WeeklyReviewView }) {
             Read the conversations <ArrowRight size={16} aria-hidden />
           </Link>
         </>
+      ) : data.archivedAt ? (
+        <p className="text-muted text-sm">
+          Detailed participation has expired for this week. Account trends shows
+          its archived totals.
+        </p>
       ) : (
         <p>{coverageText(data.conversations)}</p>
       )}
@@ -822,16 +838,20 @@ function WeeklyReviewStatus({ data }: { data: WeeklyReviewView }) {
       )}
     >
       <h2 className="text-h3">
-        {data.reviewState === "pending"
-          ? "Weekly measurements pending"
-          : data.hasHidden
-            ? "Findings hidden"
-            : "No standout this week"}
+        {data.archivedAt
+          ? "Archived weekly totals"
+          : data.reviewState === "pending"
+            ? "Weekly measurements pending"
+            : data.hasHidden
+              ? "Findings hidden"
+              : "No standout this week"}
       </h2>
       <p className="text-muted mb-2 text-sm">
-        {data.reviewState === "pending"
-          ? "Any saved measurements appear below with their last check."
-          : "Open Conversations or Support to inspect the week."}
+        {data.archivedAt
+          ? "Available totals appear below with their last check."
+          : data.reviewState === "pending"
+            ? "Any saved measurements appear below with their last check."
+            : "Open Conversations or Support to inspect the week."}
       </p>
       <ReviewSource data={data} />
     </section>
@@ -846,11 +866,6 @@ export function WeeklyAnalyticsPage({ data }: { data: WeeklyReviewView }) {
       <PageHeader
         title="Analytics"
         subtitle={`Weekly review · ${data.window.label} · ${data.window.timezone}`}
-        meta={
-          <span className="text-muted text-xs">
-            {formatNpubShort(data.pubkey)}
-          </span>
-        }
       />
       {data.detail === "audience" ? (
         <AudiencePage data={data} />
@@ -876,37 +891,37 @@ export function WeeklyAnalyticsPage({ data }: { data: WeeklyReviewView }) {
           <EvidenceLinks data={data} />
           <WeeklyCoverageDetails totals={data} provenance={data.provenance} />
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <Link
+            <AnalyticsLink
               className="text-link focus-ring inline-flex min-h-11 items-center gap-2 text-sm font-medium"
               to={`${ANALYTICS_PATH}?view=trends`}
             >
               Account trends <ArrowRight size={16} aria-hidden />
-            </Link>
-            <Link
+            </AnalyticsLink>
+            <AnalyticsLink
               className="text-link focus-ring inline-flex min-h-11 items-center gap-2 text-sm font-medium"
               to={`${ANALYTICS_PATH}?view=engagement`}
             >
               Engagement over time <ArrowRight size={16} aria-hidden />
-            </Link>
-            <Link
+            </AnalyticsLink>
+            <AnalyticsLink
               className="text-link focus-ring inline-flex min-h-11 items-center gap-2 text-sm font-medium"
               to={`${ANALYTICS_PATH}?view=content`}
               viewTransition
             >
               Content and post history <ArrowRight aria-hidden size={16} />
-            </Link>
-            <Link
+            </AnalyticsLink>
+            <AnalyticsLink
               className="text-link focus-ring inline-flex min-h-11 items-center gap-2 text-sm font-medium"
               to="/dashboard/analytics?view=publishing"
             >
               Publishing &amp; distribution <ArrowRight aria-hidden size={16} />
-            </Link>
-            <Link
+            </AnalyticsLink>
+            <AnalyticsLink
               className="text-link focus-ring inline-flex min-h-11 items-center gap-2 text-sm font-medium"
               to="/dashboard/analytics?view=patterns"
             >
               Topics &amp; timing <ArrowRight aria-hidden size={16} />
-            </Link>
+            </AnalyticsLink>
             {data.isHistorical ? null : (
               <ReviewFeedback key={data.lead?.id} data={data} />
             )}

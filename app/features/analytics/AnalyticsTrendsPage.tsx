@@ -1,9 +1,10 @@
 import { ArrowLeft } from "lucide-react";
-import { Form, Link, useNavigation } from "react-router";
+import { Form, useNavigation } from "react-router";
 
 import { PageHeader } from "~/components/layout/PageHeader";
 import { Button } from "~/components/ui/button";
 
+import { AnalyticsLink, AnalyticsPeriodField } from "./AnalyticsNavigation";
 import type { WeeklyRecovery } from "./weekly-history.server";
 import type { loadAnalyticsTrends } from "./weekly-review.server";
 
@@ -66,12 +67,12 @@ function WeeklySeries({
             <li className="grid gap-1" key={label}>
               <div className="flex flex-wrap items-baseline justify-between gap-x-3 text-sm">
                 {id ? (
-                  <Link
+                  <AnalyticsLink
                     className="text-link focus-ring"
-                    to={`${path}?view=${detail}&review=${id}`}
+                    to={`${path}?${new URLSearchParams({ view: detail, review: id, period: week.period })}`}
                   >
                     {label}
-                  </Link>
+                  </AnalyticsLink>
                 ) : (
                   <span>{label}</span>
                 )}
@@ -117,12 +118,12 @@ export function AnalyticsTrendsPage({
   const checking = navigation.formData?.get("intent") === "recover-history";
   return (
     <div className="mx-auto w-full max-w-6xl space-y-4 px-4 py-6">
-      <Link
+      <AnalyticsLink
         to={path}
         className="text-link focus-ring inline-flex min-h-11 items-center gap-2 text-sm"
       >
         <ArrowLeft size={16} aria-hidden /> Weekly review
-      </Link>
+      </AnalyticsLink>
       <PageHeader
         title="Account trends"
         subtitle={`Completed weeks · ${data.timezone}`}
@@ -130,6 +131,7 @@ export function AnalyticsTrendsPage({
       <div className="flex flex-wrap items-end justify-between gap-3">
         <Form method="get" className="flex flex-wrap items-end gap-3">
           <input type="hidden" name="view" value="trends" />
+          <AnalyticsPeriodField />
           <label className="text-sm">
             Compare
             <select
@@ -148,18 +150,23 @@ export function AnalyticsTrendsPage({
             Apply
           </Button>
         </Form>
-        <Form method="post" action={`${path}?view=trends&weeks=${data.length}`}>
-          <Button
-            type="submit"
-            name="intent"
-            value="recover-history"
-            className="min-h-11"
-            variant="outline"
-            disabled={checking}
+        {data.isHistorical ? null : (
+          <Form
+            method="post"
+            action={`${path}?view=trends&weeks=${data.length}${data.period ? `&period=${data.period}` : ""}`}
           >
-            {checking ? "Checking history…" : "Recover earlier weeks"}
-          </Button>
-        </Form>
+            <Button
+              type="submit"
+              name="intent"
+              value="recover-history"
+              className="min-h-11"
+              variant="outline"
+              disabled={checking}
+            >
+              {checking ? "Checking history…" : "Recover earlier weeks"}
+            </Button>
+          </Form>
+        )}
       </div>
       <p className="text-muted text-sm">
         SmartFlow checks up to three prior weeks while NostrMash retains the
@@ -186,7 +193,11 @@ export function AnalyticsTrendsPage({
         />
       </div>
       <section className="border-border bg-surface space-y-3 rounded-xl border p-4">
-        <h2 className="text-h3">Who came back last week</h2>
+        <h2 className="text-h3">
+          {data.isHistorical
+            ? "Who came back in the selected week"
+            : "Who came back last week"}
+        </h2>
         <p className="text-muted text-sm">
           Returning accounts also replied or sent public support in at least one
           of the preceding {data.comparisonLength - 1}{" "}

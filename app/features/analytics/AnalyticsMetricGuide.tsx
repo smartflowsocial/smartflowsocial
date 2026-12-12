@@ -1,8 +1,8 @@
 import { ArrowLeft } from "lucide-react";
-import { Link } from "react-router";
 
 import { PageHeader } from "~/components/layout/PageHeader";
 
+import { AnalyticsLink } from "./AnalyticsNavigation";
 import type { MetricDictionary } from "./metric-dictionary.server";
 
 const groups = [
@@ -27,12 +27,12 @@ export function AnalyticsMetricGuide({
 }) {
   return (
     <div className="mx-auto w-full max-w-5xl space-y-5 px-4 py-6">
-      <Link
+      <AnalyticsLink
         to="/dashboard/analytics"
         className="text-link focus-ring inline-flex min-h-11 items-center gap-2 text-sm"
       >
         <ArrowLeft size={16} aria-hidden /> Analytics
-      </Link>
+      </AnalyticsLink>
       <PageHeader title="How Analytics counts" />
       {dictionary ? (
         <>

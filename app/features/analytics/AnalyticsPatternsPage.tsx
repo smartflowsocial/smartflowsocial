@@ -1,9 +1,10 @@
 import { ArrowLeft, ArrowRight } from "lucide-react";
-import { Form, Link } from "react-router";
+import { Form } from "react-router";
 
 import { PageHeader } from "~/components/layout/PageHeader";
 import { Button } from "~/components/ui/button";
 
+import { AnalyticsLink, AnalyticsPeriodField } from "./AnalyticsNavigation";
 import type { ContentPatternsView } from "./content-patterns.server";
 
 const count = new Intl.NumberFormat();
@@ -68,24 +69,25 @@ function TimeDistribution({
 export function AnalyticsPatternsPage({ data }: { data: ContentPatternsView }) {
   return (
     <div className="mx-auto max-w-6xl space-y-5 px-4 py-6">
-      <Link
+      <AnalyticsLink
         to="/dashboard/analytics"
         className="text-link focus-ring inline-flex min-h-11 items-center gap-2 text-sm"
       >
         <ArrowLeft size={16} aria-hidden /> Weekly review
-      </Link>
+      </AnalyticsLink>
       <PageHeader
         title="Topics & timing"
         subtitle="Public activity indexed by NostrMash."
       />
-      <Link
+      <AnalyticsLink
         to="/dashboard/analytics?view=engagement"
         className="text-link focus-ring inline-flex min-h-11 items-center gap-2 text-sm font-medium"
       >
         Engagement over time <ArrowRight size={16} aria-hidden />
-      </Link>
+      </AnalyticsLink>
       <Form method="get" className="flex flex-wrap items-end gap-3">
         <input type="hidden" name="view" value="patterns" />
+        <AnalyticsPeriodField />
         <label className="text-sm">
           Window
           <select
@@ -133,25 +135,25 @@ export function AnalyticsPatternsPage({ data }: { data: ContentPatternsView }) {
       </div>
       <nav aria-label="Your indexed topics" className="flex flex-wrap gap-2">
         {data.topics?.map((topic) => (
-          <Link
+          <AnalyticsLink
             className="border-border focus-ring inline-flex min-h-11 items-center rounded-lg border px-3 text-sm"
             key={topic.hashtag}
             to={`/dashboard/analytics?view=patterns&window=${data.window}&topic=${encodeURIComponent(topic.hashtag)}`}
           >
             #{topic.hashtag} · {count.format(topic.usage_count)} notes
-          </Link>
+          </AnalyticsLink>
         ))}
       </nav>
       {data.topic ? (
         <section className="border-border space-y-3 rounded-xl border p-4">
           <h2 className="text-h3">#{data.topic}</h2>
-          <Link
+          <AnalyticsLink
             to={`/dashboard/analytics?view=series&topic=${encodeURIComponent(data.topic)}`}
             className="text-link focus-ring inline-flex min-h-11 items-center gap-2 text-sm"
           >
             See participation across this series{" "}
             <ArrowRight size={16} aria-hidden />
-          </Link>
+          </AnalyticsLink>
           {data.group ? (
             <>
               <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">

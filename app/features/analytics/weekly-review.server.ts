@@ -63,7 +63,12 @@ import {
   type ReviewWindow,
   type SupportRank,
 } from "./weekly-review";
-import { earlierWeeklyWindows, weeklyWindow } from "./weekly-window.server";
+import {
+  earlierWeeklyWindows,
+  selectedAnalyticsWeek,
+  weeklyDates,
+  weeklyWindow,
+} from "./weekly-window.server";
 
 const hex = z.string().regex(/^[0-9a-f]{64}$/);
 const instant = z.int().nonnegative();
@@ -442,6 +447,40 @@ async function loadWeeklySupport(
   };
 }
 
+async function readWeeklyReviewScope(
+  userId: string,
+  account: AnalyticsAccount,
+  search: URLSearchParams,
+  now: Date
+) {
+  const currentWindow = weeklyWindow(account.timezone, now);
+  const selected = selectedAnalyticsWeek(
+    account.timezone,
+    search.get("period"),
+    now
+  );
+  let window = selected?.window ?? currentWindow;
+  const review = search.get("review");
+  const snapshot = review
+    ? await findWeeklyReview(userId, window, review, true)
+    : window.start === currentWindow.start
+      ? await findCurrentWeeklyReview(userId, account, window, now)
+      : window.end * 1000 >= +now - RETENTION_MS
+        ? await findWeeklyReview(userId, window, null, true)
+        : null;
+  if (snapshot && review) {
+    window = weeklyWindow(snapshot.timezone, snapshot.endAt);
+  }
+  const data = parseWeeklyEvidence(snapshot?.evidence, account.pubkey, window);
+  if (
+    review &&
+    (!data || !snapshot || snapshot.endAt.getTime() < +now - RETENTION_MS)
+  ) {
+    throw new Response("Weekly review unavailable", { status: 404 });
+  }
+  return { currentWindow, window, snapshot, data };
+}
+
 export async function loadWeeklyReview(
   userId: string,
   account: AnalyticsAccount,
@@ -450,9 +489,12 @@ export async function loadWeeklyReview(
 ) {
   if (!account.paid)
     throw new Response("Paid Analytics required", { status: 403 });
-  const currentWindow = weeklyWindow(account.timezone, now);
-  let window = currentWindow;
-  const review = search.get("review");
+  const { currentWindow, window, snapshot, data } = await readWeeklyReviewScope(
+    userId,
+    account,
+    search,
+    now
+  );
   const section = search.get("view");
   const detail: Family | "audience" | null =
     section === "support" ||
@@ -464,19 +506,17 @@ export async function loadWeeklyReview(
     1,
     Math.min(40, Number.parseInt(search.get("page") ?? "", 10) || 1)
   );
-  const snapshot = review
-    ? await findWeeklyReview(userId, window, review, true)
-    : await findCurrentWeeklyReview(userId, account, window, now);
-  if (review && !snapshot)
-    throw new Response("Weekly review unavailable", { status: 404 });
-  if (snapshot && review)
-    window = weeklyWindow(snapshot.timezone, snapshot.endAt);
   const isHistorical = window.start < currentWindow.start;
-  const [hidden, past] = await Promise.all([
-    listWeeklyDismissals(userId, window.start),
+  const [hidden, past, archives] = await Promise.all([
+    data ? listWeeklyDismissals(userId, window.start) : [],
     detail ? [] : listPreviousWeeklyReviews(userId, currentWindow.start),
+    isHistorical && !data
+      ? listWeeklyArchives(userId, account.pubkey, window.start, window.end)
+      : [],
   ]);
-  const data = parseWeeklyEvidence(snapshot?.evidence, account.pubkey, window);
+  const archive = archives.find(
+    (row) => row.start === window.start && row.end === window.end
+  );
   const stale =
     snapshot && !isHistorical
       ? now.getTime() - snapshot.checkedAt.getTime() > REFRESH_MAX_AGE_MS
@@ -523,6 +563,8 @@ export async function loadWeeklyReview(
     : null;
   return {
     window,
+    dates: weeklyDates(window),
+    archivedAt: archive?.checkedAt ?? null,
     isHistorical,
     history: past.map((row) => ({
       id: row.id,
@@ -539,8 +581,11 @@ export async function loadWeeklyReview(
     thread,
     focus: account.focus,
     pubkey: account.pubkey,
-    snapshot: snapshot?.id ?? null,
-    checkedAt: snapshot?.checkedAt.toISOString() ?? null,
+    snapshot: data ? (snapshot?.id ?? null) : null,
+    checkedAt:
+      archive?.checkedAt ??
+      (data ? snapshot?.checkedAt.toISOString() : null) ??
+      null,
     provenance: data?.provenance ?? null,
     capturedAt: snapshot?.capturedAt.toISOString() ?? null,
     stale,
@@ -555,18 +600,19 @@ export async function loadWeeklyReview(
     recency,
     runnersUp: ranked.slice(1).map((item) => item.id),
     hasHidden: dismissed.length > 0,
-    conversations: data?.conversations.status ?? "pending",
-    support: data?.support.status ?? "pending",
-    replyCount: data?.conversations.count ?? null,
+    conversations:
+      data?.conversations.status ?? archive?.totals.conversations ?? "pending",
+    support: data?.support.status ?? archive?.totals.support ?? "pending",
+    replyCount: data?.conversations.count ?? archive?.totals.replies ?? null,
     threadCount:
       data?.conversations.count != null
         ? activities.filter((item) => item.family === "conversations").length
         : null,
-    receiptCount: data?.support.count ?? null,
+    receiptCount: data?.support.count ?? archive?.totals.receipts ?? null,
     sats:
       data?.support.count != null
         ? receiptTotals.profile + receiptTotals.work + receiptTotals.unknown
-        : null,
+        : (archive?.totals.sats ?? null),
     receiptTotals,
     supportProfile: support?.profile ?? null,
     supportedWorks: support?.works ?? null,
@@ -597,13 +643,20 @@ export async function loadAnalyticsTrends(
   const length =
     requested === "12" ? 12 : requested === "6" ? 6 : requested === "2" ? 2 : 4;
   const comparisonLength = length === 12 ? 4 : length;
-  const current = weeklyWindow(account.timezone, now);
+  const latestWindow = weeklyWindow(account.timezone, now);
+  const anchor = selectedAnalyticsWeek(
+    account.timezone,
+    search.get("period"),
+    now
+  );
+  const current = anchor?.window ?? latestWindow;
+  const isHistorical = current.start < latestWindow.start;
   const windows = [current, ...earlierWeeklyWindows(current, length - 1)];
   const [reviews, archives] = await Promise.all([
     Promise.all(
       windows.map(async (window, index) => {
         const saved =
-          index === 0
+          index === 0 && !isHistorical
             ? await findCurrentWeeklyReview(userId, account, window, now)
             : window.end * 1000 >= +now - RETENTION_MS
               ? await findWeeklyReview(userId, window, null, true)
@@ -664,6 +717,8 @@ export async function loadAnalyticsTrends(
     length,
     comparisonLength,
     timezone: current.timezone,
+    isHistorical,
+    period: anchor?.from ?? null,
     audience,
     supporters,
     weeks: reviews.reverse().map(({ window, id, evidence }) => {
@@ -683,6 +738,7 @@ export async function loadAnalyticsTrends(
       return {
         id: fromArchive ? null : id,
         label: window.label,
+        period: weeklyDates(window).from,
         totals:
           fromArchive?.totals ??
           (evidence ? weeklyTotals(evidence, window) : null),

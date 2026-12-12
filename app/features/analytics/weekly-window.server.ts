@@ -50,3 +50,29 @@ export function earlierWeeklyWindows(current: ReviewWindow, count: number) {
   }
   return windows;
 }
+
+export function weeklyDates(window: ReviewWindow) {
+  const date = (seconds: number) =>
+    Temporal.Instant.fromEpochMilliseconds(seconds * 1000)
+      .toZonedDateTimeISO(window.timezone)
+      .toPlainDate()
+      .toString();
+  return { from: date(window.start), to: date(window.end - 1) };
+}
+
+export function analyticsWeeks(timezone: string | null, now: Date) {
+  const current = weeklyWindow(timezone, now);
+  return [current, ...earlierWeeklyWindows(current, 11)].map((window) => ({
+    window,
+    ...weeklyDates(window),
+  }));
+}
+
+export function selectedAnalyticsWeek(
+  timezone: string | null,
+  period: string | null,
+  now: Date
+) {
+  if (!period || !/^\d{4}-\d{2}-\d{2}$/.test(period)) return;
+  return analyticsWeeks(timezone, now).find((week) => week.from === period);
+}

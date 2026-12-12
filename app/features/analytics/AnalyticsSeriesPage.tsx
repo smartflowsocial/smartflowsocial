@@ -1,9 +1,10 @@
 import { ArrowLeft, ArrowRight } from "lucide-react";
-import { Form, Link } from "react-router";
+import { Form } from "react-router";
 
 import { PageHeader } from "~/components/layout/PageHeader";
 import { Button } from "~/components/ui/button";
 
+import { AnalyticsLink, AnalyticsPeriodField } from "./AnalyticsNavigation";
 import { buildContentPreview } from "./content-preview";
 import type { SeriesParticipationView } from "./series-participation.server";
 
@@ -197,12 +198,12 @@ export function AnalyticsSeriesPage({
   const scope = data.previous ? "previous" : "latest";
   return (
     <div className="mx-auto max-w-6xl space-y-5 px-4 py-6">
-      <Link
+      <AnalyticsLink
         to={`${path}?view=audience`}
         className="text-link focus-ring inline-flex min-h-11 items-center gap-2 text-sm"
       >
         <ArrowLeft size={16} aria-hidden /> Audience
-      </Link>
+      </AnalyticsLink>
       <PageHeader
         title="Participation by series"
         subtitle="See which hashtag series bring people into more than one conversation."
@@ -213,6 +214,7 @@ export function AnalyticsSeriesPage({
         key={`${data.topic}/${scope}`}
       >
         <input type="hidden" name="view" value="series" />
+        <AnalyticsPeriodField />
         <label className="min-w-0 text-sm">
           Hashtag
           <input
@@ -244,14 +246,14 @@ export function AnalyticsSeriesPage({
       {data.suggestions.length > 0 ? (
         <nav className="flex flex-wrap gap-2" aria-label="Suggested series">
           {data.suggestions.map((topic) => (
-            <Link
+            <AnalyticsLink
               key={topic}
               aria-current={data.topic === topic ? "page" : undefined}
               to={`${path}?${new URLSearchParams({ view: "series", topic, week: scope })}`}
               className="border-border focus-ring aria-[current=page]:bg-brand/15 inline-flex min-h-11 max-w-full items-center rounded-full border px-3 text-sm wrap-anywhere"
             >
               #{topic}
-            </Link>
+            </AnalyticsLink>
           ))}
         </nav>
       ) : null}

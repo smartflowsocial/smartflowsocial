@@ -1,7 +1,10 @@
 import type { LoaderFunctionArgs } from "react-router";
 
 import { analyticsCsv } from "~/features/analytics/analytics-csv";
-import { contentDateRange } from "~/features/analytics/analytics-range.server";
+import {
+  contentDateRange,
+  withAnalyticsPeriod,
+} from "~/features/analytics/analytics-range.server";
 import { readContentFilters } from "~/features/analytics/content-catalog";
 import { listContentPage } from "~/features/analytics/data/content-catalog.server";
 import { listPerformanceLatest } from "~/features/analytics/data/post-analytics-store.server";
@@ -15,7 +18,8 @@ export async function loader({ request, url }: LoaderFunctionArgs) {
   if (!account?.paid) {
     throw new Response("Paid Analytics required", { status: 403 });
   }
-  const filters = { ...readContentFilters(url.searchParams), page: 1 };
+  const search = withAnalyticsPeriod(account.timezone, url.searchParams);
+  const filters = { ...readContentFilters(search), page: 1 };
   const range = contentDateRange(account.timezone, filters);
   if (range?.error) throw new Response(range.error, { status: 422 });
   const notes = await listContentPage(userId, filters, 3001, range);
