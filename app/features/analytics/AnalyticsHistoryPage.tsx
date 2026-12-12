@@ -176,18 +176,29 @@ function HistoryMeasurements({
               : row.hours === 24
                 ? "First day"
                 : "First week";
+          const title = `${row.format === "article" ? "Article revision" : "Note"} from ${row.label}`;
+          const linkClass =
+            "text-link focus-ring inline-flex min-h-11 items-center text-sm font-medium";
           return (
             <li
               key={`${row.eventId}/${row.hours}`}
               className="border-border bg-surface min-w-0 space-y-2 rounded-xl border p-4"
             >
-              <AnalyticsLink
-                to={`${analyticsPath}?view=content&event=${row.eventId}&compareAge=${row.hours}`}
-                className="text-link focus-ring inline-flex min-h-11 items-center text-sm font-medium"
-              >
-                {row.format === "article" ? "Article revision" : "Note"} from{" "}
-                {row.label}
-              </AnalyticsLink>
+              {row.catalogued ? (
+                <AnalyticsLink
+                  to={`${analyticsPath}?view=content&event=${row.eventId}&compareAge=${row.hours}`}
+                  className={linkClass}
+                >
+                  {title}
+                </AnalyticsLink>
+              ) : (
+                <a
+                  className={linkClass}
+                  href={`https://nostrmash.com/notes/${row.eventId}`}
+                >
+                  {title}
+                </a>
+              )}
               <p className="text-sm tabular-nums">
                 {count(totals.reactions ?? null)} reactions ·{" "}
                 {count(totals.replies ?? null)} replies ·{" "}

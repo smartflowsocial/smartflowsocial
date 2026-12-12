@@ -147,12 +147,26 @@ export async function loadAnalyticsHistory(
         correctedAt: true,
       },
     });
+    const catalogued = new Set(
+      rows.length
+        ? (
+            await prisma.trackedAuthorEvent.findMany({
+              where: {
+                userId,
+                nostrEventId: { in: rows.map((row) => row.eventId) },
+              },
+              select: { nostrEventId: true },
+            })
+          ).map((row) => row.nostrEventId)
+        : []
+    );
     return {
       paid: true,
       category,
       ...page(
         rows.map((row) => ({
           ...row,
+          catalogued: catalogued.has(row.eventId),
           label: utcDay.format(row.publishedAt),
           correctionLabel: row.correctedAt
             ? utcDay.format(row.correctedAt)
