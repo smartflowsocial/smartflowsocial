@@ -6,7 +6,7 @@ import type { Milestone } from "../milestones";
 
 import { lockAnalyticsHistory } from "./history-lock.server";
 
-const countsSchema = z.object({
+export const checkpointCounts = z.object({
   replies: z.int().nonnegative(),
   reactions: z.int().nonnegative(),
   reposts: z.int().nonnegative(),
@@ -50,7 +50,7 @@ export async function saveContentCheckpoints(
         capturedAt: point.captured_at,
         correctedAt: point.corrected_at ?? null,
         covered: point.covered,
-        counts: countsSchema.parse(point),
+        counts: checkpointCounts.parse(point),
       }));
     // Lock against a user clearing the archive. Check each observation's
     // publication time so a fresh API read cannot restore pre-reset history.
@@ -129,7 +129,7 @@ export async function loadContentCheckpoints(
     take: 303,
   });
   return rows.flatMap((row) => {
-    const counts = countsSchema.safeParse(row.counts).data;
+    const counts = checkpointCounts.safeParse(row.counts).data;
     if (!counts || (row.hours !== 1 && row.hours !== 24 && row.hours !== 168))
       return [];
     return [

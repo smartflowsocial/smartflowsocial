@@ -127,6 +127,12 @@ still display its saved review. A week with no saved evidence remains unavailabl
   checkpoints. It shows the eligible sample and uncovered exclusions, and opens metric-sorted
   evidence in pages. The median and middle half require ten eligible original notes. A positive
   observation on the selected note appears with its own check time when coverage is unconfirmed.
+- **Queue comparison** joins private SmartFlow queue membership to saved NostrMash checkpoints
+  inside SmartFlow. It considers the newest 300 tracked original notes published in the same queue
+  in the preceding 90 days. Missing and provisional checkpoints are listed as exclusions, and only
+  confirmed measurements contribute to the median and middle half. Evidence links open the notes in
+  SmartFlow. The comparison works from the paid archive during a source outage and respects a
+  history reset.
 - Article history includes exact revision checkpoints and an age curve, using references to that
   signed event ID. The account-level views include activity addressed to a work. Earlier revisions
   of the same article stay distinct. An upstream index gap keeps the revision provisional.
