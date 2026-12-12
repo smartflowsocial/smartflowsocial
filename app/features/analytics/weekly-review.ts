@@ -190,22 +190,20 @@ export function weeklyAudience(current: Reply[], previous: Reply[] | null) {
   };
 }
 
+function publicSupporters(receipts: Receipt[]) {
+  return new Set(
+    receipts.flatMap((receipt) =>
+      receipt.public_sender ? [receipt.public_sender] : []
+    )
+  );
+}
+
 export function supportParticipants(
   current: Receipt[],
   previous: Receipt[] | null
 ) {
-  const people = new Set(
-    current.flatMap((receipt) =>
-      receipt.public_sender ? [receipt.public_sender] : []
-    )
-  );
-  const before = previous
-    ? new Set(
-        previous.flatMap((receipt) =>
-          receipt.public_sender ? [receipt.public_sender] : []
-        )
-      )
-    : null;
+  const people = publicSupporters(current);
+  const before = previous ? publicSupporters(previous) : null;
   const total = current.reduce((sum, receipt) => sum + receipt.sats, 0);
   const largest = current.reduce(
     (max, receipt) => Math.max(max, receipt.sats),
@@ -220,7 +218,15 @@ export function supportParticipants(
   };
 }
 
-export function supportByWork(receipts: Receipt[], hasAttribution: boolean) {
+export type SupportRank = "sats" | "receipts" | "supporters" | "returning";
+
+export function supportByWork(
+  receipts: Receipt[],
+  hasAttribution: boolean,
+  previous: Receipt[] | null = null
+) {
+  const priorSenders =
+    hasAttribution && previous ? publicSupporters(previous) : null;
   const grouped = new Map<string, Receipt[]>();
   for (const receipt of receipts) {
     if (receipt.target !== "work" || !receipt.target_id) continue;
@@ -228,12 +234,28 @@ export function supportByWork(receipts: Receipt[], hasAttribution: boolean) {
     if (work) work.push(receipt);
     else grouped.set(receipt.target_id, [receipt]);
   }
-  return [...grouped].map(([id, work]) => ({
-    id,
-    sats: work.reduce((total, receipt) => total + receipt.sats, 0),
-    receipts: work.length,
-    supporters: hasAttribution
-      ? supportParticipants(work, null).accounts
-      : null,
-  }));
+  return [...grouped].map(([id, work]) => {
+    const accounts = publicSupporters(work);
+    const sats = work.reduce((total, receipt) => total + receipt.sats, 0);
+    const largest = work.reduce(
+      (max, receipt) => Math.max(max, receipt.sats),
+      0
+    );
+    const returning = priorSenders
+      ? [...accounts].filter((sender) => priorSenders.has(sender)).length
+      : null;
+    const first = accounts.size - (returning ?? 0);
+    const revealReturning =
+      returning !== null &&
+      (returning === 0 || returning >= 5) &&
+      (first === 0 || first >= 5);
+    return {
+      id,
+      sats,
+      receipts: work.length,
+      supporters: hasAttribution ? accounts.size : null,
+      returning: revealReturning ? returning : null,
+      largestShare: sats > 0 ? largest / sats : null,
+    };
+  });
 }
