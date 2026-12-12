@@ -70,6 +70,11 @@ coverage and the check and correction times. Show older daily totals in Engageme
 include them in the owner export. Individual contributing notes come from NostrMash while the source
 evidence is available.
 
+Show saved follower observations from Audience and History in 30-, 90-, and 365-day ranges. Display
+the latest check, the measured days, and the change between the first and last observed local days.
+Show gaps in collection and keep exact times available. Interpret change as a difference in
+NostrMash’s indexed counts, which can reflect follow activity or changes in index visibility.
+
 ## How the overview chooses a finding
 
 **Use the creator’s stated goal and evidence they can inspect.** The rules below are the initial

@@ -797,6 +797,13 @@ function IndexedFollowers({ data }: { data: WeeklyReviewView }) {
           Follower history starts with the first indexed observation.
         </p>
       )}
+      <AnalyticsLink
+        to={`${ANALYTICS_PATH}?view=followers`}
+        restoreFocusOnBack="audience-follower-trends"
+        className="text-link focus-ring inline-flex min-h-11 items-center gap-1 text-sm font-medium"
+      >
+        Explore follower trends <ArrowRight size={14} aria-hidden />
+      </AnalyticsLink>
     </section>
   );
 }
