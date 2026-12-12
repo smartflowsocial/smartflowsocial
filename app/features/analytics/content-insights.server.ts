@@ -134,6 +134,9 @@ export async function createAnalyticsFollowUp(userId: string, form: FormData) {
   return { draftId };
 }
 
+const contentAgeFormat = z.enum(["text", "image", "link", "video", "article"]);
+type AgeContentKind = 1 | 30023;
+
 const milestoneResponse = z.object({
   pubkey: eventId,
   selected: z.union([eventId, z.literal("")]),
@@ -142,7 +145,7 @@ const milestoneResponse = z.object({
       z.object({
         id: eventId,
         created_at: z.int().positive(),
-        format: z.enum(["text", "image", "link", "video"]),
+        format: contentAgeFormat,
         hours: z.union([z.literal(1), z.literal(24), z.literal(168)]),
         covered: z.boolean(),
         captured_at: z.iso.datetime({ offset: true }),
@@ -156,9 +159,14 @@ const milestoneResponse = z.object({
     .max(303),
 });
 
-export async function readContentMilestones(pubkey: string, selected = "") {
+export async function readContentMilestones(
+  pubkey: string,
+  selected = "",
+  kind: AgeContentKind = 1
+) {
+  const article = kind === 30023 ? "&kind=30023" : "";
   const response = await nostrmashRequest(
-    `/api/v1/authors/${pubkey}/analytics/milestones?event=${selected}`,
+    `/api/v1/authors/${pubkey}/analytics/milestones?event=${selected}${article}`,
     { timeoutMs: 2000 }
   );
   const parsed = milestoneResponse.safeParse(
@@ -167,7 +175,11 @@ export async function readContentMilestones(pubkey: string, selected = "") {
   return parsed.success &&
     parsed.data.pubkey === pubkey &&
     parsed.data.selected === selected
-    ? parsed.data.items
+    ? parsed.data.items.filter((item) =>
+        kind === 30023
+          ? item.format === "article" && (!selected || item.id === selected)
+          : item.format !== "article"
+      )
     : [];
 }
 
@@ -184,7 +196,7 @@ const agePoint = z.object({
 const ageSeries = z.object({
   id: eventId,
   created_at: z.int().positive(),
-  format: z.enum(["text", "image", "link", "video"]),
+  format: contentAgeFormat,
   captured_at: z.iso.datetime({ offset: true }).nullable(),
   points: z
     .array(agePoint)
@@ -197,9 +209,14 @@ const ageSeries = z.object({
     ),
 });
 
-export async function readContentPostAge(pubkey: string, selected: string) {
+export async function readContentPostAge(
+  pubkey: string,
+  selected: string,
+  kind: AgeContentKind = 1
+) {
+  const article = kind === 30023 ? "&kind=30023" : "";
   const response = await nostrmashRequest(
-    `/api/v1/authors/${pubkey}/analytics/post-age?event=${selected}`,
+    `/api/v1/authors/${pubkey}/analytics/post-age?event=${selected}${article}`,
     { timeoutMs: 2000 }
   );
   const parsed = z
@@ -212,10 +229,12 @@ export async function readContentPostAge(pubkey: string, selected: string) {
   if (
     !parsed.success ||
     parsed.data.pubkey !== pubkey ||
-    parsed.data.series.id !== selected
+    parsed.data.series.id !== selected ||
+    (parsed.data.series.format === "article") !== (kind === 30023)
   )
     return null;
   const { series, peers } = parsed.data;
+  if (kind === 30023) return { series, peers: [] };
   return {
     series,
     peers: [
