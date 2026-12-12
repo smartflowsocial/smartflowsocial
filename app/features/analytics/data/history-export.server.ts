@@ -1,0 +1,155 @@
+import { prisma } from "~/lib/prisma.server";
+
+const pageSize = 250;
+
+async function* records<Row, Cursor>(
+  type: string,
+  read: (cursor: Cursor | undefined) => Promise<Row[]>,
+  key: (row: Row) => Cursor
+) {
+  let cursor: Cursor | undefined;
+  do {
+    const rows: Row[] = await read(cursor);
+    for (const row of rows) yield { type, data: row };
+    const last = rows.at(-1);
+    cursor = last && rows.length === pageSize ? key(last) : undefined;
+  } while (cursor !== undefined);
+}
+
+interface WeekCursor {
+  userId: string;
+  pubkey: string;
+  startAt: Date;
+  endAt: Date;
+}
+
+interface ContentCursor {
+  userId: string;
+  pubkey: string;
+  eventId: string;
+  hours: number;
+}
+
+async function* exportHistory(userId: string) {
+  yield {
+    type: "smartflowsocial.analytics",
+    version: 1,
+    exportedAt: new Date().toISOString(),
+  };
+  const page = {
+    where: { userId },
+    take: pageSize,
+    omit: { userId: true },
+  } as const;
+
+  yield* records(
+    "weekly",
+    (id: WeekCursor | undefined) =>
+      prisma.analyticsWeeklyArchive.findMany({
+        ...page,
+        orderBy: [{ pubkey: "asc" }, { startAt: "asc" }, { endAt: "asc" }],
+        cursor: id ? { userId_pubkey_startAt_endAt: id } : undefined,
+        skip: id ? 1 : 0,
+      }),
+    ({ pubkey, startAt, endAt }) => ({ userId, pubkey, startAt, endAt })
+  );
+
+  yield* records(
+    "participation",
+    (id: (WeekCursor & { lookback: number }) | undefined) =>
+      prisma.analyticsWeeklyParticipation.findMany({
+        ...page,
+        orderBy: [
+          { pubkey: "asc" },
+          { startAt: "asc" },
+          { endAt: "asc" },
+          { lookback: "asc" },
+        ],
+        cursor: id ? { userId_pubkey_startAt_endAt_lookback: id } : undefined,
+        skip: id ? 1 : 0,
+      }),
+    ({ pubkey, startAt, endAt, lookback }) => ({
+      userId,
+      pubkey,
+      startAt,
+      endAt,
+      lookback,
+    })
+  );
+
+  yield* records(
+    "followers",
+    (day: Date | undefined) =>
+      prisma.analyticsFollowerObservation.findMany({
+        ...page,
+        orderBy: { day: "asc" },
+        cursor: day ? { userId_day: { userId, day } } : undefined,
+        skip: day ? 1 : 0,
+      }),
+    ({ day }) => day
+  );
+
+  yield* records(
+    "checkpoint",
+    (id: ContentCursor | undefined) =>
+      prisma.analyticsContentCheckpoint.findMany({
+        ...page,
+        orderBy: [{ pubkey: "asc" }, { eventId: "asc" }, { hours: "asc" }],
+        cursor: id ? { userId_pubkey_eventId_hours: id } : undefined,
+        skip: id ? 1 : 0,
+      }),
+    ({ pubkey, eventId, hours }) => ({ userId, pubkey, eventId, hours })
+  );
+
+  yield* records(
+    "publishing",
+    (id: WeekCursor | undefined) =>
+      prisma.analyticsPublishingWeek.findMany({
+        ...page,
+        orderBy: [{ pubkey: "asc" }, { startAt: "asc" }, { endAt: "asc" }],
+        cursor: id ? { userId_pubkey_startAt_endAt: id } : undefined,
+        skip: id ? 1 : 0,
+      }),
+    ({ pubkey, startAt, endAt }) => ({ userId, pubkey, startAt, endAt })
+  );
+  yield* records(
+    "correction",
+    (id: bigint | undefined) =>
+      prisma.analyticsHistoryCorrection.findMany({
+        ...page,
+        orderBy: { id: "asc" },
+        cursor: id === undefined ? undefined : { id },
+        skip: id === undefined ? 0 : 1,
+      }),
+    ({ id }) => id
+  );
+}
+
+export function downloadAnalyticsHistory(userId: string) {
+  const iterator = exportHistory(userId);
+  const encoder = new TextEncoder();
+  const stream = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      const row = await iterator.next();
+      if (row.done) controller.close();
+      else {
+        const json = JSON.stringify(row.value, (_key, value: unknown) =>
+          typeof value === "bigint" ? value.toString() : value
+        );
+        controller.enqueue(encoder.encode(json + "\n"));
+      }
+    },
+    async cancel() {
+      await iterator.return(undefined);
+    },
+  });
+  return new Response(stream, {
+    headers: {
+      "Content-Type": "application/x-ndjson; charset=utf-8",
+      "Content-Disposition":
+        'attachment; filename="smartflow-analytics-history.jsonl"',
+      "Cache-Control": "private, no-store",
+      "X-Content-Type-Options": "nosniff",
+    },
+  });
+}

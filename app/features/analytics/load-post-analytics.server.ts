@@ -1,4 +1,5 @@
 import { satsFromMsats } from "~/features/nostrmash/parse";
+import { logWarning } from "~/lib/error-logger.server";
 
 import { contentDateRange } from "./analytics-range.server";
 import {
@@ -25,10 +26,17 @@ import {
   listContentQueues,
 } from "./data/content-catalog.server";
 import {
+  loadContentCheckpoints,
+  mergeContentCheckpoints,
+  saveContentCheckpoints,
+} from "./data/content-checkpoints.server";
+import {
   listPerformanceLatest,
   listPerformanceObservations,
   notesBackfillComplete,
 } from "./data/post-analytics-store.server";
+import type { Milestone } from "./milestones";
+import { latestAgeCheckpoints } from "./post-age";
 import { notePerformanceStatus, type NotePerformanceStatus } from "./status";
 import type { CountSource } from "./sweep";
 
@@ -85,7 +93,7 @@ export interface PostAnalyticsPageData {
     firstIndexedAt: string | null;
     firstCanonicalSnapshotAt: string | null;
     reactions: Awaited<ReturnType<typeof readContentReactionBreakdown>>;
-    milestones: Awaited<ReturnType<typeof readContentMilestones>>;
+    milestones: Milestone[];
     postAge: Awaited<ReturnType<typeof readContentPostAge>>;
     canRecycle: boolean;
     followUps: Array<{
@@ -153,6 +161,33 @@ function noteView(
   };
 }
 
+async function loadAgeHistory(
+  userId: string,
+  pubkey: string | undefined,
+  selected: NonNullable<Awaited<ReturnType<typeof getTrackedContent>>>,
+  collectionActive: boolean
+) {
+  const { kind, nostrEventId } = selected;
+  if (!pubkey || (kind !== 1 && kind !== 30023))
+    return { milestones: [], postAge: null };
+
+  const [live, postAge, archived] = await Promise.all([
+    readContentMilestones(pubkey, nostrEventId, kind),
+    readContentPostAge(pubkey, nostrEventId, kind),
+    loadContentCheckpoints(userId, pubkey, selected),
+  ]);
+  const observed = latestAgeCheckpoints(live, postAge?.series);
+  if (collectionActive) {
+    await saveContentCheckpoints(userId, pubkey, observed).catch(
+      (error: unknown) =>
+        logWarning("Content checkpoints could not be saved", {
+          error: error instanceof Error ? error.message : String(error),
+        })
+    );
+  }
+  return { milestones: mergeContentCheckpoints(archived, observed), postAge };
+}
+
 export async function loadPostAnalyticsPage(args: {
   userId: string;
   collectionActive: boolean;
@@ -203,27 +238,18 @@ export async function loadPostAnalyticsPage(args: {
   let history: PostAnalyticsPageData["history"] = null;
   if (selected) {
     const latest = noteView(selected, latestById.get(selected.nostrEventId));
-    const ageKind =
-      selected.kind === 1 || selected.kind === 30023 ? selected.kind : null;
-    const [points, distribution, milestones, postAge, linked, reactions] =
-      await Promise.all([
-        listPerformanceObservations(args.userId, selected.nostrEventId),
-        readContentDistribution(args.userId, selected.nostrEventId),
-        ageKind && args.pubkey
-          ? readContentMilestones(args.pubkey, selected.nostrEventId, ageKind)
-          : [],
-        ageKind && args.pubkey
-          ? readContentPostAge(args.pubkey, selected.nostrEventId, ageKind)
-          : null,
-        listAnalyticsFollowUps(args.userId, selected.nostrEventId),
-        args.collectionActive && latest.status !== "missing"
-          ? readContentReactionBreakdown(
-              selected.nostrEventId,
-              latest.countSource === "NOSTRMASH" &&
-                latest.counts?.reactions === 0
-            )
-          : null,
-      ]);
+    const [points, distribution, age, linked, reactions] = await Promise.all([
+      listPerformanceObservations(args.userId, selected.nostrEventId),
+      readContentDistribution(args.userId, selected.nostrEventId),
+      loadAgeHistory(args.userId, args.pubkey, selected, args.collectionActive),
+      listAnalyticsFollowUps(args.userId, selected.nostrEventId),
+      args.collectionActive && latest.status !== "missing"
+        ? readContentReactionBreakdown(
+            selected.nostrEventId,
+            latest.countSource === "NOSTRMASH" && latest.counts?.reactions === 0
+          )
+        : null,
+    ]);
     const linkedMeasurements =
       args.pubkey && linked.some((post) => post.nostrEventId)
         ? await readContentMilestones(args.pubkey)
@@ -238,8 +264,7 @@ export async function loadPostAnalyticsPage(args: {
         true
       ),
       reactions,
-      milestones,
-      postAge,
+      ...age,
       canRecycle: selected.post?.isRecyclable === true,
       followUps: linked.map((post) => {
         const observed = post.nostrEventId

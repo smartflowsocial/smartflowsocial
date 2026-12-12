@@ -8,6 +8,8 @@ import type {
 } from "../weekly-participation";
 import type { ReviewWindow } from "../weekly-review";
 
+import { canSaveAnalyticsHistory } from "./history-lock.server";
+
 function scope(userId: string, pubkey: string, window: ReviewWindow) {
   return {
     userId,
@@ -27,7 +29,9 @@ export async function saveWeeklyParticipation(
 ) {
   const { startAt, endAt } = scope(userId, pubkey, window);
   const { active, returning, firstObserved, daily, revisions } = counts;
-  await prisma.$executeRaw`
+  await prisma.$transaction(async (tx) => {
+    if (!(await canSaveAnalyticsHistory(tx, userId, startAt))) return;
+    await tx.$executeRaw`
     INSERT INTO "AnalyticsWeeklyParticipation" (
       "userId", "pubkey", "startAt", "endAt", "lookback", "active",
       "returning", "firstObserved", "daily", "revisions", "checkedAt"
@@ -43,7 +47,8 @@ export async function saveWeeklyParticipation(
       "revisions" = EXCLUDED."revisions", "checkedAt" = EXCLUDED."checkedAt"
     WHERE "AnalyticsWeeklyParticipation"."checkedAt" < EXCLUDED."checkedAt"
       AND "AnalyticsWeeklyParticipation"."revisions" IS DISTINCT FROM EXCLUDED."revisions";
-  `;
+    `;
+  });
 }
 
 export function readWeeklyParticipation(
@@ -67,11 +72,5 @@ export function readWeeklyParticipation(
       revisions: true,
       checkedAt: true,
     },
-  });
-}
-
-export function pruneWeeklyParticipation(before: Date) {
-  return prisma.analyticsWeeklyParticipation.deleteMany({
-    where: { endAt: { lt: before } },
   });
 }

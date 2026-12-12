@@ -104,7 +104,13 @@ export async function recoverWeeklyHistory(
         !preservesEvidence(candidate.evidence, evidence)
       )
         continue;
-      await saveWeeklyReview(userId, candidate.window, evidence, now);
+      const saved = await saveWeeklyReview(
+        userId,
+        candidate.window,
+        evidence,
+        now
+      );
+      if (saved === false) continue;
       if (
         families.some((family) => evidence[family].count !== null) &&
         evidence.revision !== candidate.evidence?.revision

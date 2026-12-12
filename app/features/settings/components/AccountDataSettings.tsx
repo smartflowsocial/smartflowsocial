@@ -1,4 +1,4 @@
-import { Form } from "react-router";
+import { Form, Link } from "react-router";
 
 import {
   ACCOUNT_DELETE_CONFIRMATION,
@@ -27,6 +27,14 @@ export function AccountDataSettings() {
         >
           Download account export
         </a>
+      </p>
+      <p>
+        <Link
+          className="text-link hover:text-link-hover text-sm font-medium"
+          to="/dashboard/analytics?view=history"
+        >
+          Manage saved Analytics history
+        </Link>
       </p>
       <Form
         method="post"

@@ -34,6 +34,31 @@ Collect when someone first opens Analytics. Continue refreshing recently viewed 
 background batches. A free snapshot stores only aggregate figures. A paid snapshot retains bounded
 evidence and its revision. Both use the same NostrMash projection and account-week boundaries.
 
+## Long-term Analytics history
+
+Keep paid creators’ saved aggregate measurements for the lifetime of their SmartFlowSocial account.
+Archive weekly replies, zap receipts and sats, public participation totals, dated follower counts,
+fixed-age post and article checkpoints, and weekly publishing outcomes. Keep the original period or
+post age, creator, source, check time, and coverage with each measurement. Keep the latest
+correction time when a saved total changes. Use UTC boundaries and the original timezone for weekly
+records. Older rows with unknown provenance keep that uncertainty.
+
+Save measurements while their source evidence is available. NostrMash’s raw retention window sets
+the available backfill. Saved SmartFlowSocial measurements remain usable after that window. Continue
+to expire detailed weekly reply and receipt evidence after 45 days, including identifying details.
+Unavailable measurements stay blank. Older weeks use their saved aggregates.
+
+Pause paid collection on downgrade and restore access to the saved archive on re-upgrade. Owners can
+download or clear their saved Analytics history from any plan. Clearing uses an explicit
+confirmation, removes stored measurements and evidence for the signed-in account, and starts a new
+collection window. Recovery respects that boundary. Account deletion removes the archive along with
+the account.
+
+Ship the archive in usable increments. First preserve existing weekly and audience aggregates, then
+capture durable content checkpoints and publishing outcomes. Offer a paged history view and a
+machine-readable export. Test restored access, expired source evidence, and writes racing a history
+reset using isolated accounts.
+
 ## How the overview chooses a finding
 
 **Use the creator’s stated goal and evidence they can inspect.** The rules below are the initial

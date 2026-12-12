@@ -9,8 +9,6 @@ import {
   type WeeklyEvidence,
 } from "../weekly-review";
 
-export const WEEKLY_ARCHIVE_RETENTION_DAYS = 90;
-
 export async function saveWeeklyArchive(
   tx: Pick<Prisma.TransactionClient, "$executeRaw">,
   userId: string,
@@ -30,17 +28,25 @@ export async function saveWeeklyArchive(
   await tx.$executeRaw`
     INSERT INTO "AnalyticsWeeklyArchive" (
       "userId", "pubkey", "startAt", "endAt", "replyStatus", "supportStatus",
-      "replies", "receipts", "sats", "sourceRevision", "checkedAt"
+      "replies", "receipts", "sats", "sourceRevision", "checkedAt", "timezone", "provenance"
     )
     VALUES (${userId}, ${source.pubkey}, ${weekStart}, ${weekEnd}, ${conversations},
-            ${support}, ${replies}, ${receipts}, ${archivedSats}, ${source.revision}, ${checkedAt})
+            ${support}, ${replies}, ${receipts}, ${archivedSats}, ${source.revision}, ${checkedAt},
+            ${window.timezone}, ${source.provenance ? JSON.stringify(source.provenance) : null}::jsonb)
     ON CONFLICT ("userId", "pubkey", "startAt", "endAt") DO UPDATE SET
       "replyStatus" = EXCLUDED."replyStatus",
       "supportStatus" = EXCLUDED."supportStatus",
       "replies" = EXCLUDED."replies",
       "receipts" = EXCLUDED."receipts",
       "sats" = EXCLUDED."sats",
+      "correctedAt" = CASE
+        WHEN ("AnalyticsWeeklyArchive"."replies" IS NOT NULL AND "AnalyticsWeeklyArchive"."replies" <> EXCLUDED."replies")
+          OR ("AnalyticsWeeklyArchive"."receipts" IS NOT NULL AND "AnalyticsWeeklyArchive"."receipts" <> EXCLUDED."receipts")
+          OR ("AnalyticsWeeklyArchive"."sats" IS NOT NULL AND "AnalyticsWeeklyArchive"."sats" <> EXCLUDED."sats")
+        THEN EXCLUDED."checkedAt" ELSE "AnalyticsWeeklyArchive"."correctedAt" END,
       "sourceRevision" = EXCLUDED."sourceRevision",
+      "timezone" = COALESCE("AnalyticsWeeklyArchive"."timezone", EXCLUDED."timezone"),
+      "provenance" = EXCLUDED."provenance",
       "checkedAt" = EXCLUDED."checkedAt"
     WHERE "AnalyticsWeeklyArchive"."checkedAt" < EXCLUDED."checkedAt"
       AND ("AnalyticsWeeklyArchive"."replyStatus" <> 'covered' OR EXCLUDED."replyStatus" = 'covered')
@@ -92,11 +98,5 @@ export async function listWeeklyArchives(
         },
       },
     ];
-  });
-}
-
-export function pruneWeeklyArchives(before: Date) {
-  return prisma.analyticsWeeklyArchive.deleteMany({
-    where: { endAt: { lt: before } },
   });
 }

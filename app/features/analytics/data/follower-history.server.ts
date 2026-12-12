@@ -1,5 +1,7 @@
 import { prisma } from "~/lib/prisma.server";
 
+import { canSaveAnalyticsHistory } from "./history-lock.server";
+
 export async function saveFollowerObservation(
   userId: string,
   count: number,
@@ -7,14 +9,17 @@ export async function saveFollowerObservation(
 ) {
   const day = new Date(checkedAt);
   day.setUTCHours(0, 0, 0, 0);
-  await prisma.analyticsFollowerObservation.upsert({
-    where: { userId_day: { userId, day } },
-    create: { userId, day, count, checkedAt },
-    update: {},
-  });
-  await prisma.analyticsFollowerObservation.updateMany({
-    where: { userId, day, checkedAt: { lt: checkedAt } },
-    data: { count, checkedAt },
+  await prisma.$transaction(async (tx) => {
+    if (!(await canSaveAnalyticsHistory(tx, userId, checkedAt))) return;
+    await tx.analyticsFollowerObservation.upsert({
+      where: { userId_day: { userId, day } },
+      create: { userId, day, count, checkedAt },
+      update: {},
+    });
+    await tx.analyticsFollowerObservation.updateMany({
+      where: { userId, day, checkedAt: { lt: checkedAt } },
+      data: { count, checkedAt },
+    });
   });
 }
 
@@ -26,11 +31,5 @@ export function readFollowerHistory(userId: string, end: Date) {
     },
     orderBy: { day: "asc" },
     select: { count: true, checkedAt: true },
-  });
-}
-
-export function pruneFollowerHistory(before: Date) {
-  return prisma.analyticsFollowerObservation.deleteMany({
-    where: { day: { lt: before } },
   });
 }
