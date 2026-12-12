@@ -16,6 +16,7 @@ import { AnalyticsCohortPage } from "~/features/analytics/AnalyticsCohortPage";
 import { AnalyticsComparePage } from "~/features/analytics/AnalyticsComparePage";
 import { AnalyticsConversationsPage } from "~/features/analytics/AnalyticsConversationsPage";
 import { AnalyticsEngagementPage } from "~/features/analytics/AnalyticsEngagementPage";
+import { AnalyticsFollowerTrendsPage } from "~/features/analytics/AnalyticsFollowerTrendsPage";
 import { AnalyticsHistoryPage } from "~/features/analytics/AnalyticsHistoryPage";
 import { AnalyticsMetricGuide } from "~/features/analytics/AnalyticsMetricGuide";
 import {
@@ -36,6 +37,7 @@ import { loadConversationActivity } from "~/features/analytics/conversations-act
 import { clearAnalyticsHistory } from "~/features/analytics/data/clear-history.server";
 import { loadAnalyticsHistory } from "~/features/analytics/data/history.server";
 import { loadEngagementCalendar } from "~/features/analytics/engagement-calendar.server";
+import { loadFollowerTrends } from "~/features/analytics/follower-trends.server";
 import { loadPostAnalyticsPage } from "~/features/analytics/load-post-analytics.server";
 import { loadMetricDictionary } from "~/features/analytics/metric-dictionary.server";
 import { PostAnalyticsPage } from "~/features/analytics/PostAnalyticsPage";
@@ -87,6 +89,7 @@ export async function loader({ request, url }: LoaderFunctionArgs) {
     resurfaced: null,
     series: null,
     engagement: null,
+    followerTrends: null,
     metricGuide: null,
     trends: null,
     history: null,
@@ -153,6 +156,13 @@ export async function loader({ request, url }: LoaderFunctionArgs) {
       ...paidViews,
       trends: await loadAnalyticsTrends(userId, account, search, now),
     };
+  }
+  if (view === "followers") {
+    const [followerTrends] = await Promise.all([
+      loadFollowerTrends(userId, account.timezone, search, now),
+      scheduleWeeklyAnalytics(userId, account, now),
+    ]);
+    return { ...paidViews, followerTrends };
   }
   if (view === "conversation-activity") {
     return {
@@ -394,6 +404,8 @@ function AnalyticsView({
     return <AnalyticsMetricGuide dictionary={data.metricGuide.dictionary} />;
   if (data.trends)
     return <AnalyticsTrendsPage data={data.trends} recovery={recovery} />;
+  if (data.followerTrends)
+    return <AnalyticsFollowerTrendsPage data={data.followerTrends} />;
   if (data.activity) return <AnalyticsConversationsPage data={data.activity} />;
   if (data.comparison) return <AnalyticsComparePage data={data.comparison} />;
   if (data.cohort) return <AnalyticsCohortPage data={data.cohort} />;

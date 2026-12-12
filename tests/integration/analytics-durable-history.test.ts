@@ -10,6 +10,7 @@ import { downloadAnalyticsHistory } from "~/features/analytics/data/history-expo
 import { loadAnalyticsHistory } from "~/features/analytics/data/history.server";
 import { savePublishingWeek } from "~/features/analytics/data/publishing-history.server";
 import { saveWeeklyReview } from "~/features/analytics/data/weekly-review-store.server";
+import { loadFollowerTrends } from "~/features/analytics/follower-trends.server";
 import type { Milestone } from "~/features/analytics/milestones";
 import type { WeeklyEvidence } from "~/features/analytics/weekly-review";
 import { pruneAnalyticsHistory } from "~/features/analytics/weekly-review.server";
@@ -110,6 +111,7 @@ describe.skipIf(
         },
       ]);
       await saveFollowerObservation(owner.id, 123, old);
+      await saveFollowerObservation(other.id, 912, old);
       await savePublishingWeek(owner.id, pubkey, week, old);
       await pruneAnalyticsHistory(new Date("2026-03-01T12:00:00Z"));
       expect(await prisma.analyticsWeeklyReview.count({ where: scope })).toBe(
@@ -146,6 +148,14 @@ describe.skipIf(
       ).toMatchObject({
         items: [{ count: 123 }],
       });
+      expect(
+        await loadFollowerTrends(
+          owner.id,
+          "Europe/Riga",
+          new URLSearchParams("days=365&through=2025-03-31"),
+          new Date("2026-03-01T12:00:00Z")
+        )
+      ).toMatchObject({ points: [{ count: 123 }], change: null });
       expect(
         await loadContentCheckpoints(owner.id, pubkey, selected)
       ).toMatchObject([

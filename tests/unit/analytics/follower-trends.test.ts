@@ -1,0 +1,88 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { readFollowerObservations } from "~/features/analytics/data/follower-history.server";
+import { loadFollowerTrends } from "~/features/analytics/follower-trends.server";
+
+vi.mock("~/features/analytics/data/follower-history.server", () => ({
+  readFollowerObservations: vi.fn(),
+}));
+
+const now = new Date("2026-10-28T15:00:00Z");
+const timezone = "Europe/Riga";
+const read = (params = "") =>
+  loadFollowerTrends("owner", timezone, new URLSearchParams(params), now);
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  vi.mocked(readFollowerObservations).mockResolvedValue([]);
+});
+
+describe("follower trends", () => {
+  it("uses the last snapshot on each local day and leaves missing days at their real distance", async () => {
+    vi.mocked(readFollowerObservations).mockResolvedValue([
+      { checkedAt: new Date("2026-10-24T22:30:00Z"), count: 15 },
+      { checkedAt: new Date("2026-10-25T18:30:00Z"), count: 31 },
+      { checkedAt: new Date("2026-10-27T18:00:00Z"), count: 28 },
+    ]);
+
+    const result = await read("days=30&through=2026-10-27");
+    expect(readFollowerObservations).toHaveBeenCalledWith(
+      "owner",
+      new Date("2026-09-27T21:00:00Z"),
+      new Date("2026-10-27T22:00:00Z")
+    );
+    expect(result.points).toMatchObject([
+      { index: 27, count: 31, checkedAt: "2026-10-25T18:30:00.000Z" },
+      { index: 29, count: 28, checkedAt: "2026-10-27T18:00:00.000Z" },
+    ]);
+    expect(result.change).toBe(-3);
+    expect(result.previous).toBe("2026-09-27");
+    expect(result.next).toBe("2026-10-28");
+  });
+
+  it("keeps a saved zero and waits for a second observed day before reporting change", async () => {
+    vi.mocked(readFollowerObservations).mockResolvedValueOnce([
+      { checkedAt: new Date("2026-10-28T07:00:00Z"), count: 0 },
+    ]);
+    const single = await read("days=365");
+    expect(single).toMatchObject({
+      length: 365,
+      latest: { count: 0 },
+      change: null,
+      next: null,
+    });
+    expect(readFollowerObservations).toHaveBeenCalledWith(
+      "owner",
+      new Date("2025-10-28T22:00:00Z"),
+      new Date(+now + 1)
+    );
+    expect(await read()).toMatchObject({
+      latest: null,
+      change: null,
+      points: [],
+    });
+  });
+
+  it("defaults to the scoped week end and handles invalid or future end dates", async () => {
+    for (const date of ["2026-02-31", "2026-12-01", ""]) {
+      expect(
+        await read(`period=2026-10-19&days=-300&through=${date}`)
+      ).toMatchObject({
+        invalidDate: true,
+        through: "2026-10-25",
+        length: 30,
+      });
+    }
+    const historical = await read("period=2026-10-19&days=90");
+    expect(historical).toMatchObject({
+      invalidDate: false,
+      through: "2026-10-25",
+      length: 90,
+    });
+    expect(readFollowerObservations).toHaveBeenLastCalledWith(
+      "owner",
+      new Date("2026-07-27T21:00:00Z"),
+      new Date("2026-10-25T22:00:00Z")
+    );
+  });
+});
