@@ -92,6 +92,10 @@ still display its saved review. A week with no saved evidence remains unavailabl
 - Post history labels lifetime totals with their recording time and source. If a newer attempt has
   yet to replace the saved totals, its timestamp appears separately. The collection sweep keeps the
   last usable totals through a source outage.
+- Paid Post history reads reaction types from the NostrMash counts endpoint for the opened event.
+  The breakdown shows the response time, the total, and how many reactions the returned types
+  account for. When the source total differs from the saved snapshot, both figures remain visible.
+  An invalid or unavailable breakdown leaves the saved totals intact.
 - Audience stores one indexed follower observation per UTC day. An observed change needs at least
   two saved dates. Returning reply accounts and public supporters use covered preceding weeks.
 - Participation by series is available from paid Audience and Topics. It counts distinct public keys

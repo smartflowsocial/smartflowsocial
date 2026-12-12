@@ -197,8 +197,10 @@ vi.mock("~/features/analytics/content-insights.server", () => ({
   loadContentIdeas: vi.fn(),
   readContentMilestones: vi.fn(),
   readContentPostAge: vi.fn().mockResolvedValue(null),
+  readContentReactionBreakdown: vi.fn().mockResolvedValue(null),
 }));
 
+import { readContentReactionBreakdown } from "~/features/analytics/content-insights.server";
 import {
   createAnalyticsDirectory,
   indexPublishedAuthorEvents,
@@ -588,6 +590,25 @@ describe("published and stored analytics rows", () => {
       countSource: "NOSTRMASH",
       reactions: 2,
     });
+    expect(readContentReactionBreakdown).toHaveBeenCalledExactlyOnceWith(
+      EVENT_A,
+      false
+    );
+  });
+
+  it("keeps breakdown requests scoped to selected posts in the account's catalog", async () => {
+    catalog.listContentPage.mockResolvedValueOnce([]);
+    catalog.getTrackedContent.mockResolvedValueOnce(null);
+    const view = await loadPostAnalyticsPage({
+      userId: "user-1",
+      collectionActive: true,
+      selectedEventId: EVENT_B,
+    });
+
+    expect(catalog.getTrackedContent).toHaveBeenCalledWith("user-1", EVENT_B);
+    expect(readContentReactionBreakdown).not.toHaveBeenCalled();
+    expect(view.selectionMissing).toBe(true);
+    expect(view.history).toBeNull();
   });
 
   it("reports whether the notes backfill is complete", async () => {

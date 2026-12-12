@@ -11,6 +11,7 @@ import {
   readContentDistribution,
   readContentMilestones,
   readContentPostAge,
+  readContentReactionBreakdown,
 } from "./content-insights.server";
 import type { ContentPreview } from "./content-preview";
 import { readContentPreviews } from "./content-preview.server";
@@ -77,6 +78,7 @@ export interface PostAnalyticsPageData {
     latest: AnalyticsNoteView;
     points: AnalyticsHistoryPoint[];
     distribution: Awaited<ReturnType<typeof readContentDistribution>>;
+    reactions: Awaited<ReturnType<typeof readContentReactionBreakdown>>;
     milestones: Awaited<ReturnType<typeof readContentMilestones>>;
     postAge: Awaited<ReturnType<typeof readContentPostAge>>;
     canRecycle: boolean;
@@ -189,8 +191,9 @@ export async function loadPostAnalyticsPage(args: {
 
   let history: PostAnalyticsPageData["history"] = null;
   if (selected) {
+    const latest = noteView(selected, latestById.get(selected.nostrEventId));
     const originalNote = selected.kind === 1 ? args.pubkey : undefined;
-    const [points, distribution, milestones, postAge, linked] =
+    const [points, distribution, milestones, postAge, linked, reactions] =
       await Promise.all([
         listPerformanceObservations(args.userId, selected.nostrEventId),
         readContentDistribution(args.userId, selected.nostrEventId),
@@ -201,6 +204,13 @@ export async function loadPostAnalyticsPage(args: {
           ? readContentPostAge(originalNote, selected.nostrEventId)
           : null,
         listAnalyticsFollowUps(args.userId, selected.nostrEventId),
+        args.collectionActive && latest.status !== "missing"
+          ? readContentReactionBreakdown(
+              selected.nostrEventId,
+              latest.countSource === "NOSTRMASH" &&
+                latest.counts?.reactions === 0
+            )
+          : null,
       ]);
     const linkedMeasurements =
       args.pubkey && linked.some((post) => post.nostrEventId)
@@ -208,8 +218,9 @@ export async function loadPostAnalyticsPage(args: {
         : [];
     history = {
       nostrEventId: selected.nostrEventId,
-      latest: noteView(selected, latestById.get(selected.nostrEventId)),
+      latest,
       distribution,
+      reactions,
       milestones,
       postAge,
       canRecycle: selected.post?.isRecyclable === true,
