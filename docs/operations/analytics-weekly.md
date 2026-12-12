@@ -36,6 +36,12 @@ The Audience week-over-week comparison requires two covered weeks. Anonymous and
 receipts can contribute to indexed support totals. The amounts are sourced from signed Nostr
 receipts.
 
+Both plan tiers can open the shared NostrMash definitions from **Data coverage**. The coverage
+details show why direct replies and support are covered, observed, pending, or limited. New saved
+reviews include the NostrMash measurement time and retention floor for that read. The SmartFlow
+check time can advance independently. Reviews saved before the upstream contract changed keep their
+original evidence and show the coverage status recorded at the time.
+
 ## Paid detail views
 
 - Content combines public indexed posts with private SmartFlow queue context. The first-hour,

@@ -29,6 +29,7 @@ import {
   saveAnalyticsFocus,
   saveWeeklyReview,
 } from "./data/weekly-review-store.server";
+import { readWeeklyProvenance } from "./weekly-coverage";
 import {
   isFocus,
   selectWeeklyInsight,
@@ -126,7 +127,14 @@ export function parseWeeklyEvidence(
     )
       return null;
   }
-  return data;
+  return {
+    ...data,
+    provenance: readWeeklyProvenance(
+      body,
+      data.conversations.status,
+      data.support.status
+    ),
+  };
 }
 
 export async function getAnalyticsAccount(userId: string) {
@@ -191,7 +199,9 @@ async function refreshWeeklyReview(
       window,
       data,
       now,
-      account.paid ? undefined : weeklyTotals(data, window)
+      account.paid
+        ? undefined
+        : { ...weeklyTotals(data, window), provenance: data.provenance }
     );
     if (data.conversations.count !== null && data.support.count !== null) {
       delayMinutes = account.paid ? 60 : 360;
@@ -311,6 +321,13 @@ export async function loadBasicAnalytics(
   return {
     window,
     totals,
+    provenance: totals
+      ? readWeeklyProvenance(
+          basic.success ? stored?.evidence : previous?.evidence,
+          totals.conversations,
+          totals.support
+        )
+      : null,
     checkedAt: checkedAt?.toISOString() ?? null,
     pubkey: account.pubkey,
   };
@@ -575,6 +592,7 @@ export async function loadWeeklyReview(
     pubkey: account.pubkey,
     snapshot: snapshot?.id ?? null,
     checkedAt: snapshot?.checkedAt.toISOString() ?? null,
+    provenance: data?.provenance ?? null,
     capturedAt: snapshot?.capturedAt.toISOString() ?? null,
     stale,
     reviewState: lead
