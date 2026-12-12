@@ -777,6 +777,12 @@ function AudiencePage({ data }: { data: WeeklyReviewView }) {
       <IndexedFollowers data={data} />
       <Link
         className="text-link focus-ring inline-flex min-h-11 items-center gap-2 text-sm"
+        to={`${ANALYTICS_PATH}?view=series`}
+      >
+        Participation by series <ArrowRight size={16} aria-hidden />
+      </Link>
+      <Link
+        className="text-link focus-ring inline-flex min-h-11 items-center gap-2 text-sm"
         to={`${ANALYTICS_PATH}?view=trends`}
       >
         Compare participation across weeks <ArrowRight size={16} aria-hidden />
