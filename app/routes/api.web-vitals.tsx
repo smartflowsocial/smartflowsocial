@@ -1,7 +1,36 @@
 import type { ActionFunctionArgs } from "react-router";
+import { z } from "zod";
 
+import { recordAnalyticsWebVital } from "~/features/analytics/collection-metrics.server";
+import { getUserId } from "~/features/auth/session.server";
 import { logInfo, logWarning } from "~/lib/error-logger.server";
 import { jsonResponse } from "~/lib/http/json-response";
+import { validateOrigin } from "~/lib/security.server";
+
+const analyticsReport = z.strictObject({
+  scope: z.literal("analytics-document"),
+  name: z.enum(["LCP", "INP"]),
+  device: z.enum(["mobile", "other"]),
+  value: z.number().nonnegative().max(120_000),
+});
+
+async function ingestAnalyticsReport(request: Request, raw: unknown) {
+  const parsed = analyticsReport.safeParse(raw);
+  if (!parsed.success)
+    return jsonResponse({ error: "Invalid Analytics metric" }, { status: 400 });
+  if (!request.headers.get("origin") && !request.headers.get("referer"))
+    return jsonResponse({ error: "Origin required" }, { status: 403 });
+  try {
+    validateOrigin(request);
+  } catch {
+    return jsonResponse({ error: "Invalid origin" }, { status: 403 });
+  }
+  if (!(await getUserId(request)))
+    return jsonResponse({ error: "Authentication required" }, { status: 401 });
+  const { name, device, value } = parsed.data;
+  recordAnalyticsWebVital(name, device, value);
+  return new Response(null, { status: 204 });
+}
 
 interface WebVitalMetric {
   name: string;
@@ -38,6 +67,8 @@ export async function action({ request }: ActionFunctionArgs) {
 
   try {
     const rawBody: unknown = await request.json();
+    if (rawBody && typeof rawBody === "object" && "scope" in rawBody)
+      return await ingestAnalyticsReport(request, rawBody);
     const metric = toWebVitalMetric(rawBody);
     if (!metric) {
       return jsonResponse({ error: "Invalid metric payload" }, { status: 400 });
