@@ -71,6 +71,7 @@ import {
   type ReviewWindow,
   type SupportRank,
 } from "./weekly-review";
+import { compareWeeklyTrend, trendLengths } from "./weekly-trends";
 import {
   earlierWeeklyWindows,
   selectedAnalyticsWeek,
@@ -691,8 +692,8 @@ export async function loadAnalyticsTrends(
     throw new Response("Paid Analytics required", { status: 403 });
   const requested = search.get("weeks");
   const length =
-    requested === "12" ? 12 : requested === "6" ? 6 : requested === "2" ? 2 : 4;
-  const comparisonLength = length === 12 ? 4 : length;
+    trendLengths.find((option) => String(option) === requested) ?? 4;
+  const comparisonLength = length > 6 ? 4 : length;
   const latestWindow = weeklyWindow(account.timezone, now);
   const anchor = selectedAnalyticsWeek(
     account.timezone,
@@ -701,7 +702,7 @@ export async function loadAnalyticsTrends(
   );
   const current = anchor?.window ?? latestWindow;
   const isHistorical = current.start < latestWindow.start;
-  const windows = [current, ...earlierWeeklyWindows(current, length - 1)];
+  const windows = [current, ...earlierWeeklyWindows(current, length * 2 - 1)];
   const [reviews, archives] = await Promise.all([
     Promise.all(
       windows.map(async (window, index) => {
@@ -763,6 +764,52 @@ export async function loadAnalyticsTrends(
             : null
         )
       : null;
+  const byBounds = new Map(
+    archives.map((row) => [`${row.start}/${row.end}`, row])
+  );
+  const labelFormat = new Intl.DateTimeFormat("en", {
+    dateStyle: "medium",
+    timeZone: current.timezone,
+  });
+  const weekLabel = new Intl.DateTimeFormat("en", {
+    month: "short",
+    day: "numeric",
+    timeZone: current.timezone,
+  });
+  const series = reviews.reverse().map(({ window, id, evidence }) => {
+    const archive = byBounds.get(`${window.start}/${window.end}`);
+    const fromArchive =
+      archive &&
+      (!evidence ||
+        !keepsWeeklyCoverage(
+          archive.totals.conversations,
+          evidence.conversations.status
+        ) ||
+        !keepsWeeklyCoverage(archive.totals.support, evidence.support.status))
+        ? archive
+        : null;
+    return {
+      id: fromArchive ? null : id,
+      label: window.label,
+      shortLabel: weekLabel.format(window.start * 1000),
+      period: weeklyDates(window).from,
+      totals:
+        fromArchive?.totals ??
+        (evidence ? weeklyTotals(evidence, window) : null),
+      outsideHistory: window.start < historyFloor,
+      provenance: fromArchive
+        ? fromArchive.provenance
+        : (evidence?.provenance ?? null),
+      archivedAt: fromArchive?.checkedAt ?? null,
+    };
+  });
+  const weeks = series.slice(length);
+  const preceding = series.slice(0, length);
+  const rangeLabel = (index: number) =>
+    labelFormat.formatRange(
+      (windows[index + length - 1] ?? current).start * 1000,
+      (windows[index] ?? current).end * 1000 - 1
+    );
   return {
     length,
     comparisonLength,
@@ -771,32 +818,13 @@ export async function loadAnalyticsTrends(
     period: anchor?.from ?? null,
     audience,
     supporters,
-    weeks: reviews.reverse().map(({ window, id, evidence }) => {
-      const archive = archives.find(
-        (row) => row.start === window.start && row.end === window.end
-      );
-      const fromArchive =
-        archive &&
-        (!evidence ||
-          !keepsWeeklyCoverage(
-            archive.totals.conversations,
-            evidence.conversations.status
-          ) ||
-          !keepsWeeklyCoverage(archive.totals.support, evidence.support.status))
-          ? archive
-          : null;
-      return {
-        id: fromArchive ? null : id,
-        label: window.label,
-        period: weeklyDates(window).from,
-        totals:
-          fromArchive?.totals ??
-          (evidence ? weeklyTotals(evidence, window) : null),
-        outsideHistory: window.start < historyFloor,
-        provenance: fromArchive ? null : (evidence?.provenance ?? null),
-        archivedAt: fromArchive?.checkedAt ?? null,
-      };
-    }),
+    rangeLabel: rangeLabel(0),
+    precedingLabel: rangeLabel(length),
+    weeks,
+    metrics: {
+      replies: compareWeeklyTrend(weeks, preceding, "replies"),
+      sats: compareWeeklyTrend(weeks, preceding, "sats"),
+    },
   };
 }
 

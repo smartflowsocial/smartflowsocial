@@ -1,16 +1,20 @@
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, ChevronDown } from "lucide-react";
 import { Form, useNavigation } from "react-router";
 
 import { PageHeader } from "~/components/layout/PageHeader";
 import { Button } from "~/components/ui/button";
+import { cn } from "~/lib/utils";
 
 import { AnalyticsLink, AnalyticsPeriodField } from "./AnalyticsNavigation";
 import type { WeeklyRecovery } from "./weekly-history.server";
 import type { loadAnalyticsTrends } from "./weekly-review.server";
+import { trendFamilies, trendLengths, type TrendMetric } from "./weekly-trends";
 
 type Trends = Awaited<ReturnType<typeof loadAnalyticsTrends>>;
 const formatter = new Intl.NumberFormat("en");
+const signed = new Intl.NumberFormat("en", { signDisplay: "exceptZero" });
 const path = "/dashboard/analytics";
+const titles = { replies: "Direct replies", sats: "Sats in indexed receipts" };
 
 function coverageLabel(
   week: Trends["weeks"][number],
@@ -40,69 +44,152 @@ function recoveryLabel(result: WeeklyRecovery) {
   return `Saved totals for ${result.recovered} ${weeks}.${result.failed > 0 ? " Some weeks could not be checked." : ""}`;
 }
 
-function WeeklySeries({
+function periodValue(value: number | null) {
+  return value == null ? "Unavailable" : formatter.format(value);
+}
+
+function TrendSummary({
+  label,
+  period,
   weeks,
-  metric,
-  title,
-  detail,
 }: {
-  weeks: Trends["weeks"];
-  metric: "replies" | "sats";
-  title: string;
-  detail: "conversations" | "support";
+  label: string;
+  period: Trends["metrics"][TrendMetric]["selected"];
+  weeks: number;
 }) {
+  return (
+    <div className="min-w-0">
+      <dt className="text-muted text-xs">{label}</dt>
+      <dd className="mt-1 text-lg font-semibold break-words tabular-nums">
+        {periodValue(period.total)}
+      </dd>
+      <dd className="text-muted text-xs">
+        {period.measuredWeeks} of {weeks} weeks measured
+        {period.measuredWeeks > period.coveredWeeks
+          ? ` · ${period.coveredWeeks} confirmed`
+          : ""}
+      </dd>
+    </div>
+  );
+}
+
+function WeeklySeries({ data, metric }: { data: Trends; metric: TrendMetric }) {
+  const { weeks, metrics, rangeLabel } = data;
+  const detail = trendFamilies[metric];
+  const { selected, previous, change } = metrics[metric];
   const scale = Math.max(
     1,
     ...weeks.map(({ totals }) => totals?.[metric] ?? 0)
   );
   return (
-    <section className="border-border bg-surface min-w-0 space-y-3 rounded-xl border p-4">
-      <h2 className="text-h3">{title}</h2>
-      <ul className="space-y-3">
-        {weeks.map((week, index) => {
-          const { id, label, totals, archivedAt } = week;
-          const value = totals?.[metric];
-          const coverage = totals?.[detail];
-          return (
-            <li className="grid gap-1" key={label}>
-              <div className="flex flex-wrap items-baseline justify-between gap-x-3 text-sm">
-                {id ? (
-                  <AnalyticsLink
-                    className="text-link focus-ring"
-                    to={`${path}?${new URLSearchParams({ view: detail, review: id, period: week.period })}`}
-                  >
-                    {label}
-                  </AnalyticsLink>
+    <section className="border-border bg-surface min-w-0 space-y-4 rounded-2xl border p-4 sm:p-5">
+      <h2 className="text-h3">{titles[metric]}</h2>
+      <dl className="grid grid-cols-2 gap-3">
+        <TrendSummary
+          label="Selected period"
+          period={selected}
+          weeks={data.length}
+        />
+        <TrendSummary
+          label="Preceding period"
+          period={previous}
+          weeks={data.length}
+        />
+      </dl>
+      {change !== null ? (
+        <p className="text-sm">
+          {change === 0 ? "No change" : signed.format(change)} from the
+          preceding period
+        </p>
+      ) : null}
+      <figure>
+        <figcaption className="sr-only">
+          Weekly {titles[metric].toLowerCase()} during {rangeLabel}. Exact
+          values and coverage are available below.
+        </figcaption>
+        <div aria-hidden className="grid grid-cols-[auto_1fr] gap-x-2 gap-y-1">
+          <div className="text-muted flex flex-col justify-between text-right text-xs tabular-nums">
+            <span>{formatter.format(scale)}</span>
+            <span>0</span>
+          </div>
+          <div className="border-border relative h-28 border-b sm:h-36">
+            <div className="border-border absolute inset-0 border-t" />
+            <div className="border-border absolute inset-x-0 top-1/2 border-t border-dashed" />
+            <div
+              className="absolute inset-0 grid items-end justify-items-center gap-px sm:gap-0.5"
+              style={{
+                gridTemplateColumns: `repeat(${weeks.length}, minmax(0, 1fr))`,
+              }}
+            >
+              {weeks.map(({ period, totals }) => {
+                const value = totals?.[metric];
+                return value == null ? (
+                  <span
+                    key={period}
+                    className="border-muted mb-0.5 w-full max-w-3 border-t border-dashed"
+                  />
                 ) : (
-                  <span>{label}</span>
-                )}
-                <span className="tabular-nums">
-                  {value == null ? "Unavailable" : formatter.format(value)}
+                  <span
+                    key={period}
+                    className={cn(
+                      "min-h-0.5 w-full max-w-9 rounded-t-sm",
+                      totals?.[detail] === "covered"
+                        ? "bg-primary"
+                        : "bg-primary/45"
+                    )}
+                    style={{ height: `${(100 * value) / scale}%` }}
+                  />
+                );
+              })}
+            </div>
+          </div>
+          <div className="text-muted col-start-2 flex justify-between text-xs">
+            <span>{weeks[0]?.shortLabel}</span>
+            <span>{weeks.at(-1)?.shortLabel}</span>
+          </div>
+        </div>
+      </figure>
+      <details className="group border-border border-t pt-1">
+        <summary className="focus-ring flex min-h-11 cursor-pointer items-center justify-between gap-2 text-sm font-medium">
+          Weekly values for {metric === "replies" ? "replies" : "sats"}
+          <ChevronDown
+            size={16}
+            aria-hidden
+            className="text-muted shrink-0 group-open:rotate-180"
+          />
+        </summary>
+        <ul className="divide-border divide-y">
+          {[...weeks].reverse().map((week) => (
+            <li key={week.period} className="space-y-1 py-2 text-sm">
+              <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+                <span>{week.label}</span>
+                <span className="font-medium tabular-nums">
+                  {periodValue(week.totals?.[metric] ?? null)}
                 </span>
               </div>
-              <div
-                aria-hidden
-                className="border-border h-2 rounded-full border"
-              >
-                {value == null ? null : (
-                  <div
-                    className={`h-full rounded-full ${coverage === "covered" ? "bg-primary" : "bg-primary/45"}`}
-                    style={{ width: `${(100 * value) / scale}%` }}
-                  />
-                )}
-              </div>
               <p className="text-muted text-xs">
-                {index === weeks.length - 1 ? "Latest completed week · " : ""}
-                {archivedAt ? "Archived totals · " : ""}
+                {week.archivedAt ? "Archived totals · " : ""}
                 {coverageLabel(week, detail)}
-                {archivedAt && metric === "sats" && totals?.receipts != null
-                  ? ` · ${formatter.format(totals.receipts)} ${totals.receipts === 1 ? "receipt" : "receipts"}`
+                {metric === "sats" && week.totals?.receipts != null
+                  ? ` · ${formatter.format(week.totals.receipts)} ${week.totals.receipts === 1 ? "receipt" : "receipts"}`
                   : ""}
               </p>
+              {week.id ? (
+                <AnalyticsLink
+                  className="text-link focus-ring inline-flex min-h-11 items-center"
+                  aria-label={`${metric === "replies" ? "Read conversations" : "View receipts"} for ${week.label}`}
+                  restoreFocusOnBack={`trend-${metric}-${week.period}`}
+                  to={`${path}?${new URLSearchParams({ view: detail, review: week.id, period: week.period })}`}
+                >
+                  {metric === "replies"
+                    ? "Read conversations"
+                    : "View receipts"}
+                </AnalyticsLink>
+              ) : null}
             </li>
-          );
-        })}
-      </ul>
+          ))}
+        </ul>
+      </details>
     </section>
   );
 }
@@ -126,24 +213,25 @@ export function AnalyticsTrendsPage({
       </AnalyticsLink>
       <PageHeader
         title="Account trends"
-        subtitle={`Completed weeks · ${data.timezone}`}
+        subtitle={`${data.rangeLabel} · ${data.timezone}`}
       />
       <div className="flex flex-wrap items-end justify-between gap-3">
         <Form method="get" className="flex flex-wrap items-end gap-3">
           <input type="hidden" name="view" value="trends" />
           <AnalyticsPeriodField />
           <label className="text-sm">
-            Compare
+            Date range
             <select
               className="border-border bg-surface focus-ring block min-h-11 rounded-lg border px-3"
               name="weeks"
               key={data.length}
               defaultValue={data.length}
             >
-              <option value="2">Last 2 weeks</option>
-              <option value="4">Last 4 weeks</option>
-              <option value="6">Last 6 weeks</option>
-              <option value="12">Last 12 weeks</option>
+              {trendLengths.map((length) => (
+                <option key={length} value={length}>
+                  {length} completed weeks
+                </option>
+              ))}
             </select>
           </label>
           <Button type="submit" className="min-h-11">
@@ -168,36 +256,23 @@ export function AnalyticsTrendsPage({
           </Form>
         )}
       </div>
-      <p className="text-muted text-sm">
-        SmartFlow checks up to three prior weeks while NostrMash retains the
-        evidence. Saved detailed reviews link to their conversations and
-        receipts. Browse older saved totals in{" "}
-        <AnalyticsLink
-          to={`${path}?view=history`}
-          className="text-link focus-ring"
-        >
-          History
-        </AnalyticsLink>
-        .
-      </p>
+      <div className="text-muted space-y-1 text-sm">
+        <p>Preceding period · {data.precedingLabel}</p>
+        <p>
+          Solid bars show confirmed coverage. Lighter bars show indexed
+          observations. Dashed marks show weeks without a count. Changes require
+          confirmed coverage and matching metric definitions throughout both
+          periods.
+        </p>
+      </div>
       {recovery && !checking ? (
         <p role="status" className="text-muted text-sm">
           {recoveryLabel(recovery)}
         </p>
       ) : null}
       <div className="grid gap-3 lg:grid-cols-2">
-        <WeeklySeries
-          weeks={data.weeks}
-          metric="replies"
-          title="Direct replies"
-          detail="conversations"
-        />
-        <WeeklySeries
-          weeks={data.weeks}
-          metric="sats"
-          title="Sats in indexed receipts"
-          detail="support"
-        />
+        <WeeklySeries data={data} metric="replies" />
+        <WeeklySeries data={data} metric="sats" />
       </div>
       <section className="border-border bg-surface space-y-3 rounded-xl border p-4">
         <h2 className="text-h3">

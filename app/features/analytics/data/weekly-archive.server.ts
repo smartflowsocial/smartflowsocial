@@ -2,7 +2,7 @@ import type { Prisma } from "@prisma/client";
 
 import { prisma } from "~/lib/prisma.server";
 
-import { weeklyCoverageStatus } from "../weekly-coverage";
+import { readWeeklyProvenance, weeklyCoverageStatus } from "../weekly-coverage";
 import {
   weeklyTotals,
   type ReviewWindow,
@@ -95,6 +95,7 @@ export async function listWeeklyArchives(
       receipts: true,
       sats: true,
       checkedAt: true,
+      provenance: true,
     },
   });
   return rows.flatMap((row) => {
@@ -106,6 +107,11 @@ export async function listWeeklyArchives(
         start: +row.startAt / 1000,
         end: +row.endAt / 1000,
         checkedAt: row.checkedAt.toISOString(),
+        provenance: readWeeklyProvenance(
+          row.provenance,
+          conversations,
+          support
+        ),
         totals: {
           conversations,
           support,
