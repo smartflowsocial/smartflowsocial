@@ -29,6 +29,7 @@ import { loadPublishingAnalytics } from "~/features/analytics/publishing-analyti
 import { loadResurfacedConversations } from "~/features/analytics/resurfaced-conversations.server";
 import { collectViewerPostAnalytics } from "~/features/analytics/run-sweep.server";
 import { loadSeriesParticipation } from "~/features/analytics/series-participation.server";
+import { recoverWeeklyHistory } from "~/features/analytics/weekly-history.server";
 import {
   getAnalyticsAccount,
   loadAnalyticsTrends,
@@ -36,6 +37,7 @@ import {
   loadWeeklyReview,
   updateWeeklyReview,
 } from "~/features/analytics/weekly-review.server";
+import { weeklyWindow } from "~/features/analytics/weekly-window.server";
 import {
   BasicAnalyticsPage,
   WeeklyAnalyticsPage,
@@ -177,6 +179,17 @@ export const action = withCSRFProtection(
     if (!account?.paid)
       throw new Response("Paid Analytics required", { status: 403 });
     const form = await request.formData();
+    if (form.get("intent") === "recover-history") {
+      const now = new Date();
+      return Response.json(
+        await recoverWeeklyHistory(
+          userId,
+          account.pubkey,
+          weeklyWindow(account.timezone, now),
+          now
+        )
+      );
+    }
     if (
       form.get("intent") === "analytics-follow-up" ||
       form.get("intent") === "analytics-recycle"

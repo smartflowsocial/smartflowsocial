@@ -42,6 +42,14 @@ reviews include the NostrMash measurement time and retention floor for that read
 check time can advance independently. Reviews saved before the upstream contract changed keep their
 original evidence and show the coverage status recorded at the time.
 
+Paid Account trends opens on four completed local weeks and can display six weeks of saved history.
+**Recover earlier weeks** checks up to three prior weeks against NostrMash’s current retention
+cutoff. New background refreshes also check one eligible prior week per paid account, prioritizing
+missing history and then the oldest provisional review. The app uses a shared five-minute check
+lease and revisits provisional history after 24 hours. Historical recovery leaves saved counts
+available when NostrMash later reports weaker coverage. A week outside the retention window can
+still display its saved review. A week with no saved evidence remains unavailable.
+
 ## Paid detail views
 
 - Content combines public indexed posts with private SmartFlow queue context. The first-hour,
@@ -112,4 +120,12 @@ worker to include viewer-triggered reads and background sweeps.
 - `analytics_post_sweeps_total` and `analytics_post_sweep_last_success_timestamp_seconds` expose
   scheduled sweep health. A completed sweep can still have misses or no active accounts. Pair sweep
   age with the per-check outcomes when investigating a stall.
+- Each paid sweep can sample one newly stored NostrMash snapshot. The probe reads the counts
+  endpoint for the same event and asks the note summary again. A summary change or unavailable read
+  gets its own outcome in `analytics_post_parity_checks_total`. A stable repeated summary with a
+  disagreement increments `analytics_post_parity_differences_total` for the affected metric and logs
+  the note ID prefix. The Prometheus rule flags repeated differences over four hours. Check the note
+  in NostrMash and compare both projections at the same cutoff before interpreting an alert.
+
+  [Prometheus alert rules](../monitoring/queue-slo-alerts.yml)
   [Analytics plan](../analytics-product-plan.md)

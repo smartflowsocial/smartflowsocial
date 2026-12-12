@@ -40,3 +40,13 @@ export function weeklyWindow(timezone: string | null, now: Date): ReviewWindow {
     }),
   };
 }
+
+export function earlierWeeklyWindows(current: ReviewWindow, count: number) {
+  const windows: ReviewWindow[] = [];
+  let window = current;
+  for (let index = 0; index < count; index++) {
+    window = weeklyWindow(current.timezone, new Date(window.start * 1000));
+    windows.push(window);
+  }
+  return windows;
+}

@@ -1,14 +1,43 @@
 import { ArrowLeft } from "lucide-react";
-import { Form, Link } from "react-router";
+import { Form, Link, useFetcher } from "react-router";
 
 import { PageHeader } from "~/components/layout/PageHeader";
 import { Button } from "~/components/ui/button";
 
+import type { WeeklyRecovery } from "./weekly-history.server";
 import type { loadAnalyticsTrends } from "./weekly-review.server";
 
 type Trends = Awaited<ReturnType<typeof loadAnalyticsTrends>>;
 const formatter = new Intl.NumberFormat();
 const path = "/dashboard/analytics";
+
+function coverageLabel(
+  week: Trends["weeks"][number],
+  family: "conversations" | "support"
+) {
+  const status = week.totals?.[family];
+  if (status === "covered") return "Indexed coverage confirmed";
+  if (status === "observed") return "Indexed observations";
+  if (status === "limited") return "Evidence limit reached";
+  const reason = week.provenance?.coverage[`${family}_reason`];
+  if (week.outsideHistory || reason === "outside_retention")
+    return "Outside retained history";
+  if (status === "pending") return "Index coverage pending";
+  return "Awaiting a history check";
+}
+
+function recoveryLabel(result: WeeklyRecovery) {
+  if (result.status === "busy")
+    return "A history check ran recently. Try again in a few minutes.";
+  if (result.status === "unavailable")
+    return "NostrMash’s history check is unavailable. Try again shortly.";
+  if (result.recovered === 0)
+    return result.failed > 0
+      ? "Some weeks could not be checked. Try again shortly."
+      : "No additional totals were available in retained history.";
+  const weeks = result.recovered === 1 ? "week" : "weeks";
+  return `Saved totals for ${result.recovered} ${weeks}.${result.failed > 0 ? " Some weeks could not be checked." : ""}`;
+}
 
 function WeeklySeries({
   weeks,
@@ -29,7 +58,8 @@ function WeeklySeries({
     <section className="border-border bg-surface min-w-0 space-y-3 rounded-xl border p-4">
       <h2 className="text-h3">{title}</h2>
       <ul className="space-y-3">
-        {weeks.map(({ id, label, totals }, index) => {
+        {weeks.map((week, index) => {
+          const { id, label, totals } = week;
           const value = totals?.[metric];
           const coverage = totals?.[detail];
           return (
@@ -62,11 +92,7 @@ function WeeklySeries({
               </div>
               <p className="text-muted text-xs">
                 {index === weeks.length - 1 ? "Latest completed week · " : ""}
-                {coverage === "covered"
-                  ? "Indexed coverage confirmed"
-                  : coverage === "observed"
-                    ? "Indexed observations"
-                    : "Measurement unavailable"}
+                {coverageLabel(week, detail)}
               </p>
             </li>
           );
@@ -77,6 +103,8 @@ function WeeklySeries({
 }
 
 export function AnalyticsTrendsPage({ data }: { data: Trends }) {
+  const recovery = useFetcher<WeeklyRecovery>();
+  const checking = recovery.state !== "idle";
   return (
     <div className="mx-auto w-full max-w-6xl space-y-4 px-4 py-6">
       <Link
@@ -89,24 +117,48 @@ export function AnalyticsTrendsPage({ data }: { data: Trends }) {
         title="Account trends"
         subtitle={`Completed weeks · ${data.timezone}`}
       />
-      <Form method="get" className="flex flex-wrap items-end gap-3">
-        <input type="hidden" name="view" value="trends" />
-        <label className="text-sm">
-          Compare
-          <select
-            className="border-border bg-surface focus-ring block min-h-11 rounded-lg border px-3"
-            name="weeks"
-            key={data.length}
-            defaultValue={data.length}
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <Form method="get" className="flex flex-wrap items-end gap-3">
+          <input type="hidden" name="view" value="trends" />
+          <label className="text-sm">
+            Compare
+            <select
+              className="border-border bg-surface focus-ring block min-h-11 rounded-lg border px-3"
+              name="weeks"
+              key={data.length}
+              defaultValue={data.length}
+            >
+              <option value="2">Last 2 weeks</option>
+              <option value="4">Last 4 weeks</option>
+              <option value="6">Last 6 weeks</option>
+            </select>
+          </label>
+          <Button type="submit" className="min-h-11">
+            Apply
+          </Button>
+        </Form>
+        <recovery.Form method="post">
+          <Button
+            type="submit"
+            name="intent"
+            value="recover-history"
+            className="min-h-11"
+            variant="outline"
+            disabled={checking}
           >
-            <option value="2">Last 2 weeks</option>
-            <option value="4">Last 4 weeks</option>
-          </select>
-        </label>
-        <Button type="submit" className="min-h-11">
-          Apply
-        </Button>
-      </Form>
+            {checking ? "Checking history…" : "Recover earlier weeks"}
+          </Button>
+        </recovery.Form>
+      </div>
+      <p className="text-muted text-sm">
+        SmartFlow checks up to three prior weeks while NostrMash still retains
+        the evidence. Saved older reviews can extend this view.
+      </p>
+      {recovery.data && !checking ? (
+        <p role="status" className="text-muted text-sm">
+          {recoveryLabel(recovery.data)}
+        </p>
+      ) : null}
       <div className="grid gap-3 lg:grid-cols-2">
         <WeeklySeries
           weeks={data.weeks}
@@ -125,9 +177,9 @@ export function AnalyticsTrendsPage({ data }: { data: Trends }) {
         <h2 className="text-h3">Who came back last week</h2>
         <p className="text-muted text-sm">
           Returning accounts also replied or sent public support in at least one
-          of the preceding {data.length === 2 ? "weeks shown" : "three weeks"}.
-          This comparison requires confirmed index coverage across all selected
-          weeks.
+          of the preceding {data.length - 1}{" "}
+          {data.length === 2 ? "week" : "weeks"}. This comparison requires
+          confirmed index coverage across all selected weeks.
         </p>
         <dl className="grid gap-3 sm:grid-cols-2">
           <div>

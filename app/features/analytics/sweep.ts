@@ -98,6 +98,12 @@ export interface SweepOptions {
   batchSize: number;
   concurrency: number;
   now?: Date;
+  onCanonicalSnapshot?: (sample: CanonicalSnapshotSample) => void;
+}
+
+export interface CanonicalSnapshotSample {
+  eventId: string;
+  counts: EventCountsSnapshot;
 }
 
 export function pickDiscovery(
@@ -224,7 +230,8 @@ export async function collectTrackedSnapshot(
   directory: AnalyticsDirectory,
   target: SnapshotTarget,
   checkedAt: Date,
-  checkedBefore: Date
+  checkedBefore: Date,
+  onCanonicalSnapshot?: SweepOptions["onCanonicalSnapshot"]
 ): Promise<"miss" | "snapshot" | "skip" | "unavailable"> {
   if (!(await directory.claimSnapshot(target, checkedAt, checkedBefore)))
     return "skip";
@@ -252,6 +259,12 @@ export async function collectTrackedSnapshot(
         : "nostr_cache"
       : "missing"
   );
+  if (snapshot.status === "counts" && snapshot.source === "NOSTRMASH") {
+    onCanonicalSnapshot?.({
+      eventId: target.nostrEventId,
+      counts: snapshot.counts,
+    });
+  }
   return counts ? "snapshot" : "miss";
 }
 
@@ -400,7 +413,8 @@ export async function runPostAnalyticsSweep(
         directory,
         target,
         checkedAt,
-        checkedAt
+        checkedAt,
+        options.onCanonicalSnapshot
       );
       if (outcome === "miss") result.misses += 1;
       else if (outcome === "snapshot") result.snapshotted += 1;
