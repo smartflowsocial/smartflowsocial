@@ -109,6 +109,91 @@ export async function collectRecentPublicationInventory(
   recordCollectionInventory(rows);
 }
 
+interface RecentPublication {
+  userId: string;
+  nostrEventId: string;
+  postId: string | null;
+  kind: number;
+  eventCreatedAt: Date;
+  content: string | null;
+  caption: string | null;
+  media: string | null;
+}
+
+export async function listRecentUncollectedPublications(
+  now: Date,
+  retryBefore: Date,
+  limit: number
+) {
+  const oldest = new Date(+now - 3 * 3600_000);
+  return prisma.$queryRaw<RecentPublication[]>`
+    WITH eligible AS (
+      SELECT "userId", "nostrEventId", id AS "postId", 1 AS kind,
+        "publishedAt" AS "eventCreatedAt", content, caption, "fileUrl"[1] AS media
+      FROM "Post"
+        WHERE "currentState" = 'PUBLISHED' AND NOT repost AND "publishedAt" BETWEEN ${oldest} AND ${now}
+      UNION ALL
+      SELECT "userId", "nostrEventId", NULL, 30023, "publishedAt", content, COALESCE(title, summary), NULL
+      FROM "LongFormPost"
+        WHERE "currentState" = 'PUBLISHED' AND "publishedAt" BETWEEN ${oldest} AND ${now}
+    ),
+    publications AS (
+      SELECT DISTINCT ON ("userId", "nostrEventId") * FROM eligible
+        WHERE "nostrEventId" ~ '^[0-9a-f]{64}$'
+        ORDER BY "userId", "nostrEventId", "eventCreatedAt", "postId" NULLS LAST
+    ),
+    waiting AS (
+      SELECT p.*, ROW_NUMBER() OVER (
+        PARTITION BY p."userId" ORDER BY p."eventCreatedAt", p."nostrEventId"
+      ) AS position
+      FROM publications p
+      LEFT JOIN "TrackedAuthorEvent" t
+        ON t."userId" = p."userId" AND t."nostrEventId" = p."nostrEventId"
+      LEFT JOIN "PostPerformanceLatest" l
+        ON l."userId" = p."userId" AND l."nostrEventId" = p."nostrEventId"
+      WHERE l."countSource" IS DISTINCT FROM 'NOSTRMASH'
+        AND (t."lastSnapshotAttemptAt" IS NULL OR t."lastSnapshotAttemptAt" < ${retryBefore})
+        AND EXISTS (
+          SELECT 1 FROM "Subscription" s LEFT JOIN "Plan" plan ON plan.id = s."planId"
+          WHERE s."userId" = p."userId" AND s.status = 'ACTIVE'
+            AND (s."currentPeriodEnd" IS NULL OR s."currentPeriodEnd" >= ${now} OR plan."enableLifetimeAccess")
+        )
+    )
+    SELECT "userId", "nostrEventId", "postId", kind, "eventCreatedAt", content, caption, media
+    FROM waiting WHERE position <= 2
+    ORDER BY position, "eventCreatedAt", "nostrEventId"
+    LIMIT ${limit}
+  `;
+}
+
+export async function indexRecentPublications(rows: RecentPublication[]) {
+  if (!rows.length) return;
+  await prisma.trackedAuthorEvent.createMany({
+    data: rows.map(
+      ({
+        userId,
+        nostrEventId,
+        postId,
+        kind,
+        eventCreatedAt,
+        content,
+        caption,
+        media,
+      }) => ({
+        userId,
+        nostrEventId,
+        postId,
+        kind,
+        eventCreatedAt,
+        contentExcerpt: publishedNoteExcerpt(
+          kind === 30023 ? [caption, content] : [content, caption, media]
+        ),
+      })
+    ),
+    skipDuplicates: true,
+  });
+}
+
 export function createAnalyticsDirectory(
   isCollectionActive: (userId: string) => Promise<boolean>
 ): AnalyticsDirectory {

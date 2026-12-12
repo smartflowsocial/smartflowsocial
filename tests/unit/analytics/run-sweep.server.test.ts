@@ -3,12 +3,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   collectRecentPublicationInventory,
   createAnalyticsDirectory,
+  indexRecentPublications,
+  listRecentUncollectedPublications,
 } from "~/features/analytics/data/post-analytics-store.server";
 import { createPostAnalyticsSource } from "~/features/analytics/post-analytics-source.server";
 import { probePostParity } from "~/features/analytics/post-parity.server";
 import {
   collectViewerPostAnalytics,
   runPaidPostAnalyticsSweep,
+  runRecentPostAnalyticsSweep,
 } from "~/features/analytics/run-sweep.server";
 import {
   collectTrackedSnapshot,
@@ -34,6 +37,8 @@ vi.mock("~/features/analytics/data/content-catalog.server", () => ({
 vi.mock("~/features/analytics/data/post-analytics-store.server", () => ({
   collectRecentPublicationInventory: vi.fn(),
   createAnalyticsDirectory: vi.fn(() => fixtures.directory),
+  indexRecentPublications: vi.fn(),
+  listRecentUncollectedPublications: vi.fn(),
 }));
 vi.mock("~/features/analytics/post-analytics-source.server", () => ({
   createPostAnalyticsSource: vi.fn(() => fixtures.source),
@@ -206,6 +211,43 @@ describe("post analytics entry points", () => {
     expect(collectRecentPublicationInventory).toHaveBeenCalledWith(
       ["active-owner"],
       expect.any(Date)
+    );
+  });
+
+  it("uses the bounded recent queue and rechecks the paid plan before cataloguing", async () => {
+    const note = {
+      userId: "active",
+      nostrEventId: "a".repeat(64),
+      postId: "post",
+      kind: 1,
+      eventCreatedAt: now,
+      content: "Published from SmartFlow",
+      caption: null,
+      media: null,
+    };
+    vi.mocked(listRecentUncollectedPublications).mockResolvedValueOnce([
+      note,
+      { ...note, userId: "paused", nostrEventId: "b".repeat(64) },
+    ]);
+    paid.mockImplementation(async (id) => id === "active");
+    const retryBefore = new Date(+now - 270_000);
+    await runRecentPostAnalyticsSweep(now);
+    expect(listRecentUncollectedPublications).toHaveBeenCalledWith(
+      now,
+      retryBefore,
+      8
+    );
+    expect(indexRecentPublications).toHaveBeenCalledExactlyOnceWith([note]);
+    expect(collectTrackedSnapshot).toHaveBeenCalledExactlyOnceWith(
+      fixtures.source,
+      fixtures.directory,
+      {
+        userId: note.userId,
+        nostrEventId: note.nostrEventId,
+        postId: note.postId,
+      },
+      now,
+      retryBefore
     );
   });
 

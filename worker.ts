@@ -31,7 +31,11 @@ import {
   startWatchdogHeartbeat,
 } from "./app/infra/watchdog-heartbeat.server";
 import { runRunwayLowNotifications } from "./app/features/posts/runway/runway-low-notifications.server";
-import { runPaidPostAnalyticsSweep } from "./app/features/analytics/run-sweep.server";
+import {
+  RECENT_POST_ANALYTICS_INTERVAL_MS,
+  runPaidPostAnalyticsSweep,
+  runRecentPostAnalyticsSweep,
+} from "./app/features/analytics/run-sweep.server";
 import {
   pruneAnalyticsHistory,
   sweepWeeklyAnalytics,
@@ -237,7 +241,9 @@ const postAnalyticsIntervalMinutes = parseInt(
   10
 );
 let postAnalyticsInterval: ReturnType<typeof setInterval> | null = null;
+let recentPostAnalyticsInterval: ReturnType<typeof setInterval> | null = null;
 let postAnalyticsInFlight = false;
+let recentPostAnalyticsInFlight = false;
 const runPostAnalyticsSweep = () => {
   if (postAnalyticsInFlight) return;
   postAnalyticsInFlight = true;
@@ -274,6 +280,22 @@ if (
     runPostAnalyticsSweep,
     postAnalyticsIntervalMs
   );
+  recentPostAnalyticsInterval = setInterval(() => {
+    if (recentPostAnalyticsInFlight) return;
+    recentPostAnalyticsInFlight = true;
+    void (async () => {
+      try {
+        await runRecentPostAnalyticsSweep();
+      } catch (error) {
+        logWarning("Recent post analytics sweep failed", {
+          error: error instanceof Error ? error.message : String(error),
+        });
+      } finally {
+        recentPostAnalyticsInFlight = false;
+      }
+    })();
+  }, RECENT_POST_ANALYTICS_INTERVAL_MS);
+  recentPostAnalyticsInterval.unref?.();
   logInfo("Post analytics scheduler started", {
     intervalMinutes: postAnalyticsIntervalMinutes,
   });
@@ -528,6 +550,9 @@ function shutdownWorker(signal: "SIGTERM" | "SIGINT"): void {
   }
   if (postAnalyticsInterval) {
     clearInterval(postAnalyticsInterval);
+  }
+  if (recentPostAnalyticsInterval) {
+    clearInterval(recentPostAnalyticsInterval);
   }
   if (financialRecordPurgeInterval) {
     clearInterval(financialRecordPurgeInterval);
