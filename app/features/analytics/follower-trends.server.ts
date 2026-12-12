@@ -20,18 +20,21 @@ export async function loadFollowerTrends(
   params: URLSearchParams,
   now: Date
 ) {
-  const zone = weeklyWindow(timezone, now).timezone;
+  const currentWeek = weeklyWindow(timezone, now);
+  const zone = currentWeek.timezone;
   const today = Temporal.Instant.fromEpochMilliseconds(+now)
     .toZonedDateTimeISO(zone)
     .toPlainDate();
   const scopedWeek = selectedAnalyticsWeek(zone, params.get("period"), now);
+  const earlierWeekEnd =
+    scopedWeek && scopedWeek.window.start < currentWeek.start
+      ? Temporal.PlainDate.from(scopedWeek.to)
+      : null;
   const input = params.get("through");
   const chosen = readDate(input);
   const invalidDate =
     input != null && (!chosen || Temporal.PlainDate.compare(chosen, today) > 0);
-  const through =
-    (invalidDate ? null : chosen) ??
-    (scopedWeek ? Temporal.PlainDate.from(scopedWeek.to) : today);
+  const through = (invalidDate ? null : chosen) ?? earlierWeekEnd ?? today;
   const length =
     followerTrendLengths.find((item) => String(item) === params.get("days")) ??
     30;
