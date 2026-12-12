@@ -11,6 +11,7 @@ import {
   analyticsRange,
   withAnalyticsPeriod,
 } from "~/features/analytics/analytics-range.server";
+import { AnalyticsCohortPage } from "~/features/analytics/AnalyticsCohortPage";
 import { AnalyticsComparePage } from "~/features/analytics/AnalyticsComparePage";
 import { AnalyticsConversationsPage } from "~/features/analytics/AnalyticsConversationsPage";
 import { AnalyticsEngagementPage } from "~/features/analytics/AnalyticsEngagementPage";
@@ -26,6 +27,7 @@ import { AnalyticsSeriesPage } from "~/features/analytics/AnalyticsSeriesPage";
 import { AnalyticsTrendsPage } from "~/features/analytics/AnalyticsTrendsPage";
 import { loadNoteComparison } from "~/features/analytics/compare-notes.server";
 import { readContentFilters } from "~/features/analytics/content-catalog";
+import { loadContentCohort } from "~/features/analytics/content-cohort.server";
 import { createAnalyticsFollowUp } from "~/features/analytics/content-insights.server";
 import { loadContentPatterns } from "~/features/analytics/content-patterns.server";
 import { loadConversationActivity } from "~/features/analytics/conversations-activity.server";
@@ -68,6 +70,7 @@ export async function loader({ request, url }: LoaderFunctionArgs) {
   const additionalViews = {
     activity: null,
     comparison: null,
+    cohort: null,
     resurfaced: null,
     series: null,
     engagement: null,
@@ -153,6 +156,12 @@ export async function loader({ request, url }: LoaderFunctionArgs) {
         account.pubkey,
         url.searchParams
       ),
+    };
+  }
+  if (view === "cohort") {
+    return {
+      ...paidViews,
+      cohort: await loadContentCohort(userId, account.pubkey, search),
     };
   }
   if (view === "resurfaced") {
@@ -323,6 +332,7 @@ function AnalyticsView({
     return <AnalyticsTrendsPage data={data.trends} recovery={recovery} />;
   if (data.activity) return <AnalyticsConversationsPage data={data.activity} />;
   if (data.comparison) return <AnalyticsComparePage data={data.comparison} />;
+  if (data.cohort) return <AnalyticsCohortPage data={data.cohort} />;
   if (data.resurfaced)
     return <AnalyticsResurfacedPage data={data.resurfaced} />;
   if (data.series) return <AnalyticsSeriesPage data={data.series} />;

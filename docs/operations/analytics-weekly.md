@@ -100,6 +100,9 @@ still display its saved review. A week with no saved evidence remains unavailabl
 - Compare two notes reads measurements for two events scoped to the current creator. The headline
   uses the latest age with a measurement for both. The chart and exact values keep each note’s
   unavailable points and observed coverage visible. Copied links recheck account and plan access.
+- **Comparable notes** reads the full covered same-author cohort from NostrMash’s saved fixed-age
+  checkpoints. It shows the eligible sample and uncovered exclusions, and opens metric-sorted
+  evidence in pages. The median and middle half require ten eligible original notes.
 - Post history labels lifetime totals with their recording time and source. If a newer attempt has
   yet to replace the saved totals, its timestamp appears separately. The collection sweep keeps the
   last usable totals through a source outage.
@@ -125,7 +128,8 @@ still display its saved review. A week with no saved evidence remains unavailabl
   from the same saved review and shows the share from the largest receipt. Anonymous receipts
   contribute to amount and receipt totals. A tracked work can start a linked follow-up draft.
 - Publishing dates apply to scheduled work and completed publications on their respective timelines.
-  Relay acceptance comes from SmartFlow. Later relay sightings come from NostrMash.
+  Relay acceptance comes from SmartFlow. Later relay sightings come from NostrMash. Failed items
+  link to their existing editor, including articles and attached follow-ups.
 - Conversation activity shows public mentions, quotes, and authored replies. The indexed feed can
   contain gaps. The weekly review continues to reconcile against its saved direct replies.
 

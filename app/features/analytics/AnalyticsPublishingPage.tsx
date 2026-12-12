@@ -1,5 +1,5 @@
 import { ArrowLeft } from "lucide-react";
-import { Form } from "react-router";
+import { Form, Link } from "react-router";
 
 import { PageHeader } from "~/components/layout/PageHeader";
 import { Button } from "~/components/ui/button";
@@ -90,11 +90,20 @@ export function AnalyticsPublishingPage({
           <h2 className="text-h3">Failed scheduled items</h2>
           <ul className="divide-border divide-y">
             {data.failures.map((item) => (
-              <li className="py-2" key={item.id}>
-                <p className="wrap-anywhere">{item.name || "Untitled post"}</p>
+              <li className="py-2" key={`${item.kind}:${item.id}`}>
+                <Link
+                  className="text-link focus-ring inline-flex min-h-11 items-center gap-2 font-medium wrap-anywhere"
+                  to={item.href}
+                >
+                  {item.name?.trim()
+                    ? item.name
+                    : item.kind === "article"
+                      ? "Untitled article"
+                      : "Untitled post"}
+                </Link>
                 {item.scheduledAt ? (
                   <time
-                    className="text-muted text-sm"
+                    className="text-muted block text-sm"
                     dateTime={item.scheduledAt}
                   >
                     {date.format(new Date(item.scheduledAt))}

@@ -37,6 +37,7 @@ const parentView: Readonly<Record<string, string | undefined>> = {
   series: "audience",
   trends: "audience",
   compare: "content",
+  cohort: "content",
   recycle: "content",
   patterns: "content",
   engagement: "content",
