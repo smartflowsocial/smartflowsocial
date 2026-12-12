@@ -79,6 +79,7 @@ model User {
   pendingParentRequests      String[]       @default([])
 
   analyticsWeeklyReviews AnalyticsWeeklyReview[]
+  analyticsWeeklyArchives AnalyticsWeeklyArchive[]
   analyticsWeeklyDismissals AnalyticsWeeklyDismissal[]
   analyticsFollowerObservations AnalyticsFollowerObservation[]
   analyticsFollowUps AnalyticsFollowUp[]
@@ -1707,6 +1708,24 @@ model AnalyticsWeeklyReview {
 
   @@unique([userId, startAt, endAt, revision])
   @@index([userId, startAt, endAt, checkedAt])
+  @@index([endAt])
+}
+
+model AnalyticsWeeklyArchive {
+  userId         String
+  pubkey         String
+  startAt        DateTime
+  endAt          DateTime
+  replyStatus    String
+  supportStatus  String
+  replies        Int?
+  receipts       Int?
+  sats           BigInt?
+  sourceRevision String
+  checkedAt      DateTime
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, pubkey, startAt, endAt])
   @@index([endAt])
 }
 

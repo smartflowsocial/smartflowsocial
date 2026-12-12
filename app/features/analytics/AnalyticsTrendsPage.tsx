@@ -8,7 +8,7 @@ import type { WeeklyRecovery } from "./weekly-history.server";
 import type { loadAnalyticsTrends } from "./weekly-review.server";
 
 type Trends = Awaited<ReturnType<typeof loadAnalyticsTrends>>;
-const formatter = new Intl.NumberFormat();
+const formatter = new Intl.NumberFormat("en");
 const path = "/dashboard/analytics";
 
 function coverageLabel(
@@ -59,7 +59,7 @@ function WeeklySeries({
       <h2 className="text-h3">{title}</h2>
       <ul className="space-y-3">
         {weeks.map((week, index) => {
-          const { id, label, totals } = week;
+          const { id, label, totals, archivedAt } = week;
           const value = totals?.[metric];
           const coverage = totals?.[detail];
           return (
@@ -92,7 +92,11 @@ function WeeklySeries({
               </div>
               <p className="text-muted text-xs">
                 {index === weeks.length - 1 ? "Latest completed week · " : ""}
+                {archivedAt ? "Archived totals · " : ""}
                 {coverageLabel(week, detail)}
+                {archivedAt && metric === "sats" && totals?.receipts != null
+                  ? ` · ${formatter.format(totals.receipts)} ${totals.receipts === 1 ? "receipt" : "receipts"}`
+                  : ""}
               </p>
             </li>
           );
@@ -137,6 +141,7 @@ export function AnalyticsTrendsPage({
               <option value="2">Last 2 weeks</option>
               <option value="4">Last 4 weeks</option>
               <option value="6">Last 6 weeks</option>
+              <option value="12">Last 12 weeks</option>
             </select>
           </label>
           <Button type="submit" className="min-h-11">
@@ -157,8 +162,9 @@ export function AnalyticsTrendsPage({
         </Form>
       </div>
       <p className="text-muted text-sm">
-        SmartFlow checks up to three prior weeks while NostrMash still retains
-        the evidence. Saved older reviews can extend this view.
+        SmartFlow checks up to three prior weeks while NostrMash retains the
+        evidence. Archived totals extend your trends to 12 weeks. Saved detailed
+        reviews link to their conversations and receipts.
       </p>
       {recovery && !checking ? (
         <p role="status" className="text-muted text-sm">
@@ -183,9 +189,9 @@ export function AnalyticsTrendsPage({
         <h2 className="text-h3">Who came back last week</h2>
         <p className="text-muted text-sm">
           Returning accounts also replied or sent public support in at least one
-          of the preceding {data.length - 1}{" "}
-          {data.length === 2 ? "week" : "weeks"}. This comparison requires
-          confirmed index coverage across all selected weeks.
+          of the preceding {data.comparisonLength - 1}{" "}
+          {data.comparisonLength === 2 ? "week" : "weeks"}. This comparison
+          requires confirmed detailed coverage for those weeks.
         </p>
         <dl className="grid gap-3 sm:grid-cols-2">
           <div>

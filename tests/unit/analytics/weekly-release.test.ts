@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { listWeeklyArchives } from "~/features/analytics/data/weekly-archive.server";
 import {
   claimWeeklyAnalytics,
   findWeeklyReview,
@@ -17,7 +18,10 @@ import {
   loadAnalyticsTrends,
   sweepWeeklyAnalytics,
 } from "~/features/analytics/weekly-review.server";
-import { weeklyWindow } from "~/features/analytics/weekly-window.server";
+import {
+  earlierWeeklyWindows,
+  weeklyWindow,
+} from "~/features/analytics/weekly-window.server";
 import { nostrmashRequest } from "~/features/nostrmash/api.server";
 import { isSubscriptionActiveForGating } from "~/features/payments";
 
@@ -30,6 +34,10 @@ vi.mock("~/features/analytics/data/content-catalog.server", () => ({
 vi.mock("~/features/analytics/data/follower-history.server", () => ({
   pruneFollowerHistory: vi.fn(),
   readFollowerHistory: vi.fn(),
+}));
+vi.mock("~/features/analytics/data/weekly-archive.server", () => ({
+  listWeeklyArchives: vi.fn(),
+  pruneWeeklyArchives: vi.fn(),
 }));
 vi.mock("~/features/analytics/data/weekly-review-store.server", () => ({
   claimWeeklyAnalytics: vi.fn(),
@@ -107,6 +115,7 @@ const account = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(listWeeklyArchives).mockResolvedValue([]);
   vi.mocked(getAnalyticsUser).mockResolvedValue({
     npub: pubkey,
     timezone: "UTC",
@@ -216,6 +225,54 @@ describe("retained analytics release paths", () => {
     expect(four.weeks.filter((week) => week.id === null).length).toBe(3);
     expect(four.weeks.some((week) => week.id === "current-review")).toBe(true);
     expect(four.weeks.some((week) => week.provenance !== null)).toBe(true);
+  });
+
+  it("uses archived totals after detailed retention and keeps the recent audience comparison", async () => {
+    const old = earlierWeeklyWindows(current, 11)[10];
+    if (!old) throw new Error("expected an archive window");
+    const totals = {
+      conversations: "limited" as const,
+      support: "observed" as const,
+      replies: null,
+      receipts: 2,
+      sats: 123,
+    };
+    vi.mocked(listWeeklyArchives).mockResolvedValue([
+      { start: old.start, end: old.end, checkedAt: now.toISOString(), totals },
+      {
+        start: current.start,
+        end: current.end,
+        checkedAt: now.toISOString(),
+        totals,
+      },
+    ]);
+
+    const trends = await loadAnalyticsTrends(
+      "user",
+      account,
+      new URLSearchParams("weeks=12"),
+      now
+    );
+
+    expect(trends.weeks).toHaveLength(12);
+    expect(trends.comparisonLength).toBe(4);
+    expect(listWeeklyArchives).toHaveBeenCalledWith(
+      "user",
+      pubkey,
+      old.start,
+      current.end
+    );
+    expect(trends.weeks[0]).toMatchObject({
+      id: null,
+      provenance: null,
+      archivedAt: now.toISOString(),
+      totals,
+    });
+    expect(trends.weeks.at(-1)).toMatchObject({
+      id: "current-review",
+      archivedAt: null,
+    });
+    expect(findWeeklyReview).not.toHaveBeenCalledWith("user", old, null, true);
   });
 
   it("rejects evidence that fails the window, count, or timestamp checks", () => {

@@ -1,0 +1,102 @@
+import type { Prisma } from "@prisma/client";
+
+import { prisma } from "~/lib/prisma.server";
+
+import { weeklyCoverageStatus } from "../weekly-coverage";
+import {
+  weeklyTotals,
+  type ReviewWindow,
+  type WeeklyEvidence,
+} from "../weekly-review";
+
+export const WEEKLY_ARCHIVE_RETENTION_DAYS = 90;
+
+export async function saveWeeklyArchive(
+  tx: Pick<Prisma.TransactionClient, "$executeRaw">,
+  userId: string,
+  window: ReviewWindow,
+  source: WeeklyEvidence,
+  checkedAt: Date
+) {
+  if (source.conversations.count === null && source.support.count === null)
+    return;
+  const { conversations, support, replies, receipts, sats } = weeklyTotals(
+    source,
+    window
+  );
+  const weekStart = new Date(window.start * 1000);
+  const weekEnd = new Date(window.end * 1000);
+  const archivedSats = sats === null ? null : BigInt(sats);
+  await tx.$executeRaw`
+    INSERT INTO "AnalyticsWeeklyArchive" (
+      "userId", "pubkey", "startAt", "endAt", "replyStatus", "supportStatus",
+      "replies", "receipts", "sats", "sourceRevision", "checkedAt"
+    )
+    VALUES (${userId}, ${source.pubkey}, ${weekStart}, ${weekEnd}, ${conversations},
+            ${support}, ${replies}, ${receipts}, ${archivedSats}, ${source.revision}, ${checkedAt})
+    ON CONFLICT ("userId", "pubkey", "startAt", "endAt") DO UPDATE SET
+      "replyStatus" = EXCLUDED."replyStatus",
+      "supportStatus" = EXCLUDED."supportStatus",
+      "replies" = EXCLUDED."replies",
+      "receipts" = EXCLUDED."receipts",
+      "sats" = EXCLUDED."sats",
+      "sourceRevision" = EXCLUDED."sourceRevision",
+      "checkedAt" = EXCLUDED."checkedAt"
+    WHERE "AnalyticsWeeklyArchive"."checkedAt" < EXCLUDED."checkedAt"
+      AND ("AnalyticsWeeklyArchive"."replyStatus" <> 'covered' OR EXCLUDED."replyStatus" = 'covered')
+      AND ("AnalyticsWeeklyArchive"."supportStatus" <> 'covered' OR EXCLUDED."supportStatus" = 'covered')
+      AND ("AnalyticsWeeklyArchive"."replies" IS NULL OR EXCLUDED."replies" IS NOT NULL)
+      AND ("AnalyticsWeeklyArchive"."receipts" IS NULL OR EXCLUDED."receipts" IS NOT NULL)
+  `;
+}
+
+export async function listWeeklyArchives(
+  userId: string,
+  pubkey: string,
+  start: number,
+  end: number
+) {
+  const rows = await prisma.analyticsWeeklyArchive.findMany({
+    where: {
+      userId,
+      pubkey,
+      startAt: { gte: new Date(start * 1000) },
+      endAt: { lte: new Date(end * 1000) },
+    },
+    select: {
+      startAt: true,
+      endAt: true,
+      replyStatus: true,
+      supportStatus: true,
+      replies: true,
+      receipts: true,
+      sats: true,
+      checkedAt: true,
+    },
+  });
+  return rows.flatMap((row) => {
+    const conversations = weeklyCoverageStatus.safeParse(row.replyStatus).data;
+    const support = weeklyCoverageStatus.safeParse(row.supportStatus).data;
+    if (!conversations || !support) return [];
+    return [
+      {
+        start: +row.startAt / 1000,
+        end: +row.endAt / 1000,
+        checkedAt: row.checkedAt.toISOString(),
+        totals: {
+          conversations,
+          support,
+          replies: row.replies,
+          receipts: row.receipts,
+          sats: row.sats === null ? null : Number(row.sats),
+        },
+      },
+    ];
+  });
+}
+
+export function pruneWeeklyArchives(before: Date) {
+  return prisma.analyticsWeeklyArchive.deleteMany({
+    where: { endAt: { lt: before } },
+  });
+}
