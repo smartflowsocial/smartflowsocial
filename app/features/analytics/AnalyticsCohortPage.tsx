@@ -57,8 +57,183 @@ function CohortRange({
   );
 }
 
+function CohortNotes({ data }: { data: ContentCohortView }) {
+  const items = data.cohort?.items;
+  if (!items?.length) return null;
+  const queue = data.format === "queue";
+  return (
+    <section className="border-border bg-surface rounded-xl border p-4">
+      <h2 className="text-h3">Contributing notes</h2>
+      <ul className="divide-border divide-y">
+        {items.map((note) => {
+          const preview = data.previews[note.id];
+          const caption = preview?.caption.trim()
+            ? preview.caption
+            : preview?.label;
+          const linkClass =
+            "text-link focus-ring inline-flex min-h-11 min-w-0 items-center gap-2 py-2 text-sm";
+          const previewLink = (
+            <>
+              {preview?.thumbnail ? (
+                <img
+                  src={preview.thumbnail.url}
+                  alt={preview.thumbnail.alt}
+                  loading="lazy"
+                  className="size-10 shrink-0 rounded-md object-cover"
+                />
+              ) : null}
+              <span className="min-w-0">
+                <span className="line-clamp-2 block wrap-anywhere">
+                  {preview?.warning
+                    ? "Content warning"
+                    : (caption ?? `Note ${note.id.slice(0, 8)}`)}
+                </span>
+                <span className="text-muted block text-xs">
+                  {date.format(new Date(note.created_at * 1000))}
+                </span>
+              </span>
+              <ArrowRight className="shrink-0" size={14} aria-hidden />
+            </>
+          );
+          return (
+            <li
+              className="flex items-center justify-between gap-3"
+              key={note.id}
+            >
+              {queue ? (
+                <AnalyticsLink
+                  className={linkClass}
+                  restoreFocusOnBack={`queue-cohort-note-${note.id}`}
+                  to={`${analyticsPath}?${new URLSearchParams({
+                    view: "content",
+                    event: note.id,
+                    compareAge: data.hours,
+                    compareMetric: data.metric,
+                  })}`}
+                >
+                  {previewLink}
+                </AnalyticsLink>
+              ) : (
+                <a
+                  className={linkClass}
+                  href={`https://nostrmash.com/notes/${note.id}`}
+                >
+                  {previewLink}
+                </a>
+              )}
+              <span className="text-sm tabular-nums">
+                {count.format(note.value)}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+function CohortSummary({
+  data,
+  cohort,
+}: {
+  data: ContentCohortView;
+  cohort: NonNullable<ContentCohortView["cohort"]>;
+}) {
+  const queue = data.format === "queue";
+  return (
+    <section className="border-border bg-surface space-y-3 rounded-xl border p-4">
+      <h2 className="text-h3 capitalize">
+        {data.metric} at {data.hours} hours
+      </h2>
+      {cohort.as_of === null ? (
+        <p className="text-muted text-sm wrap-anywhere">
+          Original notes from <strong>{data.queueName}</strong> published in the
+          90 days before this note, measured using NostrMash checkpoints saved
+          in SmartFlow.
+        </p>
+      ) : (
+        <p className="text-muted text-sm">
+          {data.format === "same"
+            ? `Earlier ${cohort.subject_format} notes`
+            : "Earlier original notes"}{" "}
+          published in the 90 days before this note. NostrMash checked the
+          cohort on {date.format(new Date(cohort.as_of))}.
+        </p>
+      )}
+      <dl className="grid gap-3 sm:grid-cols-3">
+        <div>
+          <dt className="text-muted text-sm">Selected note</dt>
+          <dd className="text-h3 tabular-nums">
+            {cohort.subject_value === null
+              ? data.observed
+                ? count.format(data.observed.value)
+                : queue
+                  ? "No saved measurement"
+                  : "Pending"
+              : count.format(cohort.subject_value)}
+          </dd>
+          {data.observed ? (
+            <dd className="text-muted text-xs">
+              Indexed observations · Coverage unconfirmed
+              <span className="block">
+                Checked {date.format(new Date(data.observed.capturedAt))}
+              </span>
+            </dd>
+          ) : null}
+        </div>
+        <div>
+          <dt className="text-muted text-sm">Cohort median</dt>
+          <dd className="text-h3 tabular-nums">
+            {cohort.median === null
+              ? "Unavailable"
+              : count.format(cohort.median)}
+          </dd>
+        </div>
+        {cohort.lower_quartile !== null && cohort.upper_quartile !== null ? (
+          <div>
+            <dt className="text-muted text-sm">Middle half</dt>
+            <dd className="text-h3 tabular-nums">
+              {count.format(cohort.lower_quartile)} to{" "}
+              {count.format(cohort.upper_quartile)}
+            </dd>
+          </div>
+        ) : null}
+      </dl>
+      {cohort.lower_quartile !== null &&
+      cohort.median !== null &&
+      cohort.upper_quartile !== null ? (
+        <CohortRange
+          lower={cohort.lower_quartile}
+          median={cohort.median}
+          upper={cohort.upper_quartile}
+          subject={cohort.subject_value}
+        />
+      ) : null}
+      <p className="text-muted text-sm">
+        {count.format(cohort.eligible)} with confirmed checkpoints ·{" "}
+        {count.format(cohort.excluded_uncovered)}{" "}
+        {queue
+          ? "without a confirmed saved checkpoint"
+          : "excluded for incomplete coverage"}
+      </p>
+      {data.limited ? (
+        <p className="text-muted text-sm">
+          This comparison covers the newest 300 eligible queue publications in
+          the window.
+        </p>
+      ) : null}
+      {cohort.median === null ? (
+        <p className="text-muted text-sm">
+          Cohort statistics need at least ten eligible notes.
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
 export function AnalyticsCohortPage({ data }: { data: ContentCohortView }) {
   const { cohort } = data;
+  const queue = data.format === "queue";
   const page = new URLSearchParams({
     view: "cohort",
     event: data.event,
@@ -75,13 +250,17 @@ export function AnalyticsCohortPage({ data }: { data: ContentCohortView }) {
           event: data.event,
           compareAge: data.hours,
           compareMetric: data.metric,
-          compareFormat: data.format,
+          compareFormat: queue ? "same" : data.format,
         })}`}
       >
         <ArrowLeft size={16} aria-hidden /> Post history
       </AnalyticsLink>
-      <PageHeader title="Comparable notes" subtitle={data.title} />
+      <PageHeader
+        title={queue ? "Queue comparison" : "Comparable notes"}
+        subtitle={data.title}
+      />
       <Form
+        key={`${data.event}/${data.hours}/${data.metric}/${data.format}`}
         method="get"
         action={analyticsPath}
         className="flex flex-wrap items-end gap-3"
@@ -116,6 +295,9 @@ export function AnalyticsCohortPage({ data }: { data: ContentCohortView }) {
           <select className={input} name="format" defaultValue={data.format}>
             <option value="same">Same format</option>
             <option value="all">All original notes</option>
+            {data.queueName !== null ? (
+              <option value="queue">Same SmartFlow queue</option>
+            ) : null}
           </select>
         </label>
         <Button type="submit" className="min-h-11">
@@ -124,125 +306,8 @@ export function AnalyticsCohortPage({ data }: { data: ContentCohortView }) {
       </Form>
       {cohort ? (
         <>
-          <section className="border-border bg-surface space-y-3 rounded-xl border p-4">
-            <h2 className="text-h3 capitalize">
-              {data.metric} at {data.hours} hours
-            </h2>
-            <p className="text-muted text-sm">
-              {data.format === "same"
-                ? `Earlier ${cohort.subject_format} notes`
-                : "Earlier original notes"}{" "}
-              published in the 90 days before this note. NostrMash checked the
-              cohort on {date.format(new Date(cohort.as_of))}.
-            </p>
-            <dl className="grid gap-3 sm:grid-cols-3">
-              <div>
-                <dt className="text-muted text-sm">Selected note</dt>
-                <dd className="text-h3 tabular-nums">
-                  {cohort.subject_value === null
-                    ? data.observed
-                      ? count.format(data.observed.value)
-                      : "Pending"
-                    : count.format(cohort.subject_value)}
-                </dd>
-                {data.observed ? (
-                  <dd className="text-muted text-xs">
-                    Indexed observations · Coverage unconfirmed
-                    <span className="block">
-                      Checked {date.format(new Date(data.observed.capturedAt))}
-                    </span>
-                  </dd>
-                ) : null}
-              </div>
-              <div>
-                <dt className="text-muted text-sm">Cohort median</dt>
-                <dd className="text-h3 tabular-nums">
-                  {cohort.median === null
-                    ? "Unavailable"
-                    : count.format(cohort.median)}
-                </dd>
-              </div>
-              {cohort.lower_quartile !== null &&
-              cohort.upper_quartile !== null ? (
-                <div>
-                  <dt className="text-muted text-sm">Middle half</dt>
-                  <dd className="text-h3 tabular-nums">
-                    {count.format(cohort.lower_quartile)} to{" "}
-                    {count.format(cohort.upper_quartile)}
-                  </dd>
-                </div>
-              ) : null}
-            </dl>
-            {cohort.lower_quartile !== null &&
-            cohort.median !== null &&
-            cohort.upper_quartile !== null ? (
-              <CohortRange
-                lower={cohort.lower_quartile}
-                median={cohort.median}
-                upper={cohort.upper_quartile}
-                subject={cohort.subject_value}
-              />
-            ) : null}
-            <p className="text-muted text-sm">
-              {count.format(cohort.eligible)} with confirmed checkpoints ·{" "}
-              {count.format(cohort.excluded_uncovered)} excluded for incomplete
-              coverage
-            </p>
-            {cohort.median === null ? (
-              <p className="text-muted text-sm">
-                Cohort statistics need at least ten eligible notes.
-              </p>
-            ) : null}
-          </section>
-          {cohort.items.length > 0 ? (
-            <section className="border-border bg-surface rounded-xl border p-4">
-              <h2 className="text-h3">Contributing notes</h2>
-              <ul className="divide-border divide-y">
-                {cohort.items.map((note) => {
-                  const preview = data.previews[note.id];
-                  return (
-                    <li
-                      className="flex items-center justify-between gap-3"
-                      key={note.id}
-                    >
-                      <a
-                        className="text-link focus-ring inline-flex min-h-11 min-w-0 items-center gap-2 py-2 text-sm"
-                        href={`https://nostrmash.com/notes/${note.id}`}
-                      >
-                        {preview?.thumbnail ? (
-                          <img
-                            src={preview.thumbnail.url}
-                            alt={preview.thumbnail.alt}
-                            loading="lazy"
-                            className="size-10 shrink-0 rounded-md object-cover"
-                          />
-                        ) : null}
-                        <span className="min-w-0">
-                          <span className="line-clamp-2 block wrap-anywhere">
-                            {preview?.warning
-                              ? "Content warning"
-                              : ((preview?.caption || preview?.label) ??
-                                `Note ${note.id.slice(0, 8)}`)}
-                          </span>
-                          <span className="text-muted block text-xs">
-                            {date.format(new Date(note.created_at * 1000))}
-                          </span>
-                        </span>
-                        <ArrowRight
-                          className="shrink-0"
-                          size={14}
-                          aria-hidden
-                        />
-                      </a>
-                      <span className="text-sm tabular-nums">
-                        {count.format(note.value)}
-                      </span>
-                    </li>
-                  );
-                })}
-              </ul>
-            </section>
-          ) : null}
+          <CohortSummary data={data} cohort={cohort} />
+          <CohortNotes data={data} />
           <nav
             aria-label="Cohort evidence pages"
             className="flex flex-wrap gap-4"

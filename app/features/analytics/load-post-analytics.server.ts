@@ -35,6 +35,7 @@ import {
   listPerformanceObservations,
   notesBackfillComplete,
 } from "./data/post-analytics-store.server";
+import { originalNoteQueue } from "./data/queue-cohort.server";
 import type { Milestone } from "./milestones";
 import { latestAgeCheckpoints } from "./post-age";
 import { notePerformanceStatus, type NotePerformanceStatus } from "./status";
@@ -96,6 +97,7 @@ export interface PostAnalyticsPageData {
     milestones: Milestone[];
     postAge: Awaited<ReturnType<typeof readContentPostAge>>;
     canRecycle: boolean;
+    canCompareQueue: boolean;
     followUps: Array<{
       id: string;
       eventId: string | null;
@@ -266,6 +268,9 @@ export async function loadPostAnalyticsPage(args: {
       reactions,
       ...age,
       canRecycle: selected.post?.isRecyclable === true,
+      canCompareQueue:
+        Boolean(args.pubkey) &&
+        Boolean(originalNoteQueue(args.userId, selected)),
       followUps: linked.map((post) => {
         const observed = post.nostrEventId
           ? linkedMeasurements.find(
