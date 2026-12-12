@@ -36,6 +36,10 @@ import {
 } from "./data/weekly-review-store.server";
 import { captureEngagementHistory } from "./engagement-calendar.server";
 import {
+  readAnalyticsThread,
+  readAnalyticsZapGoal,
+} from "./nostr-detail.server";
+import {
   keepsWeeklyCoverage,
   readWeeklyProvenance,
   weeklyCoverageStatus,
@@ -618,6 +622,13 @@ export async function loadWeeklyReview(
         (item) => item.family === "conversations" && item.id === root
       ) ?? null)
     : null;
+  const goalId = support?.works.selected?.id;
+  const [threadSummary, supportGoal] = await Promise.all([
+    detail === "conversations" && thread
+      ? readAnalyticsThread(thread.id)
+      : null,
+    goalId ? readAnalyticsZapGoal(goalId, account.pubkey) : null,
+  ]);
   return {
     window,
     dates: weeklyDates(window),
@@ -638,6 +649,7 @@ export async function loadWeeklyReview(
     totals: detail && data ? weeklyTotals(data, window) : null,
     page,
     thread,
+    threadSummary,
     focus: decision.focus,
     pubkey: account.pubkey,
     snapshot: data ? (snapshot?.id ?? null) : null,
@@ -677,6 +689,7 @@ export async function loadWeeklyReview(
         : (archive?.totals.sats ?? null),
     receiptTotals,
     supportProfile: support?.profile ?? null,
+    supportGoal,
     supportedWorks: support?.works ?? null,
     replies:
       detail === "conversations"
