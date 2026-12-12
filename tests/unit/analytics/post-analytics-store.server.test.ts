@@ -463,7 +463,11 @@ describe("analytics directory", () => {
   });
 
   it("writes an observation and the latest row in one transaction", async () => {
-    const row = observation();
+    const row = {
+      ...observation(),
+      sourceMeasuredAt: new Date("2099-01-03T00:00:02Z"),
+      projection: "note-counts-v1",
+    };
     await directory.appendObservation(row);
     expect(db.tx.postPerformanceObservation.create).toHaveBeenCalledWith({
       data: row,
@@ -486,6 +490,8 @@ describe("analytics directory", () => {
         zapCount: 3,
         zapMsats: 4n,
         countSource: "NOSTRMASH",
+        sourceMeasuredAt: row.sourceMeasuredAt,
+        projection: row.projection,
         missingFromIndex: false,
         checkedAt: row.checkedAt,
       },

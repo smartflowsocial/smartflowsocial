@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { listTrackedContentPreviews } from "~/features/analytics/data/content-catalog.server";
 import { listWeeklyArchives } from "~/features/analytics/data/weekly-archive.server";
 import {
   claimWeeklyAnalytics,
@@ -176,6 +177,93 @@ beforeEach(() => {
 });
 
 describe("retained analytics release paths", () => {
+  it("keeps whole-thread totals and public goal progress separate from the pinned week", async () => {
+    const root = "c".repeat(64);
+    const goal = "d".repeat(64);
+    const currentRow = await findWeeklyReview("user", current, null, true);
+    if (!currentRow) throw new Error("expected weekly evidence fixture");
+    const weekly = {
+      ...body(current),
+      conversations: {
+        status: "covered",
+        count: 1,
+        items: [
+          {
+            id: "1".repeat(64),
+            actor: "2".repeat(64),
+            root,
+            parent: root,
+            at: current.start + 1,
+            excerpt: "Reply",
+            parent_excerpt: "Thread",
+          },
+        ],
+      },
+      support: {
+        status: "covered",
+        count: 1,
+        items: [
+          {
+            id: "3".repeat(64),
+            at: current.end - 1,
+            target: "work",
+            target_id: goal,
+            sats: 4,
+          },
+        ],
+      },
+    };
+    vi.mocked(findWeeklyReview).mockImplementation(async (_user, window) =>
+      window.start === current.start
+        ? { ...currentRow, evidence: weekly }
+        : null
+    );
+    vi.mocked(listTrackedContentPreviews).mockResolvedValue([]);
+    vi.mocked(nostrmashRequest).mockImplementation(async (path) =>
+      path.includes("/threads/")
+        ? {
+            status: 200,
+            body: {
+              root_event_id: root,
+              reply_count: 7,
+              participant_count: 5,
+              max_depth: 3,
+              last_activity_at: current.end + 1,
+            },
+          }
+        : {
+            status: 200,
+            body: {
+              event_id: goal,
+              author: pubkey,
+              amount_msats: 55000,
+              raised_sats: 27,
+            },
+          }
+    );
+    await expect(
+      loadWeeklyReview(
+        "user",
+        account,
+        new URLSearchParams({ view: "conversations", thread: root }),
+        now
+      )
+    ).resolves.toMatchObject({
+      thread: { events: 1 },
+      threadSummary: { reply_count: 7, participant_count: 5 },
+    });
+    await expect(
+      loadWeeklyReview(
+        "user",
+        account,
+        new URLSearchParams({ view: "support", work: goal }),
+        now
+      )
+    ).resolves.toMatchObject({
+      sats: 4,
+      supportGoal: { raised_sats: 27, amount_msats: 55000 },
+    });
+  });
   it("saves the decision and replays the historical focus after a preference change", async () => {
     const report = await loadWeeklyReview(
       "user",

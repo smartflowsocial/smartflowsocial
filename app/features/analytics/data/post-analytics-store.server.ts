@@ -26,6 +26,8 @@ function observationData(row: ObservationInput) {
     zapCount: row.zapCount,
     zapMsats: row.zapMsats,
     countSource: row.countSource,
+    sourceMeasuredAt: row.sourceMeasuredAt ?? null,
+    projection: row.projection ?? null,
     missingFromIndex: row.missingFromIndex,
     checkedAt: row.checkedAt,
   };
@@ -356,6 +358,8 @@ export function createAnalyticsDirectory(
             zapCount: data.zapCount,
             zapMsats: data.zapMsats,
             countSource: data.countSource,
+            sourceMeasuredAt: data.sourceMeasuredAt,
+            projection: data.projection,
             missingFromIndex: data.missingFromIndex,
             checkedAt: data.checkedAt,
           },

@@ -1,7 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { loadMetricDictionary } from "~/features/analytics/metric-dictionary.server";
-import { readWeeklyProvenance } from "~/features/analytics/weekly-coverage";
+import {
+  readWeeklyProvenance,
+  sameWeeklyRelayScope,
+} from "~/features/analytics/weekly-coverage";
 import { nostrmashRequest } from "~/features/nostrmash/api.server";
 
 vi.mock("~/features/nostrmash/api.server", () => ({
@@ -68,6 +71,35 @@ describe("Analytics metric dictionary", () => {
 });
 
 describe("weekly coverage provenance", () => {
+  it("keeps explicit relay evidence out of comparisons with a different scope", () => {
+    function withRelays(scope_relays: string[]) {
+      return readWeeklyProvenance(
+        { ...weekly, coverage: { ...weekly.coverage, scope_relays } },
+        "covered",
+        "pending"
+      );
+    }
+    const first = withRelays([
+      "wss://source-a.example",
+      "wss://source-b.example",
+    ]);
+    expect(first?.coverage.scope_relays).toHaveLength(2);
+    expect(
+      sameWeeklyRelayScope(
+        first,
+        withRelays(["wss://source-b.example", "wss://source-a.example"])
+      )
+    ).toBe(true);
+    expect(
+      sameWeeklyRelayScope(first, withRelays(["wss://source-a.example"]))
+    ).toBe(false);
+    expect(
+      sameWeeklyRelayScope(
+        first,
+        readWeeklyProvenance(weekly, "covered", "pending")
+      )
+    ).toBe(false);
+  });
   it("keeps the original source measurement on both fresh and saved results", () => {
     expect(readWeeklyProvenance(weekly, "covered", "observed")).toEqual(weekly);
     expect(

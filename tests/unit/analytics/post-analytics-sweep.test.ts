@@ -604,6 +604,52 @@ describe("paid post analytics sweep", () => {
     });
   });
 
+  it("saves canonical batch results and falls back only for absent members", async () => {
+    const userId = "paid";
+    const memory: Memory = {
+      active: new Set([userId]),
+      pubkeys: new Map([[userId, PUBKEY]]),
+      posts: new Map(),
+      syncs: new Map(),
+      tracked: new Map(),
+      observations: [],
+      clock: 0,
+    };
+    const client = createClient([
+      { events: [event(EVENT_A), event(EVENT_B)], nextCursor: null },
+    ]);
+    const sourceMeasuredAt = new Date("2026-01-01T01:00:03Z");
+    const batch = vi.fn(
+      async () =>
+        new Map([
+          [
+            EVENT_A,
+            {
+              status: "counts",
+              source: "NOSTRMASH",
+              counts: counts(7),
+              sourceMeasuredAt,
+              projection: "note-counts-v1",
+            } as const,
+          ],
+        ])
+    );
+    const outcome = await runPostAnalyticsSweep(
+      { ...client, batch: { size: 20, read: batch } },
+      createDirectory(memory),
+      { batchSize: 10, concurrency: 1, now: new Date("2026-01-01T01:00:00Z") }
+    );
+    expect(outcome.snapshotted).toBe(2);
+    expect(batch).toHaveBeenCalledWith([EVENT_A, EVENT_B]);
+    expect(client.readSnapshot).toHaveBeenCalledExactlyOnceWith(EVENT_B);
+    expect(memory.observations[0]).toMatchObject({
+      nostrEventId: EVENT_A,
+      reactionCount: 7,
+      sourceMeasuredAt,
+      projection: "note-counts-v1",
+    });
+  });
+
   it("gives other posts a turn when an earlier snapshot is unavailable", async () => {
     const userId = "paid";
     const memory: Memory = {

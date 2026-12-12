@@ -1,4 +1,4 @@
-import type { WeeklyProvenance } from "./weekly-coverage";
+import { sameWeeklyRelayScope, type WeeklyProvenance } from "./weekly-coverage";
 import type { WeeklyTotals } from "./weekly-review";
 
 export const trendLengths = [2, 4, 6, 12, 26, 52] as const;
@@ -43,6 +43,7 @@ export function compareWeeklyTrend(
     [...current, ...preceding].every(({ provenance }) => {
       const measurement = provenance?.measurement;
       return (
+        sameWeeklyRelayScope(current[0]?.provenance, provenance) &&
         measurement?.source === definition.source &&
         measurement.projection_version === definition.projection_version &&
         measurement.dictionary_version === definition.dictionary_version

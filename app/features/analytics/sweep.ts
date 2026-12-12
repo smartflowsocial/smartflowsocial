@@ -34,6 +34,8 @@ export interface ObservationInput {
   missingFromIndex: boolean;
   checkedAt: Date;
   firstIndexedAt?: Date;
+  sourceMeasuredAt?: Date;
+  projection?: string;
 }
 
 export type CountSource = "NOSTRMASH" | "NOSTR_CACHE";
@@ -46,6 +48,8 @@ export type SnapshotRead =
       counts: EventCountsSnapshot;
       source: CountSource;
       firstIndexedAt?: Date;
+      sourceMeasuredAt?: Date;
+      projection?: string;
     }
   | { status: "missing" }
   | { status: "unavailable" };
@@ -57,6 +61,10 @@ export interface PostAnalyticsSource {
     cursor: string | null
   ): Promise<AuthorPage | null>;
   readSnapshot(eventId: string): Promise<SnapshotRead>;
+  batch?: {
+    size: number;
+    read(ids: string[]): Promise<Map<string, SnapshotRead>>;
+  };
 }
 
 export interface AnalyticsDirectory {
@@ -238,11 +246,13 @@ export async function collectTrackedSnapshot(
   target: SnapshotTarget,
   checkedAt: Date,
   checkedBefore: Date,
-  onCanonicalSnapshot?: SweepOptions["onCanonicalSnapshot"]
+  onCanonicalSnapshot?: SweepOptions["onCanonicalSnapshot"],
+  prefetched?: SnapshotRead
 ): Promise<"miss" | "snapshot" | "skip" | "unavailable"> {
   if (!(await directory.claimSnapshot(target, checkedAt, checkedBefore)))
     return "skip";
-  const snapshot = await source.readSnapshot(target.nostrEventId);
+  const snapshot =
+    prefetched ?? (await source.readSnapshot(target.nostrEventId));
   if (snapshot.status === "unavailable") {
     directory.observeSnapshot?.("unavailable");
     return "unavailable";
@@ -260,6 +270,12 @@ export async function collectTrackedSnapshot(
     checkedAt,
     ...(snapshot.status === "counts" && snapshot.firstIndexedAt
       ? { firstIndexedAt: snapshot.firstIndexedAt }
+      : {}),
+    ...(snapshot.status === "counts" && snapshot.sourceMeasuredAt
+      ? {
+          sourceMeasuredAt: snapshot.sourceMeasuredAt,
+          projection: snapshot.projection,
+        }
       : {}),
   });
   directory.observeSnapshot?.(
@@ -417,6 +433,19 @@ export async function runPostAnalyticsSweep(
     snapshotBudget,
     checkedAt
   );
+  const prefetched = new Map<string, SnapshotRead>();
+  const batch = source.batch;
+  if (batch && targets.length > 1) {
+    const ids = [...new Set(targets.map((target) => target.nostrEventId))];
+    const groups: string[][] = [];
+    for (let offset = 0; offset < ids.length; offset += batch.size) {
+      groups.push(ids.slice(offset, offset + batch.size));
+    }
+    await mapPool(groups, options.concurrency, async (group) => {
+      const byId = await batch.read(group);
+      for (const [id, row] of byId) prefetched.set(id, row);
+    });
+  }
   await mapPool(targets, options.concurrency, async (target) => {
     try {
       const outcome = await collectTrackedSnapshot(
@@ -425,7 +454,8 @@ export async function runPostAnalyticsSweep(
         target,
         checkedAt,
         checkedAt,
-        options.onCanonicalSnapshot
+        options.onCanonicalSnapshot,
+        prefetched.get(target.nostrEventId)
       );
       if (outcome === "miss") result.misses += 1;
       else if (outcome === "snapshot") result.snapshotted += 1;

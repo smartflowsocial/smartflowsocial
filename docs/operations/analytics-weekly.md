@@ -8,9 +8,10 @@ server, including on CSV downloads and follow-up actions.
 ## Deploy
 
 1. Deploy NostrMash with the weekly analytics read. The API retention setting needs to match its
-   worker. `ANALYTICS_WEEKLY_COVERAGE_START` can identify the verified start of indexed coverage.
-   Without confirmed coverage, NostrMash returns positive observations and keeps empty weeks
-   pending.
+   worker. NostrMash confirms a period when all enabled relays in `INGESTOR_RELAY_URLS` have
+   uninterrupted processed live observations across it and the projection has settled. The relay
+   scope is recorded with covered weeks. A reconnect or incomplete replay can leave a gap. Without
+   confirmed coverage, positive observations are shown and empty weeks stay pending.
 2. The default SFS Docker command applies Prisma migrations before starting the web and worker. For
    an overridden start command, apply the migrations before starting either process. Use the same
    `NOSTRMASH_BASE_URL` and optional API token for both processes.
@@ -123,10 +124,16 @@ still display its saved review. A week with no saved evidence remains unavailabl
 - Compare two notes reads measurements for two events scoped to the current creator. The headline
   uses the latest age with a measurement for both. The chart and exact values keep each note’s
   unavailable points and observed coverage visible. Copied links recheck account and plan access.
+- The scheduled Content sweep prefers NostrMash’s canonical counts batch. A verified member carries
+  its source measurement time and projection version into history and the export. Members without
+  usable counts still go through the individual summary and cache checks.
 - Opening a thread from Weekly Conversations shows lifetime indexed replies, distinct public keys,
   deepest reply level, and the last indexed activity. The weekly evidence still uses the selected
   dates and counts replies to the creator’s work. A selected work in Support shows lifetime zap goal
   progress when NostrMash identifies that event as a goal owned by the creator.
+- **Poll results** in Content lists indexed public polls. Each selected poll shows distinct
+  respondents and option share from its declared relays. Public bookmark counts in Post history show
+  current indexed saves. They change when a public list changes.
 - **Comparable notes** reads the full covered same-author cohort from NostrMash’s saved fixed-age
   checkpoints. It shows the eligible sample and uncovered exclusions, and opens metric-sorted
   evidence in pages. The median and middle half require ten eligible original notes. A positive

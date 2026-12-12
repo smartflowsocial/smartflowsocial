@@ -19,10 +19,32 @@ export const weeklyProvenanceSchema = z.object({
     retained_from: z.int().nonnegative().max(253402300799),
     conversations_reason: reason,
     support_reason: reason,
+    scope_relays: z
+      .array(
+        z
+          .string()
+          .regex(/^wss?:\/\/[^\s]+$/)
+          .max(512)
+      )
+      .min(1)
+      .max(100)
+      .optional(),
   }),
 });
 
 export type WeeklyProvenance = z.infer<typeof weeklyProvenanceSchema>;
+
+export function sameWeeklyRelayScope(
+  left: WeeklyProvenance | null | undefined,
+  right: WeeklyProvenance | null | undefined
+) {
+  const first = left?.coverage.scope_relays ?? [];
+  const second = right?.coverage.scope_relays ?? [];
+  return (
+    first.length === second.length &&
+    first.every((relay) => second.includes(relay))
+  );
+}
 export const weeklyCoverageStatus = z.enum([
   "covered",
   "observed",

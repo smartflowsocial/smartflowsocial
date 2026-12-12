@@ -42,6 +42,7 @@ import {
 import {
   keepsWeeklyCoverage,
   readWeeklyProvenance,
+  sameWeeklyRelayScope,
   weeklyCoverageStatus,
 } from "./weekly-coverage";
 import {
@@ -360,7 +361,11 @@ function reviewAudience(
   const comparable =
     data.conversations.status === "covered" &&
     previous.length > 0 &&
-    previous.every((week) => week?.conversations.status === "covered");
+    previous.every(
+      (week) =>
+        week?.conversations.status === "covered" &&
+        sameWeeklyRelayScope(data.provenance, week.provenance)
+    );
   const previousReplies = comparable
     ? previous.flatMap((week) => week?.conversations.items ?? [])
     : null;
@@ -377,7 +382,9 @@ function reviewSupportParticipants(
     previous.length > 0 &&
     previous.every(
       (week) =>
-        week?.support_public_attribution && week.support.status === "covered"
+        week?.support_public_attribution &&
+        week.support.status === "covered" &&
+        sameWeeklyRelayScope(current.provenance, week.provenance)
     );
   const priorReceipts = comparable
     ? previous.flatMap((week) => week?.support.items ?? [])
@@ -752,15 +759,19 @@ export async function loadAnalyticsTrends(
     ),
   ]);
   const comparison = reviews.slice(0, comparisonLength);
+  const [latest, ...previous] = comparison;
+  const scope = latest?.evidence?.provenance;
   const repliesCovered = comparison.every(
-    ({ evidence }) => evidence?.conversations.status === "covered"
+    ({ evidence }) =>
+      evidence?.conversations.status === "covered" &&
+      sameWeeklyRelayScope(scope, evidence.provenance)
   );
   const supportCovered = comparison.every(
     ({ evidence }) =>
       evidence?.support.status === "covered" &&
-      evidence.support_public_attribution
+      evidence.support_public_attribution &&
+      sameWeeklyRelayScope(scope, evidence.provenance)
   );
-  const [latest, ...previous] = comparison;
   const historyFloor = weeklyHistoryFloor(
     now,
     latest?.evidence?.provenance?.coverage.retained_from ?? null
