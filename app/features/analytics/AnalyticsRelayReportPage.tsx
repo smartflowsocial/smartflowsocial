@@ -109,7 +109,7 @@ function PublicRelaySighting({
       {result.seenAt ? (
         <p>
           Observed <RelayTime at={result.seenAt} date={date} />
-          {result.beforeAttempt ? " · Before this SmartFlow attempt" : ""}
+          {result.beforeRecorded ? " · Before SmartFlow saved this record" : ""}
         </p>
       ) : (
         <p>
@@ -202,7 +202,7 @@ export function AnalyticsRelayReportPage({ data }: { data: RelayReportView }) {
   const date = new Intl.DateTimeFormat("en", {
     timeZone: data.timezone,
     dateStyle: "medium",
-    timeStyle: "short",
+    timeStyle: "medium",
   });
   const offset = (data.page - 1) * relayReportPageSize;
   return (
