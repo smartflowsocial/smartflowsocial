@@ -8,7 +8,7 @@ import { EmptyState } from "~/components/ui/empty-state";
 import MediaThumbnail from "~/components/ui/MediaThumbnail";
 
 import { metricGuideUrl } from "./AnalyticsMetricGuide";
-import { AnalyticsLink } from "./AnalyticsNavigation";
+import { AnalyticsLink, analyticsPath } from "./AnalyticsNavigation";
 import { contentUrl } from "./content-catalog";
 import { buildContentPreview, type ContentPreview } from "./content-preview";
 import { ContentReactionBreakdown } from "./ContentReactionBreakdown";
@@ -817,6 +817,21 @@ function ContentMilestones({
           Update comparison
         </Button>
       </Form>
+      {history.postAge?.series ||
+      history.milestones.some((row) => row.id === history.nostrEventId) ? (
+        <AnalyticsLink
+          className="text-link focus-ring inline-flex min-h-11 items-center gap-2 text-sm"
+          to={`${analyticsPath}?${new URLSearchParams({
+            view: "cohort",
+            event: history.nostrEventId,
+            hours: String(hours),
+            metric,
+            format: allFormats ? "all" : "same",
+          })}`}
+        >
+          Inspect comparable notes
+        </AnalyticsLink>
+      ) : null}
       <PostAgeCurve
         curve={history.postAge}
         checkpoints={history.milestones.filter(

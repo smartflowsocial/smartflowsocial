@@ -15,6 +15,7 @@ import { formatNpubShort } from "~/lib/nostr-conversion";
 import { cn } from "~/lib/utils";
 
 import { AnalyticsLink } from "./AnalyticsNavigation";
+import { buildContentPreview } from "./content-preview";
 import { participationLookbacks } from "./weekly-participation";
 import type { Activity, Family, Reply } from "./weekly-review";
 import type {
@@ -281,6 +282,7 @@ function LeadInsight({
   lead: Activity;
 }) {
   const support = lead.family === "support";
+  const preview = buildContentPreview(1, lead.name);
   const heading = support
     ? `Zap receipts reported ${measure(lead.sats, "sat")}.`
     : `${measure(lead.accounts, "account")} replied in one conversation.`;
@@ -304,7 +306,7 @@ function LeadInsight({
         <p className="text-muted line-clamp-2 text-sm wrap-anywhere">
           {support
             ? `${measure(lead.events, "indexed zap receipt")} over ${measure(lead.activeDays, "day")}.`
-            : `${measure(lead.events, replyNoun, repliesNoun)} over ${measure(lead.activeDays, "day")} · ${lead.name}`}
+            : `${measure(lead.events, replyNoun, repliesNoun)} over ${measure(lead.activeDays, "day")} · ${preview.caption || preview.label}`}
         </p>
         <Link
           className="bg-action-primary text-action-primary-foreground focus-ring inline-flex min-h-11 items-center gap-2 rounded-lg px-4 text-sm font-medium"
