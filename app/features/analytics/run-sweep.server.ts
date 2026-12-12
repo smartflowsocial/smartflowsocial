@@ -2,6 +2,7 @@ import { isSubscriptionActiveForGating } from "~/features/payments/subscriptions
 import { env } from "~/lib/env.server";
 import { logWarning } from "~/lib/error-logger.server";
 
+import { recordPostSweep } from "./collection-metrics.server";
 import { getTrackedContent } from "./data/content-catalog.server";
 import { createAnalyticsDirectory } from "./data/post-analytics-store.server";
 import { createPostAnalyticsSource } from "./post-analytics-source.server";
@@ -96,7 +97,7 @@ export async function collectViewerPostAnalytics(
 
 export async function runPaidPostAnalyticsSweep(): Promise<SweepResult> {
   try {
-    return await runPostAnalyticsSweep(
+    const result = await runPostAnalyticsSweep(
       createPostAnalyticsSource(),
       createAnalyticsDirectory(isSubscriptionActiveForGating),
       {
@@ -104,7 +105,10 @@ export async function runPaidPostAnalyticsSweep(): Promise<SweepResult> {
         concurrency: postAnalyticsConcurrency(),
       }
     );
+    recordPostSweep(true);
+    return result;
   } catch (error) {
+    recordPostSweep(false);
     logWarning("Post analytics sweep failed", {
       error: error instanceof Error ? error.message : String(error),
     });

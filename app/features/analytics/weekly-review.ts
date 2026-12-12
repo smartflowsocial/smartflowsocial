@@ -1,3 +1,5 @@
+import type { WeeklyProvenance } from "./weekly-coverage";
+
 export type Focus = "highlights" | "conversations" | "support";
 export type Family = Exclude<Focus, "highlights">;
 
@@ -36,6 +38,7 @@ export interface WeeklyEvidence {
   end: number;
   revision: string;
   coverage_start: number;
+  provenance?: WeeklyProvenance | null;
   support_public_attribution?: boolean;
   conversations: Evidence<Reply>;
   support: Evidence<Receipt>;
@@ -175,7 +178,9 @@ export function weeklyTotals(data: WeeklyEvidence, window: ReviewWindow) {
   };
 }
 
-export type WeeklyTotals = ReturnType<typeof weeklyTotals>;
+export type WeeklyTotals = ReturnType<typeof weeklyTotals> & {
+  provenance?: WeeklyProvenance | null;
+};
 
 export function weeklyAudience(current: Reply[], previous: Reply[] | null) {
   const active = new Set(current.map((reply) => reply.actor));

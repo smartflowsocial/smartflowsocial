@@ -4,6 +4,7 @@ import type { AuthorStream, DiscoveredEvent } from "~/features/nostrmash/parse";
 import { convertToHex } from "~/lib/nostr-conversion";
 import { prisma } from "~/lib/prisma.server";
 
+import { recordSnapshotCheck } from "../collection-metrics.server";
 import { publishedEventId, publishedNoteExcerpt } from "../published-events";
 import type { AnalyticsDirectory, ObservationInput, SyncState } from "../sweep";
 
@@ -27,6 +28,7 @@ export function createAnalyticsDirectory(
   isCollectionActive: (userId: string) => Promise<boolean>
 ): AnalyticsDirectory {
   return {
+    observeSnapshot: recordSnapshotCheck,
     async listCandidateUserIds() {
       const rows = await prisma.subscription.findMany({
         where: { status: "ACTIVE" },

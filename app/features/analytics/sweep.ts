@@ -36,6 +36,8 @@ export interface ObservationInput {
 }
 
 export type CountSource = "NOSTRMASH" | "NOSTR_CACHE";
+export type SnapshotCheck =
+  "nostrmash" | "nostr_cache" | "missing" | "unavailable";
 
 export type SnapshotRead =
   | { status: "counts"; counts: EventCountsSnapshot; source: CountSource }
@@ -80,6 +82,7 @@ export interface AnalyticsDirectory {
     checkedBefore: Date
   ): Promise<boolean>;
   appendObservation(row: ObservationInput): Promise<void>;
+  observeSnapshot?(outcome: SnapshotCheck): void;
 }
 
 export interface SweepResult {
@@ -226,7 +229,10 @@ export async function collectTrackedSnapshot(
   if (!(await directory.claimSnapshot(target, checkedAt, checkedBefore)))
     return "skip";
   const snapshot = await source.readSnapshot(target.nostrEventId);
-  if (snapshot.status === "unavailable") return "unavailable";
+  if (snapshot.status === "unavailable") {
+    directory.observeSnapshot?.("unavailable");
+    return "unavailable";
+  }
   const counts = snapshot.status === "counts" ? snapshot.counts : null;
   await directory.appendObservation({
     ...target,
@@ -239,6 +245,13 @@ export async function collectTrackedSnapshot(
     missingFromIndex: snapshot.status === "missing",
     checkedAt,
   });
+  directory.observeSnapshot?.(
+    snapshot.status === "counts"
+      ? snapshot.source === "NOSTRMASH"
+        ? "nostrmash"
+        : "nostr_cache"
+      : "missing"
+  );
   return counts ? "snapshot" : "miss";
 }
 

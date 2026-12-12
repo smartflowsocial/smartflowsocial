@@ -7,6 +7,7 @@ import { Button } from "~/components/ui/button";
 import { EmptyState } from "~/components/ui/empty-state";
 import MediaThumbnail from "~/components/ui/MediaThumbnail";
 
+import { metricGuideUrl } from "./AnalyticsMetricGuide";
 import { contentUrl } from "./content-catalog";
 import { buildContentPreview, type ContentPreview } from "./content-preview";
 import type {
@@ -98,6 +99,12 @@ function LifetimeTotals({ note }: { note: AnalyticsNoteView }) {
       <h3 className="text-h3">Lifetime totals</h3>
       <CountGrid status={note.status} counts={note.counts} />
       <CollectionTime note={note} />
+      <Link
+        to={`${metricGuideUrl}#lifetime`}
+        className="text-link focus-ring inline-flex min-h-11 items-center text-sm"
+      >
+        How lifetime metrics are counted
+      </Link>
       {note.counts && note.hasNewerAttempt ? (
         <p className="text-muted text-sm">
           A newer check has yet to produce updated totals. These are the last
