@@ -78,6 +78,8 @@ export interface PostAnalyticsPageData {
     latest: AnalyticsNoteView;
     points: AnalyticsHistoryPoint[];
     distribution: Awaited<ReturnType<typeof readContentDistribution>>;
+    firstIndexedAt: string | null;
+    firstCanonicalSnapshotAt: string | null;
     reactions: Awaited<ReturnType<typeof readContentReactionBreakdown>>;
     milestones: Awaited<ReturnType<typeof readContentMilestones>>;
     postAge: Awaited<ReturnType<typeof readContentPostAge>>;
@@ -93,9 +95,12 @@ export interface PostAnalyticsPageData {
   } | null;
 }
 
-function formatUtc(date: Date | null): string | null {
+function formatUtc(date: Date | null, seconds = false): string | null {
   if (!date) return null;
-  return `${date.toISOString().replace("T", " ").slice(0, 16)} UTC`;
+  return `${date
+    .toISOString()
+    .replace("T", " ")
+    .slice(0, seconds ? 19 : 16)} UTC`;
 }
 
 export function countsFrom(row: {
@@ -220,6 +225,11 @@ export async function loadPostAnalyticsPage(args: {
       nostrEventId: selected.nostrEventId,
       latest,
       distribution,
+      firstIndexedAt: formatUtc(selected.firstIndexedAt, true),
+      firstCanonicalSnapshotAt: formatUtc(
+        selected.firstCanonicalSnapshotAt,
+        true
+      ),
       reactions,
       milestones,
       postAge,

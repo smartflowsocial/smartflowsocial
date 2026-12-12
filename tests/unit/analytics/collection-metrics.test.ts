@@ -2,6 +2,8 @@ import { register } from "prom-client";
 import { expect, it } from "vitest";
 
 import {
+  recordCollectionInventory,
+  recordFirstCanonicalTiming,
   recordPostParity,
   recordPostSweep,
   recordSnapshotCheck,
@@ -84,4 +86,37 @@ it("counts a parity check and each metric that differed", async () => {
       `analytics_post_parity_differences_total{metric="${metric}"} 0`
     );
   }
+});
+
+it("reports separate stages and clears empty inventory states", async () => {
+  recordFirstCanonicalTiming({
+    publishedAt: new Date(1000),
+    indexedAt: new Date(2000),
+    completedAt: new Date(6000),
+  });
+  recordFirstCanonicalTiming({
+    publishedAt: new Date(2000),
+    indexedAt: new Date(1000),
+    completedAt: new Date(5000),
+  });
+  recordCollectionInventory([
+    { state: "index_miss", total: 3, oldestAge: 333 },
+  ]);
+  const metrics = await register.metrics();
+  expect(metrics).toContain(
+    'analytics_post_first_collection_seconds_count{stage="publish_to_index"} 1'
+  );
+  expect(metrics).toContain(
+    'analytics_post_first_collection_seconds_sum{stage="index_to_snapshot"} 8'
+  );
+  expect(metrics).toContain(
+    'analytics_post_recent_publications{state="index_miss"} 3'
+  );
+  expect(metrics).toContain(
+    'analytics_post_oldest_recent_publication_seconds{state="index_miss"} 333'
+  );
+  recordCollectionInventory([]);
+  expect(await register.metrics()).toContain(
+    'analytics_post_recent_publications{state="index_miss"} 0'
+  );
 });

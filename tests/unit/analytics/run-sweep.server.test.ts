@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { createAnalyticsDirectory } from "~/features/analytics/data/post-analytics-store.server";
+import {
+  collectRecentPublicationInventory,
+  createAnalyticsDirectory,
+} from "~/features/analytics/data/post-analytics-store.server";
 import { createPostAnalyticsSource } from "~/features/analytics/post-analytics-source.server";
 import { probePostParity } from "~/features/analytics/post-parity.server";
 import {
@@ -29,6 +32,7 @@ vi.mock("~/features/analytics/data/content-catalog.server", () => ({
   getTrackedContent: fixtures.getTrackedContent,
 }));
 vi.mock("~/features/analytics/data/post-analytics-store.server", () => ({
+  collectRecentPublicationInventory: vi.fn(),
   createAnalyticsDirectory: vi.fn(() => fixtures.directory),
 }));
 vi.mock("~/features/analytics/post-analytics-source.server", () => ({
@@ -176,7 +180,12 @@ describe("post analytics entry points", () => {
       misses: 0,
       skipped: 0,
     };
-    vi.mocked(runPostAnalyticsSweep).mockResolvedValue(result);
+    vi.mocked(runPostAnalyticsSweep).mockImplementationOnce(
+      async (_source, _directory, options) => {
+        options.onActiveAccounts?.(["active-owner"]);
+        return result;
+      }
+    );
 
     await expect(runPaidPostAnalyticsSweep()).resolves.toEqual(result);
     expect(createAnalyticsDirectory).toHaveBeenCalledWith(
@@ -191,7 +200,12 @@ describe("post analytics entry points", () => {
         batchSize: 20,
         concurrency: 8,
         onCanonicalSnapshot: options?.onCanonicalSnapshot,
+        onActiveAccounts: options?.onActiveAccounts,
       }
+    );
+    expect(collectRecentPublicationInventory).toHaveBeenCalledWith(
+      ["active-owner"],
+      expect.any(Date)
     );
   });
 

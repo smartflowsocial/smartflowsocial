@@ -326,7 +326,7 @@ export function PostAnalyticsPage({ data }: { data: PostAnalyticsPageData }) {
             key={data.history.nostrEventId}
           />
           <FollowUps history={data.history} />
-          <Distribution data={data.history.distribution} />
+          <Distribution history={data.history} />
           {data.history.points.length ? (
             <div className="border-border overflow-x-auto rounded-lg border">
               <table className="w-full min-w-[640px] text-left text-sm">
@@ -658,16 +658,33 @@ function RecycleIdeas({ data }: { data: PostAnalyticsPageData }) {
 }
 
 function Distribution({
-  data,
+  history,
 }: {
-  data: NonNullable<PostAnalyticsPageData["history"]>["distribution"];
+  history: NonNullable<PostAnalyticsPageData["history"]>;
 }) {
+  const {
+    distribution: data,
+    firstIndexedAt,
+    firstCanonicalSnapshotAt,
+  } = history;
   return (
     <section
       className="border-border space-y-3 rounded-lg border p-4"
       aria-label="Relay distribution"
     >
       <h3 className="font-medium">Relay distribution</h3>
+      {firstIndexedAt && firstCanonicalSnapshotAt ? (
+        <dl className="bg-surface-hover grid gap-2 rounded-lg p-3 text-sm sm:grid-cols-2">
+          <div>
+            <dt className="text-muted">First indexed by NostrMash</dt>
+            <dd className="tabular-nums">{firstIndexedAt}</dd>
+          </div>
+          <div>
+            <dt className="text-muted">First counts saved by SmartFlow</dt>
+            <dd className="tabular-nums">{firstCanonicalSnapshotAt}</dd>
+          </div>
+        </dl>
+      ) : null}
       <div className="grid gap-4 md:grid-cols-2">
         <RelayEvidence
           title="Latest SFS publish responses"

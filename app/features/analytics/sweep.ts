@@ -33,6 +33,7 @@ export interface ObservationInput {
   countSource: CountSource | null;
   missingFromIndex: boolean;
   checkedAt: Date;
+  firstIndexedAt?: Date;
 }
 
 export type CountSource = "NOSTRMASH" | "NOSTR_CACHE";
@@ -40,7 +41,12 @@ export type SnapshotCheck =
   "nostrmash" | "nostr_cache" | "missing" | "unavailable";
 
 export type SnapshotRead =
-  | { status: "counts"; counts: EventCountsSnapshot; source: CountSource }
+  | {
+      status: "counts";
+      counts: EventCountsSnapshot;
+      source: CountSource;
+      firstIndexedAt?: Date;
+    }
   | { status: "missing" }
   | { status: "unavailable" };
 
@@ -99,6 +105,7 @@ export interface SweepOptions {
   concurrency: number;
   now?: Date;
   onCanonicalSnapshot?: (sample: CanonicalSnapshotSample) => void;
+  onActiveAccounts?: (userIds: string[]) => void;
 }
 
 export interface CanonicalSnapshotSample {
@@ -251,6 +258,9 @@ export async function collectTrackedSnapshot(
     countSource: snapshot.status === "counts" ? snapshot.source : null,
     missingFromIndex: snapshot.status === "missing",
     checkedAt,
+    ...(snapshot.status === "counts" && snapshot.firstIndexedAt
+      ? { firstIndexedAt: snapshot.firstIndexedAt }
+      : {}),
   });
   directory.observeSnapshot?.(
     snapshot.status === "counts"
@@ -355,6 +365,7 @@ export async function runPostAnalyticsSweep(
     }
   }
   result.activeUsers = active.length;
+  options.onActiveAccounts?.(active);
   if (active.length === 0) return result;
 
   const ranked: Array<{

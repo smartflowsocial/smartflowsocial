@@ -165,11 +165,27 @@ worker to include viewer-triggered reads and background sweeps.
   excludes client-side route changes, and INP requires a browser interaction. Inspect the sample
   count for each metric together with its p75. Targets are 2.5 seconds for LCP and 0.2 seconds for
   INP. Reports carry only the metric, its duration, and the device segment.
+- `analytics_post_first_collection_seconds` separates SmartFlow publication to NostrMash index
+  observation, index observation to first canonical snapshot, and publication to first canonical
+  snapshot. The sample requires a SmartFlow note or article from the last 48 hours and an index
+  timestamp in its first saved canonical summary. Publication and upstream clocks can differ
+  slightly. If the index timestamp precedes SmartFlow's recorded publish time, omit that first
+  stage. Posts with earlier saved counts or unavailable source timing remain outside the histogram.
+- `analytics_post_recent_publications` and `analytics_post_oldest_recent_publication_seconds`
+  measure the last 48 hours of eligible SmartFlow publications, including items awaiting a first
+  check. An index miss means the last usable check could not find the event in NostrMash. Cached
+  totals, source outages, and completed canonical collections each have their own state. Read the
+  inventory and histogram together when assessing collection freshness.
 
 ```promql
 histogram_quantile(0.75, sum by (le, metric) (
   rate(analytics_document_web_vital_seconds_bucket{device="mobile"}[24h])
 ))
+```
+
+```promql
+sum(increase(analytics_post_first_collection_seconds_bucket{stage="index_to_snapshot",le="900"}[24h]))
+  / sum(increase(analytics_post_first_collection_seconds_count{stage="index_to_snapshot"}[24h]))
 ```
 
 [Prometheus alert rules](../monitoring/queue-slo-alerts.yml)

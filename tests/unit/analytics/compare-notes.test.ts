@@ -37,6 +37,8 @@ function tracked(id: string) {
     contentExcerpt: `Source ${id}`,
     postId: null,
     lastSnapshotAttemptAt: null,
+    firstIndexedAt: null,
+    firstCanonicalSnapshotAt: null,
   };
 }
 
