@@ -97,4 +97,19 @@ original evidence and show the coverage status recorded at the time.
 Check the worker’s log for `Weekly analytics evidence unavailable` and query the weekly endpoint for
 the exact public key and UTC bounds. Compare the returned coverage and revision with the review. For
 post counts, compare with the canonical NostrMash note summary at a matching cutoff.
-[Analytics plan](../analytics-product-plan.md)
+
+## Collection telemetry
+
+The existing protected Prometheus endpoints expose these collector metrics. Scrape both the app and
+worker to include viewer-triggered reads and background sweeps.
+
+- `analytics_weekly_refreshes_total` records weekly evidence by plan, family, and coverage state. An
+  unavailable attempt means the refresh failed to save a usable review.
+- `analytics_weekly_refresh_duration_seconds` measures each claimed refresh through the source read
+  and evidence write.
+- `analytics_post_snapshot_checks_total` distinguishes saved NostrMash and Nostr cache totals, an
+  index miss, and a source outage. It excludes checks skipped before contacting the source.
+- `analytics_post_sweeps_total` and `analytics_post_sweep_last_success_timestamp_seconds` expose
+  scheduled sweep health. A completed sweep can still have misses or no active accounts. Pair sweep
+  age with the per-check outcomes when investigating a stall.
+  [Analytics plan](../analytics-product-plan.md)

@@ -16,6 +16,8 @@ const sharedExternal = [
   "sharp",
   "@prisma/client",
   "@prisma/engines",
+  // Share the process-wide registry with the separately built route modules.
+  "prom-client",
   "vite",
   "react-router",
   "react-router/dom",
