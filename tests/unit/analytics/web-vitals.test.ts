@@ -22,7 +22,13 @@ function send(body: unknown, from: string | null = origin) {
     body: JSON.stringify(body),
     headers,
   });
-  return action({ request, params: {}, context: new RouterContextProvider() });
+  return action({
+    request,
+    params: {},
+    context: new RouterContextProvider(),
+    url: new URL(request.url),
+    pattern: "/api/web-vitals",
+  });
 }
 
 afterEach(() => vi.clearAllMocks());
