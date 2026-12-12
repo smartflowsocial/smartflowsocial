@@ -55,6 +55,41 @@ const postSnapshotOutcomes = singleton(
     })
 );
 
+const postParityChecks = singleton(
+  "analyticsPostParityChecks",
+  () =>
+    new Counter({
+      name: "analytics_post_parity_checks_total",
+      help: "Checks of saved canonical post snapshots against both NostrMash count routes",
+      labelNames: ["outcome"] as const,
+    })
+);
+
+export const parityMetrics = [
+  "reactions",
+  "replies",
+  "reposts",
+  "zaps",
+  "msats",
+] as const;
+export type ParityMetric = (typeof parityMetrics)[number];
+export type ParityResult =
+  | { status: "matched" | "changed_during_check" | "unavailable" }
+  | { status: "different"; metrics: ParityMetric[] };
+
+const postParityDifferences = singleton(
+  "analyticsPostParityDifferences",
+  () => {
+    const counter = new Counter({
+      name: "analytics_post_parity_differences_total",
+      help: "Differences by metric when the saved and repeated note summary agree",
+      labelNames: ["metric"] as const,
+    });
+    for (const metric of parityMetrics) counter.inc({ metric }, 0);
+    return counter;
+  }
+);
+
 export function recordWeeklyRefresh(
   paid: boolean,
   evidence: WeeklyEvidence | null,
@@ -81,4 +116,11 @@ export function recordPostSweep(completed: boolean) {
 
 export function recordSnapshotCheck(outcome: SnapshotCheck) {
   postSnapshotOutcomes.inc({ outcome });
+}
+
+export function recordPostParity(result: ParityResult) {
+  postParityChecks.inc({ outcome: result.status });
+  if (result.status === "different") {
+    for (const metric of result.metrics) postParityDifferences.inc({ metric });
+  }
 }

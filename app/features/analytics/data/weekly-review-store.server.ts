@@ -87,6 +87,20 @@ export function listDueWeeklyAnalytics(now: Date) {
   });
 }
 
+export async function claimWeeklyHistoryCheck(userId: string, now: Date) {
+  const { count } = await prisma.user.updateMany({
+    where: {
+      id: userId,
+      OR: [
+        { analyticsHistoryNextCheckAt: null },
+        { analyticsHistoryNextCheckAt: { lte: now } },
+      ],
+    },
+    data: { analyticsHistoryNextCheckAt: new Date(+now + 5 * 60_000) },
+  });
+  return count === 1;
+}
+
 function reviewBounds(userId: string, window: ReviewWindow) {
   return {
     userId,
@@ -141,7 +155,7 @@ export async function saveWeeklyReview(
   });
 }
 
-export function findWeeklyReview(
+export async function findWeeklyReview(
   userId: string,
   window: ReviewWindow,
   review: string | null,

@@ -178,12 +178,15 @@ describe("post analytics entry points", () => {
     expect(createAnalyticsDirectory).toHaveBeenCalledWith(
       isSubscriptionActiveForGating
     );
+    const options = vi.mocked(runPostAnalyticsSweep).mock.lastCall?.[2];
+    expect(options?.onCanonicalSnapshot).toBeTypeOf("function");
     expect(runPostAnalyticsSweep).toHaveBeenCalledWith(
       fixtures.source,
       fixtures.directory,
       {
         batchSize: 20,
         concurrency: 8,
+        onCanonicalSnapshot: options?.onCanonicalSnapshot,
       }
     );
   });

@@ -1,6 +1,7 @@
 import {
   Link,
   redirect,
+  useActionData,
   useLoaderData,
   type ActionFunctionArgs,
   type LoaderFunctionArgs,
@@ -30,12 +31,17 @@ import { loadResurfacedConversations } from "~/features/analytics/resurfaced-con
 import { collectViewerPostAnalytics } from "~/features/analytics/run-sweep.server";
 import { loadSeriesParticipation } from "~/features/analytics/series-participation.server";
 import {
+  recoverWeeklyHistory,
+  type WeeklyRecovery,
+} from "~/features/analytics/weekly-history.server";
+import {
   getAnalyticsAccount,
   loadAnalyticsTrends,
   loadBasicAnalytics,
   loadWeeklyReview,
   updateWeeklyReview,
 } from "~/features/analytics/weekly-review.server";
+import { weeklyWindow } from "~/features/analytics/weekly-window.server";
 import {
   BasicAnalyticsPage,
   WeeklyAnalyticsPage,
@@ -177,6 +183,17 @@ export const action = withCSRFProtection(
     if (!account?.paid)
       throw new Response("Paid Analytics required", { status: 403 });
     const form = await request.formData();
+    if (form.get("intent") === "recover-history") {
+      const now = new Date();
+      return {
+        recovery: await recoverWeeklyHistory(
+          userId,
+          account.pubkey,
+          weeklyWindow(account.timezone, now),
+          now
+        ),
+      };
+    }
     if (
       form.get("intent") === "analytics-follow-up" ||
       form.get("intent") === "analytics-recycle"
@@ -230,9 +247,13 @@ export function shouldRevalidate({
 
 export default function DashboardAnalyticsRoute() {
   const data = useLoaderData<typeof loader>();
+  const actionData = useActionData<{ recovery?: WeeklyRecovery }>();
   if (data.metricGuide)
     return <AnalyticsMetricGuide dictionary={data.metricGuide.dictionary} />;
-  if (data.trends) return <AnalyticsTrendsPage data={data.trends} />;
+  if (data.trends)
+    return (
+      <AnalyticsTrendsPage data={data.trends} recovery={actionData?.recovery} />
+    );
   if (data.activity) return <AnalyticsConversationsPage data={data.activity} />;
   if (data.comparison) return <AnalyticsComparePage data={data.comparison} />;
   if (data.resurfaced)
