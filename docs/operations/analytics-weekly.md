@@ -45,12 +45,14 @@ reviews include the NostrMash measurement time and retention floor for that read
 check time can advance independently. Reviews saved before the upstream contract changed keep their
 original evidence and show the coverage status recorded at the time.
 
-Paid Account trends opens on four completed local weeks and can display twelve weeks of saved
-totals. **History** pages through saved weeks, daily follower snapshots, and fixed-age content
-checkpoints. Weekly rows include publishing outcomes where captured. Paid aggregates are kept for
-the lifetime of the account, with the original scope, coverage, check time, and source when
-available. Detailed weekly evidence expires after 45 days. Older rows with an unknown timezone are
-shown in UTC.
+Paid Account trends opens on four completed local weeks and can display up to 52 weeks of saved
+totals. It compares with the immediately preceding period of equal length. Each metric shows the
+number of weeks that contributed and only reports change with confirmed coverage and matching
+measurement definitions across both periods. Weekly values link to retained evidence. **History**
+pages through saved weeks, daily follower snapshots, and fixed-age content checkpoints. Weekly rows
+include publishing outcomes where captured. Paid aggregates are kept for the lifetime of the
+account, with the original scope, coverage, check time, and source when available. Detailed weekly
+evidence expires after 45 days. Older rows with an unknown timezone are shown in UTC.
 
 Detailed collection requires paid access. Saved history can be browsed again after re-upgrade.
 Owners on any plan can download a JSON Lines archive or clear saved Analytics from **History**.

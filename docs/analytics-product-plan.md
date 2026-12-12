@@ -59,6 +59,11 @@ capture durable content checkpoints and publishing outcomes. Offer a paged histo
 machine-readable export. Test restored access, expired source evidence, and writes racing a history
 reset using isolated accounts.
 
+Use the archive in paid Account trends. Show up to 52 completed local weeks and the preceding period
+of the same length. Show how many weeks contributed to each subtotal. Report change only when both
+periods have confirmed coverage under the same metric definition. Keep unavailable weeks visible as
+gaps and link to individual weekly evidence while it remains available.
+
 ## How the overview chooses a finding
 
 **Use the creator’s stated goal and evidence they can inspect.** The rules below are the initial

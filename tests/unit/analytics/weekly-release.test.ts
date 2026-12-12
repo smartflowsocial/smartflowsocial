@@ -305,6 +305,7 @@ describe("retained analytics release paths", () => {
         start: old.start,
         end: old.end,
         checkedAt: now.toISOString(),
+        provenance: null,
         totals: {
           conversations: "observed",
           support: "covered",
@@ -425,11 +426,18 @@ describe("retained analytics release paths", () => {
       sats: 123,
     };
     vi.mocked(listWeeklyArchives).mockResolvedValue([
-      { start: old.start, end: old.end, checkedAt: now.toISOString(), totals },
+      {
+        start: old.start,
+        end: old.end,
+        checkedAt: now.toISOString(),
+        provenance: null,
+        totals,
+      },
       {
         start: current.start,
         end: current.end,
         checkedAt: now.toISOString(),
+        provenance: null,
         totals,
       },
     ]);
@@ -443,10 +451,11 @@ describe("retained analytics release paths", () => {
 
     expect(trends.weeks).toHaveLength(12);
     expect(trends.comparisonLength).toBe(4);
+    const precedingStart = earlierWeeklyWindows(current, 23).at(-1)?.start;
     expect(listWeeklyArchives).toHaveBeenCalledWith(
       "user",
       pubkey,
-      old.start,
+      precedingStart,
       current.end
     );
     expect(trends.weeks[0]).toMatchObject({
@@ -459,6 +468,125 @@ describe("retained analytics release paths", () => {
       id: "current-review",
       archivedAt: null,
     });
+    expect(findWeeklyReview).not.toHaveBeenCalledWith("user", old, null, true);
+  });
+
+  it("compares two exact, equal-length periods only with matching covered observations", async () => {
+    const windows = [current, ...earlierWeeklyWindows(current, 3)];
+    const archives = windows.map((window, index) => {
+      const evidence = parseWeeklyEvidence(body(window), pubkey, window);
+      return {
+        start: window.start,
+        end: window.end,
+        checkedAt: now.toISOString(),
+        provenance: evidence?.provenance ?? null,
+        totals: {
+          conversations: "covered" as const,
+          support: "covered" as const,
+          replies: index * 2,
+          receipts: 1,
+          sats: 10,
+        },
+      };
+    });
+    const read = () =>
+      loadAnalyticsTrends("user", account, new URLSearchParams("weeks=2"), now);
+
+    vi.mocked(listWeeklyArchives).mockResolvedValue(archives);
+    const covered = await read();
+    expect(covered.metrics.replies).toEqual({
+      selected: { total: 2, measuredWeeks: 2, coveredWeeks: 2 },
+      previous: { total: 10, measuredWeeks: 2, coveredWeeks: 2 },
+      change: -8,
+    });
+    expect(covered.metrics.sats.change).toBe(-10);
+    expect(covered.rangeLabel).not.toBe(covered.precedingLabel);
+
+    vi.mocked(listWeeklyArchives).mockResolvedValue(
+      archives.map((row, index) =>
+        index === 3 ? { ...row, provenance: null } : row
+      )
+    );
+    expect((await read()).metrics.replies).toMatchObject({
+      previous: { total: 10, coveredWeeks: 2 },
+      change: null,
+    });
+
+    vi.mocked(listWeeklyArchives).mockResolvedValue(
+      archives.slice(0, 3).map((row, index) =>
+        index === 1
+          ? {
+              ...row,
+              totals: { ...row.totals, conversations: "observed" as const },
+            }
+          : row
+      )
+    );
+    expect((await read()).metrics.replies).toEqual({
+      selected: { total: 2, measuredWeeks: 2, coveredWeeks: 1 },
+      previous: { total: 4, measuredWeeks: 1, coveredWeeks: 1 },
+      change: null,
+    });
+  });
+
+  it("shows a year of archived local weeks, skipping incompatible bounds and retained detail reads", async () => {
+    const zone = "Europe/Riga";
+    const [anchor] = earlierWeeklyWindows(weeklyWindow(zone, now), 1);
+    if (!anchor) throw new Error("expected historical anchor");
+    const windows = [anchor, ...earlierWeeklyWindows(anchor, 103)];
+    const old = windows[51];
+    const prior = windows[103];
+    if (!old || !prior) throw new Error("expected two year-long periods");
+    const totals = {
+      conversations: "observed" as const,
+      support: "pending" as const,
+      replies: 5,
+      receipts: null,
+      sats: null,
+    };
+    const archive = {
+      start: old.start,
+      end: old.end,
+      checkedAt: now.toISOString(),
+      provenance: null,
+      totals,
+    };
+    vi.mocked(listWeeklyArchives).mockResolvedValue([
+      archive,
+      {
+        ...archive,
+        end: old.end - 3600,
+        totals: { ...totals, replies: 999 },
+      },
+    ]);
+
+    const result = await loadAnalyticsTrends(
+      "user",
+      { ...account, timezone: zone },
+      new URLSearchParams({ weeks: "52", period: weeklyDates(anchor).from }),
+      now
+    );
+    expect(result.weeks).toHaveLength(52);
+    expect(result.weeks[0]).toMatchObject({
+      period: weeklyDates(old).from,
+      totals,
+    });
+    expect(result.weeks.at(-1)?.period).toBe(weeklyDates(anchor).from);
+    expect(result.metrics.replies.selected).toEqual({
+      total: 5,
+      measuredWeeks: 1,
+      coveredWeeks: 0,
+    });
+    expect(result.metrics.sats.selected.total).toBeNull();
+    expect(result.metrics.replies.change).toBeNull();
+    expect(result.comparisonLength).toBe(4);
+    expect(listWeeklyArchives).toHaveBeenCalledWith(
+      "user",
+      pubkey,
+      prior.start,
+      anchor.end
+    );
+    expect(readWeeklyEvidence).not.toHaveBeenCalled();
     expect(findWeeklyReview).not.toHaveBeenCalledWith("user", old, null, true);
   });
 

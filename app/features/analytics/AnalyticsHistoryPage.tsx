@@ -83,6 +83,14 @@ export function AnalyticsHistoryPage({
               </AnalyticsLink>
             ))}
           </nav>
+          {data.category === "weekly" ? (
+            <AnalyticsLink
+              to={`${analyticsPath}?view=trends`}
+              className="text-link focus-ring inline-flex min-h-11 items-center gap-1 text-sm font-medium"
+            >
+              Explore account trends
+            </AnalyticsLink>
+          ) : null}
           {data.items.length ? (
             <HistoryMeasurements data={data} />
           ) : (

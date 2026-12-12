@@ -37,7 +37,19 @@ function evidence(revision: string, sats: number): WeeklyEvidence {
         },
       ],
     },
-    provenance: null,
+    provenance: {
+      measurement: {
+        source: "nostrmash",
+        dictionary_version: "1",
+        projection_version: "weekly-v3",
+      },
+      measured_at: check.toISOString(),
+      coverage: {
+        retained_from: window.start,
+        conversations_reason: "indexed_scope_confirmed",
+        support_reason: "indexed_scope_confirmed",
+      },
+    },
   };
 }
 
@@ -81,6 +93,7 @@ describe.skipIf(
           start: window.start,
           end: window.end,
           checkedAt: checkedAfter(1).toISOString(),
+          provenance: corrected.provenance,
           totals: {
             conversations: "covered",
             replies: 0,
