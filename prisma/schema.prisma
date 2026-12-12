@@ -1694,17 +1694,19 @@ model PostPerformanceLatest {
 
 // Push notification subscriptions for PWA
 model AnalyticsWeeklyReview {
-  id         String   @id @default(cuid())
-  userId     String
-  timezone   String
-  startAt    DateTime
-  endAt      DateTime
-  revision   String
-  isDetailed Boolean  @default(true)
-  evidence   Json
-  checkedAt  DateTime
-  capturedAt DateTime @default(now())
-  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id               String    @id @default(cuid())
+  userId           String
+  timezone         String
+  startAt          DateTime
+  endAt            DateTime
+  revision         String
+  isDetailed       Boolean   @default(true)
+  evidence         Json
+  checkedAt        DateTime
+  capturedAt       DateTime  @default(now())
+  findingDecision  Json?
+  findingDecidedAt DateTime?
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, startAt, endAt, revision])
   @@index([userId, startAt, endAt, checkedAt])

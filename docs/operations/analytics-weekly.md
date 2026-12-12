@@ -56,6 +56,11 @@ Conversations, and Support. Content and Publishing open with that date range, an
 timezone. When only archived totals remain, the week keeps its totals and shows that detailed
 evidence has expired. Calendar views label weeks outside their source retention.
 
+Paid weekly reviews save the finding order, focus, selection reason, and rule version with the
+evidence revision. A historical review reopens with its saved finding after the creator changes
+focus. The overview dates changes in comparable reply, receipt, and sats totals when a newer
+revision arrives with at least the previous coverage.
+
 **Recover earlier weeks** checks up to three prior weeks against NostrMash’s current retention
 cutoff. New background refreshes also check one eligible prior week per paid account, prioritizing
 missing history and then the oldest provisional review. The app uses a shared five-minute check
@@ -132,6 +137,9 @@ worker to include viewer-triggered reads and background sweeps.
   unavailable attempt means the refresh failed to save a usable review.
 - `analytics_weekly_refresh_duration_seconds` measures each claimed refresh through the source read
   and evidence write.
+- `analytics_weekly_finding_interactions_total` groups exposures, evidence opens, and feedback by
+  whether the displayed finding matches the most recent eligible candidate. Use it to compare
+  behavior across releases.
 - `analytics_post_snapshot_checks_total` distinguishes saved NostrMash and Nostr cache totals, an
   index miss, and a source outage. It excludes checks skipped before contacting the source.
 - `analytics_post_sweeps_total` and `analytics_post_sweep_last_success_timestamp_seconds` expose
