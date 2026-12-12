@@ -13,6 +13,50 @@ import {
 import { isPostAgeCheckpoint } from "./post-age";
 
 const eventId = z.string().regex(/^[0-9a-f]{64}$/);
+const reactionCounts = z.object({
+  event_id: eventId,
+  reaction_count: z.int().nonnegative(),
+  reaction_breakdown: z
+    .array(
+      z.object({
+        content: z.string().min(1).max(64),
+        count: z.int().positive(),
+      })
+    )
+    .max(20)
+    .default([]),
+});
+
+export async function readContentReactionBreakdown(
+  event: string,
+  recordedZero: boolean
+) {
+  const response = await nostrmashRequest(
+    `/api/v1/events/${encodeURIComponent(event)}/counts`,
+    { timeoutMs: 1200 }
+  );
+  if (response?.status !== 200) return null;
+  const data = reactionCounts.safeParse(response.body).data;
+  if (!data || data.event_id !== event) return null;
+
+  const { reaction_count: total, reaction_breakdown: rows } = data;
+  // Counts may return zero for unknown events and omit empty breakdowns.
+  if (rows.length === 0 && !(total === 0 && recordedZero)) return null;
+  const included = rows.reduce((sum, row) => sum + row.count, 0);
+  if (
+    included > total ||
+    new Set(rows.map(({ content }) => content)).size !== rows.length
+  )
+    return null;
+
+  return {
+    total,
+    included,
+    rows: rows.toSorted((a, b) => b.count - a.count),
+    checkedAt: new Date().toISOString(),
+  };
+}
+
 const seenOn = z.object({
   event_id: eventId,
   seen_on: z

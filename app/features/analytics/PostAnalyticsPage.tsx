@@ -10,6 +10,7 @@ import MediaThumbnail from "~/components/ui/MediaThumbnail";
 import { metricGuideUrl } from "./AnalyticsMetricGuide";
 import { contentUrl } from "./content-catalog";
 import { buildContentPreview, type ContentPreview } from "./content-preview";
+import { ContentReactionBreakdown } from "./ContentReactionBreakdown";
 import type {
   AnalyticsCountView,
   AnalyticsNoteView,
@@ -310,6 +311,12 @@ export function PostAnalyticsPage({ data }: { data: PostAnalyticsPageData }) {
             ) : null}
           </div>
           <LifetimeTotals note={data.history.latest} />
+          {data.collectionActive && data.history.latest.status !== "missing" ? (
+            <ContentReactionBreakdown
+              data={data.history.reactions}
+              saved={data.history.latest.counts?.reactions ?? null}
+            />
+          ) : null}
           <ContentMilestones
             history={data.history}
             key={data.history.nostrEventId}
