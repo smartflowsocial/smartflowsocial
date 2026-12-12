@@ -1,5 +1,17 @@
-import { createContext, useContext, type ReactNode } from "react";
-import { Form, Link, type LinkProps } from "react-router";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useRef,
+  type ReactNode,
+} from "react";
+import {
+  Form,
+  Link,
+  useLocation,
+  useNavigationType,
+  type LinkProps,
+} from "react-router";
 
 import { Button } from "~/components/ui/button";
 import { cn } from "~/lib/utils";
@@ -13,7 +25,9 @@ interface AnalyticsScope {
   lookback: number | null;
 }
 
-const AnalyticsScopeContext = createContext<AnalyticsScope | null>(null);
+const AnalyticsScopeContext = createContext<
+  (AnalyticsScope & { rememberFocus: (link: string) => void }) | null
+>(null);
 const weeklyViews = new Set(["", "audience", "conversations", "support"]);
 const dateViews = new Set([
   "content",
@@ -52,10 +66,28 @@ export function AnalyticsPeriodField() {
 
 export function AnalyticsLink({
   to,
+  restoreFocusOnBack,
+  onClick,
   ...props
-}: Omit<LinkProps, "to"> & { to: string }) {
+}: Omit<LinkProps, "to"> & { to: string; restoreFocusOnBack?: string }) {
   const scope = useContext(AnalyticsScopeContext);
   const url = new URL(to, "https://analytics.invalid");
+  const clicked: LinkProps["onClick"] = (event) => {
+    onClick?.(event);
+    if (
+      restoreFocusOnBack &&
+      !event.defaultPrevented &&
+      event.button === 0 &&
+      !event.ctrlKey &&
+      !event.altKey &&
+      !event.metaKey &&
+      !event.shiftKey &&
+      !props.target &&
+      !props.reloadDocument
+    ) {
+      scope?.rememberFocus(restoreFocusOnBack);
+    }
+  };
   if (scope && url.pathname === analyticsPath) {
     const view = url.searchParams.get("view") ?? "";
     const { searchParams } = url;
@@ -86,9 +118,16 @@ export function AnalyticsLink({
       searchParams.set("from", scope.range.from);
       searchParams.set("to", scope.range.to);
     }
-    return <Link to={`${url.pathname}${url.search}${url.hash}`} {...props} />;
+    return (
+      <Link
+        to={`${url.pathname}${url.search}${url.hash}`}
+        {...props}
+        data-analytics-return={restoreFocusOnBack}
+        onClick={clicked}
+      />
+    );
   }
-  return <Link to={to} {...props} />;
+  return <Link to={to} {...props} onClick={onClick} />;
 }
 
 export function AnalyticsNavigation({
@@ -107,8 +146,37 @@ export function AnalyticsNavigation({
   children: ReactNode;
 }) {
   const section = parentView[view] ?? view;
+  const { key } = useLocation();
+  const navigationType = useNavigationType();
+  const stored = useRef(new Map<string, { link: string; top: number }>());
+
+  function rememberFocus(link: string) {
+    const main = document.querySelector("main#page-content");
+    const positions = stored.current;
+    positions.delete(key);
+    positions.set(key, { link, top: main?.scrollTop ?? 0 });
+    const oldest = positions.keys().next().value;
+    if (positions.size > 24 && oldest) positions.delete(oldest);
+  }
+
+  useEffect(() => {
+    const position = stored.current.get(key);
+    if (navigationType !== "POP" || !position) return;
+    const frame = requestAnimationFrame(() => {
+      const links = document.querySelectorAll<HTMLAnchorElement>(
+        `[data-analytics-return="${CSS.escape(position.link)}"]`
+      );
+      const visible = [...links].find((link) => link.getClientRects().length);
+      if (!visible) return;
+      const main = document.querySelector("main#page-content");
+      if (main) main.scrollTop = position.top;
+      visible.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [key, navigationType]);
+
   return (
-    <AnalyticsScopeContext.Provider value={scope}>
+    <AnalyticsScopeContext.Provider value={{ ...scope, rememberFocus }}>
       <div className="mx-auto w-full max-w-6xl px-4 pt-3">
         <nav
           aria-label="Analytics sections"

@@ -308,16 +308,17 @@ function LeadInsight({
             ? `${measure(lead.events, "indexed zap receipt")} over ${measure(lead.activeDays, "day")}.`
             : `${measure(lead.events, replyNoun, repliesNoun)} over ${measure(lead.activeDays, "day")} · ${preview.caption || preview.label}`}
         </p>
-        <Link
+        <AnalyticsLink
           className="bg-action-primary text-action-primary-foreground focus-ring inline-flex min-h-11 items-center gap-2 rounded-lg px-4 text-sm font-medium"
           to={sectionUrl(data, lead.family, 1, support ? undefined : lead.id)}
           viewTransition
+          restoreFocusOnBack="weekly-finding"
         >
           {support
             ? `Inspect ${measure(lead.events, "receipt")}`
             : `Read ${measure(lead.events, "reply", "replies")}`}
           <ArrowDownRight aria-hidden size={16} />
-        </Link>
+        </AnalyticsLink>
         <ReviewSource data={data} />
         <details className="text-muted text-sm">
           <summary className="focus-ring w-fit py-2">Why this finding?</summary>

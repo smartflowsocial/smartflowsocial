@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { nostrmashRequest } from "~/features/nostrmash/api.server";
 
+import { readContentMilestones } from "./content-insights.server";
 import { buildContentPreview, type ContentPreview } from "./content-preview";
 import { readContentPreviews } from "./content-preview.server";
 import { getTrackedContent } from "./data/content-catalog.server";
@@ -82,6 +83,7 @@ export async function loadContentCohort(
     title: preview.caption || preview.label,
     cursor,
     previews,
+    observed: null,
   };
   if (
     source?.pubkey !== pubkey ||
@@ -114,13 +116,32 @@ export async function loadContentCohort(
     )
   )
     return { ...base, cohort: null };
-  const evidencePreviews = source.items.length
-    ? await readContentPreviews(
-        pubkey,
-        source.items.map((row) => row.id)
-      )
-    : previews;
-  return { ...base, cohort: source, previews: evidencePreviews };
+  const [evidencePreviews, milestones] = await Promise.all([
+    source.items.length
+      ? readContentPreviews(
+          pubkey,
+          source.items.map((row) => row.id)
+        )
+      : previews,
+    source.subject_value === null ? readContentMilestones(pubkey, event) : [],
+  ]);
+  const subject = milestones.find(
+    (point) =>
+      point.id === event &&
+      point.hours === source.hours &&
+      point.created_at === source.eligible_before &&
+      point.format === source.subject_format &&
+      !point.covered &&
+      point[metric] > 0
+  );
+  return {
+    ...base,
+    cohort: source,
+    previews: evidencePreviews,
+    observed: subject
+      ? { value: subject[metric], capturedAt: subject.captured_at }
+      : null,
+  };
 }
 
 export type ContentCohortView = Awaited<ReturnType<typeof loadContentCohort>>;

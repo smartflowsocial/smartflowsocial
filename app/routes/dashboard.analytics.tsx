@@ -303,6 +303,7 @@ export default function DashboardAnalyticsRoute() {
   const { navigation, weekly } = data;
   return (
     <AnalyticsNavigation
+      key={navigation.pubkey}
       scope={{
         period: weekly?.dates.from ?? navigation.period,
         range: weekly?.dates ?? navigation.range,

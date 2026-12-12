@@ -57,7 +57,8 @@ The paid Analytics navigation carries the selected completed local week across O
 Conversations, and Support. Content and Publishing open with that date range, and Content offers
 **View all dates** to return to the full catalog. A saved review keeps its original evidence and
 timezone. When only archived totals remain, the week keeps its totals and shows that detailed
-evidence has expired. Calendar views label weeks outside their source retention.
+evidence has expired. Calendar views label weeks outside their source retention. Browser Back
+restores keyboard focus to the weekly finding action or the post’s History link after a drill-down.
 
 Paid weekly reviews save the finding order, focus, selection reason, and rule version with the
 evidence revision. A historical review reopens with its saved finding after the creator changes
@@ -105,7 +106,11 @@ still display its saved review. A week with no saved evidence remains unavailabl
   unavailable points and observed coverage visible. Copied links recheck account and plan access.
 - **Comparable notes** reads the full covered same-author cohort from NostrMash’s saved fixed-age
   checkpoints. It shows the eligible sample and uncovered exclusions, and opens metric-sorted
-  evidence in pages. The median and middle half require ten eligible original notes.
+  evidence in pages. The median and middle half require ten eligible original notes. A positive
+  observation on the selected note appears with its own check time when coverage is unconfirmed.
+- Article history includes exact revision checkpoints and an age curve, using references to that
+  signed event ID. The account-level views include activity addressed to a work. Earlier revisions
+  of the same article stay distinct. An upstream index gap keeps the revision provisional.
 - **Posts to revisit** pairs NostrMash’s public engagement ranking with the most recent published
   SmartFlow recycle recorded for that source. New copies record their source when the draft or queue
   item is created. Only completed publications appear as reuse. Older copies without a recorded

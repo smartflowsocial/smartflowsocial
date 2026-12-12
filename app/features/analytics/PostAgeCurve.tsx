@@ -28,6 +28,8 @@ export function PostAgeCurve({
   const latest = rows.findLast((row) => row.value !== null);
   const hasCohort = rows.some((row) => row.typical !== null);
   const checkedAt = curve?.series.captured_at;
+  const article =
+    (curve?.series.format ?? checkpoints[0]?.format) === "article";
   if (!curve && checkpoints.length === 0) return null;
 
   return (
@@ -36,7 +38,9 @@ export function PostAgeCurve({
       className="border-border min-w-0 scroll-mt-24 space-y-3 border-y py-4"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h4 className="font-medium">Engagement by post age</h4>
+        <h4 className="font-medium">
+          {article ? "Engagement by revision age" : "Engagement by post age"}
+        </h4>
         <div
           className="flex gap-2"
           role="group"
@@ -127,7 +131,7 @@ export function PostAgeCurve({
                       Post age
                     </th>
                     <th scope="col" className="px-2">
-                      This note
+                      {article ? "This article revision" : "This note"}
                     </th>
                     {hasCohort ? (
                       <th scope="col" className="px-2">

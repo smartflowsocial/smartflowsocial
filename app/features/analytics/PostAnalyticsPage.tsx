@@ -419,6 +419,7 @@ export function PostAnalyticsPage({ data }: { data: PostAnalyticsPageData }) {
                     className="text-link focus-ring inline-flex min-h-11 w-fit items-center text-sm"
                     to={contentUrl(data.filters, { event: note.nostrEventId })}
                     prefetch="intent"
+                    restoreFocusOnBack={note.nostrEventId}
                   >
                     History
                   </AnalyticsLink>
@@ -447,11 +448,12 @@ export function PostAnalyticsPage({ data }: { data: PostAnalyticsPageData }) {
                       <td className="px-3 py-3">
                         <NoteSummary note={note} previews={data.previews} />
                         <AnalyticsLink
-                          className="text-link mt-1 inline-block text-xs"
+                          className="text-link focus-ring mt-1 inline-flex min-h-11 items-center text-xs"
                           to={contentUrl(data.filters, {
                             event: note.nostrEventId,
                           })}
                           prefetch="intent"
+                          restoreFocusOnBack={note.nostrEventId}
                         >
                           History
                         </AnalyticsLink>
@@ -811,6 +813,7 @@ function ContentMilestones({
   history: NonNullable<PostAnalyticsPageData["history"]>;
 }) {
   const [params] = useSearchParams();
+  const article = history.latest.kind === 30023;
   const requestedAge = params.get("compareAge");
   const hours = requestedAge === "1" ? 1 : requestedAge === "168" ? 168 : 24;
   const metric =
@@ -835,10 +838,20 @@ function ContentMilestones({
   const max = Math.max(1, view?.subject[metric] ?? 0, view?.upper ?? 0);
   return (
     <section className="border-border bg-surface space-y-3 rounded-xl border p-4">
-      <h3 className="text-h3">Performance at the same age</h3>
+      <h3 className="text-h3">
+        {article
+          ? "Article revision performance"
+          : "Performance at the same age"}
+      </h3>
+      {article ? (
+        <p className="text-muted text-sm">
+          Counts are for this exact article revision. Account Support includes
+          zaps sent to the article’s address.
+        </p>
+      ) : null}
       <Form
         method="get"
-        className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1fr_auto]"
+        className={`grid items-end gap-3 sm:grid-cols-2 ${article ? "lg:grid-cols-[1fr_1fr_auto]" : "lg:grid-cols-[1fr_1fr_1fr_auto]"}`}
         key={`${hours}/${metric}/${allFormats}`}
       >
         {preserved.map((name) => (
@@ -850,7 +863,7 @@ function ContentMilestones({
           />
         ))}
         <label className="text-sm">
-          Comparison age
+          {article ? "Checkpoint" : "Comparison age"}
           <select
             className={filterInput}
             name="compareAge"
@@ -876,23 +889,26 @@ function ContentMilestones({
             ))}
           </select>
         </label>
-        <label className="text-sm">
-          Compare with
-          <select
-            className={filterInput}
-            name="compareFormat"
-            defaultValue={allFormats ? "all" : "same"}
-          >
-            <option value="same">Same format</option>
-            <option value="all">All original notes</option>
-          </select>
-        </label>
+        {!article ? (
+          <label className="text-sm">
+            Compare with
+            <select
+              className={filterInput}
+              name="compareFormat"
+              defaultValue={allFormats ? "all" : "same"}
+            >
+              <option value="same">Same format</option>
+              <option value="all">All original notes</option>
+            </select>
+          </label>
+        ) : null}
         <Button type="submit" variant="outline" className="min-h-11">
-          Update comparison
+          {article ? "Update measurement" : "Update comparison"}
         </Button>
       </Form>
-      {history.postAge?.series ||
-      history.milestones.some((row) => row.id === history.nostrEventId) ? (
+      {!article &&
+      (history.postAge?.series ||
+        history.milestones.some((row) => row.id === history.nostrEventId)) ? (
         <AnalyticsLink
           className="text-link focus-ring inline-flex min-h-11 items-center gap-2 text-sm"
           to={`${analyticsPath}?${new URLSearchParams({
@@ -923,7 +939,9 @@ function ContentMilestones({
         <div className="space-y-3" aria-live="polite">
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
-              <p className="text-muted text-sm">This note</p>
+              <p className="text-muted text-sm">
+                {article ? "This article revision" : "This note"}
+              </p>
               <p className="text-h2 tabular-nums">
                 {measure.format(view.subject[metric])} {metric}
               </p>
@@ -972,7 +990,7 @@ function ContentMilestones({
             {view.subject.covered
               ? "Indexed coverage confirmed."
               : "Indexed observations. Coverage is unconfirmed."}{" "}
-            {view.subject.covered && view.typical === null
+            {!article && view.subject.covered && view.typical === null
               ? `Found ${view.peers.length} comparable notes. The median requires at least 10.`
               : ""}
           </p>

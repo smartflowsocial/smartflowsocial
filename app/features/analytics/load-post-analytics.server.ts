@@ -203,16 +203,17 @@ export async function loadPostAnalyticsPage(args: {
   let history: PostAnalyticsPageData["history"] = null;
   if (selected) {
     const latest = noteView(selected, latestById.get(selected.nostrEventId));
-    const originalNote = selected.kind === 1 ? args.pubkey : undefined;
+    const ageKind =
+      selected.kind === 1 || selected.kind === 30023 ? selected.kind : null;
     const [points, distribution, milestones, postAge, linked, reactions] =
       await Promise.all([
         listPerformanceObservations(args.userId, selected.nostrEventId),
         readContentDistribution(args.userId, selected.nostrEventId),
-        originalNote
-          ? readContentMilestones(originalNote, selected.nostrEventId)
+        ageKind && args.pubkey
+          ? readContentMilestones(args.pubkey, selected.nostrEventId, ageKind)
           : [],
-        originalNote
-          ? readContentPostAge(originalNote, selected.nostrEventId)
+        ageKind && args.pubkey
+          ? readContentPostAge(args.pubkey, selected.nostrEventId, ageKind)
           : null,
         listAnalyticsFollowUps(args.userId, selected.nostrEventId),
         args.collectionActive && latest.status !== "missing"

@@ -71,6 +71,53 @@ describe("covered Analytics cohorts", () => {
     expect(mocks.request).not.toHaveBeenCalled();
   });
 
+  it("shows a positive provisional observation without counting it as a covered checkpoint", async () => {
+    const observed = {
+      id: event,
+      created_at: body.eligible_before,
+      format: body.subject_format,
+      hours: 24,
+      covered: false,
+      captured_at: asOf,
+      replies: 8,
+      reactions: 0,
+      reposts: 0,
+      zaps: 0,
+      sats: 0,
+    };
+    const cohort = { ...body, subject_value: null, subject_captured_at: null };
+    mocks.request
+      .mockResolvedValueOnce({ status: 200, body: cohort })
+      .mockResolvedValueOnce({
+        status: 200,
+        body: {
+          pubkey,
+          selected: event,
+          items: [{ ...observed, id: "c".repeat(64), replies: 100 }, observed],
+        },
+      });
+    const data = await loadContentCohort(
+      "account",
+      pubkey,
+      new URLSearchParams({ event })
+    );
+    expect(data.cohort).toEqual(cohort);
+    expect(data.observed).toEqual({ value: 8, capturedAt: asOf });
+
+    mocks.request
+      .mockResolvedValueOnce({ status: 200, body: cohort })
+      .mockResolvedValueOnce({
+        status: 200,
+        body: { pubkey, selected: event, items: [{ ...observed, replies: 0 }] },
+      });
+    const pending = await loadContentCohort(
+      "account",
+      pubkey,
+      new URLSearchParams({ event })
+    );
+    expect(pending.observed).toBeNull();
+  });
+
   it.each([
     ["another author", { pubkey: "d".repeat(64) }],
     ["a duplicate note", { items: [body.items[0], body.items[0]] }],
