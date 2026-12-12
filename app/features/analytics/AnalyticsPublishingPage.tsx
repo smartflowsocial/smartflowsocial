@@ -6,6 +6,7 @@ import { Button } from "~/components/ui/button";
 
 import { AnalyticsLink } from "./AnalyticsNavigation";
 import type { PublishingAnalyticsView } from "./publishing-analytics.server";
+import { PublishingDelivery } from "./PublishingDelivery";
 
 const statusNames: Record<string, string> = {
   ACCEPTED: "Accepted",
@@ -85,6 +86,7 @@ export function AnalyticsPublishingPage({
           </div>
         ))}
       </dl>
+      <PublishingDelivery data={data} />
       {data.failures.length ? (
         <section>
           <h2 className="text-h3">Failed scheduled items</h2>

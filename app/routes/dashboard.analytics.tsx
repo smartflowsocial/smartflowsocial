@@ -240,7 +240,8 @@ export async function loader({ request, url }: LoaderFunctionArgs) {
       publishing: await loadPublishingAnalytics(
         userId,
         account.timezone,
-        url.searchParams
+        url.searchParams,
+        now
       ),
     };
   }
