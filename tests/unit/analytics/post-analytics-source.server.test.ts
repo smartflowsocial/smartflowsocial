@@ -42,6 +42,7 @@ describe("post analytics source", () => {
     fetchMock.mockResolvedValueOnce(
       Response.json({
         event: { id: EVENT_ID },
+        first_indexed_at: "2026-12-12T10:00:00Z",
         counts: {
           reaction_count: 15,
           reply_count: 1,
@@ -55,10 +56,11 @@ describe("post analytics source", () => {
     await expect(source.readSnapshot(EVENT_ID)).resolves.toMatchObject({
       status: "counts",
       source: "NOSTRMASH",
+      firstIndexedAt: new Date("2026-12-12T10:00:00Z"),
       counts: { reactionCount: 15, zapMsats: 15_000n },
     });
     expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
-      `https://nostrmash.example/api/v1/notes/${EVENT_ID}/summary?include_activity=false&include_report_count=true`,
+      `https://nostrmash.example/api/v1/notes/${EVENT_ID}/summary?include_activity=false&include_report_count=true&include_index_timing=true`,
       expect.any(Object)
     );
   });

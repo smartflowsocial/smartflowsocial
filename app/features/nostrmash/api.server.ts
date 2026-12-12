@@ -30,9 +30,13 @@ export interface NostrMashAnalyticsClient {
     cursor: string | null
   ): Promise<AuthorPage | null>;
   lookupEvent(eventId: string): Promise<EventLookup>;
-  readNoteSummary(eventId: string): Promise<{
+  readNoteSummary(
+    eventId: string,
+    includeIndexTiming?: boolean
+  ): Promise<{
     lookup: EventLookup;
     counts: EventCountsSnapshot | null;
+    firstIndexedAt?: Date;
   }>;
   readCounts(eventId: string): Promise<EventCountsSnapshot | null>;
 }
@@ -133,9 +137,10 @@ export function createNostrMashAnalyticsClient(options?: {
       if (!response) return { status: "error" };
       return parseEventLookup(response.status, response.body, eventId);
     },
-    async readNoteSummary(eventId) {
+    async readNoteSummary(eventId, includeIndexTiming = false) {
+      const timing = includeIndexTiming ? "&include_index_timing=true" : "";
       const response = await nostrmashRequest(
-        `/api/v1/notes/${encodeURIComponent(eventId)}/summary?include_activity=false&include_report_count=true`,
+        `/api/v1/notes/${encodeURIComponent(eventId)}/summary?include_activity=false&include_report_count=true${timing}`,
         { timeoutMs }
       );
       const body = asRecord(response?.body);
@@ -144,7 +149,14 @@ export function createNostrMashAnalyticsClient(options?: {
         lookup.status === "present" && body?.["partial"] !== true
           ? parseCounts(body?.["counts"])
           : null;
-      return { lookup, counts };
+      const timestamp = body?.["first_indexed_at"];
+      const indexedMs =
+        typeof timestamp === "string" && /^\d{4}-\d{2}-\d{2}T/.test(timestamp)
+          ? Date.parse(timestamp)
+          : NaN;
+      return counts && Number.isFinite(indexedMs)
+        ? { lookup, counts, firstIndexedAt: new Date(indexedMs) }
+        : { lookup, counts };
     },
     async readCounts(eventId) {
       const response = await nostrmashRequest(

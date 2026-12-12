@@ -4,7 +4,10 @@ import { logWarning } from "~/lib/error-logger.server";
 
 import { recordPostSweep } from "./collection-metrics.server";
 import { getTrackedContent } from "./data/content-catalog.server";
-import { createAnalyticsDirectory } from "./data/post-analytics-store.server";
+import {
+  collectRecentPublicationInventory,
+  createAnalyticsDirectory,
+} from "./data/post-analytics-store.server";
 import { createPostAnalyticsSource } from "./post-analytics-source.server";
 import { probePostParity } from "./post-parity.server";
 import {
@@ -99,6 +102,7 @@ export async function collectViewerPostAnalytics(
 
 export async function runPaidPostAnalyticsSweep(): Promise<SweepResult> {
   let sample: CanonicalSnapshotSample | undefined;
+  let active: string[] = [];
   try {
     const result = await runPostAnalyticsSweep(
       createPostAnalyticsSource(),
@@ -109,10 +113,20 @@ export async function runPaidPostAnalyticsSweep(): Promise<SweepResult> {
         onCanonicalSnapshot: (snapshot) => {
           sample ??= snapshot;
         },
+        onActiveAccounts: (accounts) => {
+          active = accounts;
+        },
       }
     );
     recordPostSweep(true);
     if (sample) await probePostParity(sample);
+    try {
+      await collectRecentPublicationInventory(active, new Date());
+    } catch (error) {
+      logWarning("Analytics publication inventory unavailable", {
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
     return result;
   } catch (error) {
     recordPostSweep(false);

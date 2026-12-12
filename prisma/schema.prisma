@@ -1622,6 +1622,8 @@ model TrackedAuthorEvent {
   postId         String?
   discoveredAt   DateTime  @default(now())
   lastSnapshotAttemptAt DateTime?
+  firstIndexedAt DateTime?
+  firstCanonicalSnapshotAt DateTime?
   user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   post           Post?     @relation("TrackedAuthorEventPost", fields: [postId], references: [id], onDelete: SetNull)
 
