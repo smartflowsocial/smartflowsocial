@@ -138,12 +138,13 @@ beforeEach(() => {
     npub: pubkey,
     timezone: "UTC",
     analyticsFocus: "highlights",
+    analyticsRequestedAt: null,
   });
   vi.mocked(isSubscriptionActiveForGating).mockResolvedValue(true);
   vi.mocked(listDueWeeklyAnalytics).mockResolvedValue([{ id: "user" }]);
   vi.mocked(claimWeeklyAnalytics).mockResolvedValue(now);
   vi.mocked(finishWeeklyAnalytics).mockResolvedValue({ count: 1 });
-  vi.mocked(saveWeeklyReview).mockResolvedValue(undefined);
+  vi.mocked(saveWeeklyReview).mockResolvedValue(true);
   vi.mocked(recoverWeeklyHistory).mockResolvedValue({
     status: "done",
     checked: 0,

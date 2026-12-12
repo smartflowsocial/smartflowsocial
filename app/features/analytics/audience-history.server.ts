@@ -14,6 +14,7 @@ export async function captureFollowerObservation(
   userId: string,
   pubkey: string
 ) {
+  const checkedAt = new Date();
   const response = await nostrmashRequest(
     `/api/v1/users/${pubkey}/summary?include_recent_notes=false`,
     { timeoutMs: 1800 }
@@ -26,6 +27,6 @@ export async function captureFollowerObservation(
   await saveFollowerObservation(
     userId,
     result.data.stats.follower_count,
-    new Date()
+    checkedAt
   );
 }

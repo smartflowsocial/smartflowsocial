@@ -170,8 +170,15 @@ export function AnalyticsTrendsPage({
       </div>
       <p className="text-muted text-sm">
         SmartFlow checks up to three prior weeks while NostrMash retains the
-        evidence. Archived totals extend your trends to 12 weeks. Saved detailed
-        reviews link to their conversations and receipts.
+        evidence. Saved detailed reviews link to their conversations and
+        receipts. Browse older saved totals in{" "}
+        <AnalyticsLink
+          to={`${path}?view=history`}
+          className="text-link focus-ring"
+        >
+          History
+        </AnalyticsLink>
+        .
       </p>
       {recovery && !checking ? (
         <p role="status" className="text-muted text-sm">

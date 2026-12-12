@@ -13,6 +13,8 @@ import {
 import { publishedEventId, publishedNoteExcerpt } from "../published-events";
 import type { AnalyticsDirectory, ObservationInput, SyncState } from "../sweep";
 
+import { canSaveAnalyticsHistory } from "./history-lock.server";
+
 function observationData(row: ObservationInput) {
   return {
     userId: row.userId,
@@ -317,6 +319,8 @@ export function createAnalyticsDirectory(
     async appendObservation(row) {
       const data = observationData(row);
       const timing = await prisma.$transaction(async (tx) => {
+        if (!(await canSaveAnalyticsHistory(tx, row.userId, row.checkedAt)))
+          return;
         const first =
           row.countSource === "NOSTRMASH" && row.firstIndexedAt
             ? await saveFirstCanonicalTiming(tx, row, row.firstIndexedAt)

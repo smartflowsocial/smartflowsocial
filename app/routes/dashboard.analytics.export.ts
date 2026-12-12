@@ -7,6 +7,7 @@ import {
 } from "~/features/analytics/analytics-range.server";
 import { readContentFilters } from "~/features/analytics/content-catalog";
 import { listContentPage } from "~/features/analytics/data/content-catalog.server";
+import { downloadAnalyticsHistory } from "~/features/analytics/data/history-export.server";
 import { listPerformanceLatest } from "~/features/analytics/data/post-analytics-store.server";
 import { getAnalyticsAccount } from "~/features/analytics/weekly-review.server";
 import { requireUserId } from "~/features/auth/auth.server";
@@ -14,6 +15,8 @@ import { satsFromMsats } from "~/features/nostrmash/parse";
 
 export async function loader({ request, url }: LoaderFunctionArgs) {
   const userId = await requireUserId(request);
+  if (url.searchParams.get("scope") === "history")
+    return downloadAnalyticsHistory(userId);
   const account = await getAnalyticsAccount(userId);
   if (!account?.paid) {
     throw new Response("Paid Analytics required", { status: 403 });
