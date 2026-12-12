@@ -86,5 +86,28 @@ describe("public format evidence", () => {
       count: 0,
     });
     await expect(readAnalyticsPublicBookmarks(event)).resolves.toBeNull();
+    await expect(readAnalyticsPublicBookmarks("invalid")).resolves.toBeNull();
+  });
+
+  it("preserves poll pagination and avoids requesting an invalid selection", async () => {
+    vi.mocked(nostrmashRequest).mockResolvedValueOnce({
+      status: 200,
+      body: { events: [], next_cursor: "older" },
+    });
+    await expect(
+      loadAnalyticsPolls(
+        author,
+        new URLSearchParams({ cursor: "previous", poll: "invalid" })
+      )
+    ).resolves.toMatchObject({
+      cursor: "previous",
+      next: "older",
+      selection: null,
+      result: null,
+    });
+    expect(nostrmashRequest).toHaveBeenLastCalledWith(
+      `/api/v1/authors/${author}/events?kind=1068&limit=24&cursor=previous`,
+      expect.any(Object)
+    );
   });
 });
