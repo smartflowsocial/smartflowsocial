@@ -8,6 +8,8 @@ import { logInfo, logWarning } from "~/lib/error-logger.server";
 import { convertToHex } from "~/lib/nostr-conversion";
 
 import { captureFollowerObservation } from "./audience-history.server";
+import { buildContentPreview } from "./content-preview";
+import { listTrackedContentPreviews } from "./data/content-catalog.server";
 import {
   pruneFollowerHistory,
   readFollowerHistory,
@@ -38,7 +40,9 @@ import {
   WEEKLY_RULE_VERSION,
   type Activity,
   type Family,
+  type Receipt,
   type ReviewWindow,
+  type SupportRank,
 } from "./weekly-review";
 import { weeklyWindow } from "./weekly-window.server";
 
@@ -367,8 +371,108 @@ async function readSupportParticipants(
       ? previousEvidence.support.items
       : null;
   return {
-    ...supportParticipants(current.support.items, priorReceipts),
-    attributionAvailable: current.support_public_attribution === true,
+    profile: {
+      ...supportParticipants(current.support.items, priorReceipts),
+      attributionAvailable: current.support_public_attribution === true,
+    },
+    priorReceipts,
+  };
+}
+
+async function loadSupportedWorks(
+  userId: string,
+  search: URLSearchParams,
+  receipts: Receipt[],
+  attributionAvailable: boolean,
+  priorReceipts: Receipt[] | null
+) {
+  const works = supportByWork(receipts, attributionAvailable, priorReceipts);
+  const canRankReturning = works.some((work) => work.returning !== null);
+  const sortBy = search.get("rank");
+  const sort: SupportRank =
+    sortBy === "receipts" ||
+    (sortBy === "supporters" && attributionAvailable) ||
+    (sortBy === "returning" && canRankReturning)
+      ? sortBy
+      : "sats";
+  const selected = works.find((work) => work.id === search.get("work")) ?? null;
+  const ranked = works
+    .sort(
+      (a, b) => (b[sort] ?? -1) - (a[sort] ?? -1) || a.id.localeCompare(b.id)
+    )
+    .slice(0, 10);
+  const ids = [
+    ...new Set(
+      [...ranked, ...(selected ? [selected] : [])].map((work) => work.id)
+    ),
+  ];
+  const previews = ids.length
+    ? await listTrackedContentPreviews(userId, ids)
+    : [];
+  const titles = new Map(
+    previews.map(({ nostrEventId, kind, contentExcerpt }) => {
+      const preview = buildContentPreview(kind, contentExcerpt);
+      return [nostrEventId, preview.caption || preview.label] as const;
+    })
+  );
+  const preview = (work: (typeof works)[number]) => ({
+    ...work,
+    title: titles.get(work.id) ?? `Work · ${work.id.slice(0, 8)}`,
+    tracked: titles.has(work.id),
+  });
+  return {
+    items: ranked.map((work) => preview(work)),
+    total: works.length,
+    sort,
+    attributionAvailable,
+    lookbackAvailable: priorReceipts !== null,
+    canRankReturning,
+    selected: selected ? preview(selected) : null,
+  };
+}
+
+async function loadWeeklySupport(
+  userId: string,
+  account: AnalyticsAccount,
+  window: ReviewWindow,
+  search: URLSearchParams,
+  data: ReturnType<typeof parseWeeklyEvidence>,
+  offset: number
+) {
+  if (data?.support.count == null) return null;
+  const { profile, priorReceipts } = await readSupportParticipants(
+    userId,
+    account,
+    window,
+    data
+  );
+  const receipts = data.support.items;
+  const works = await loadSupportedWorks(
+    userId,
+    search,
+    receipts,
+    profile.attributionAvailable,
+    priorReceipts
+  );
+  const selected = works.selected;
+  const evidence = selected
+    ? receipts.filter(
+        (item) => item.target === "work" && item.target_id === selected.id
+      )
+    : receipts;
+  return {
+    profile,
+    works,
+    receipts: evidence
+      .slice(offset, offset + PAGE_SIZE)
+      .map(({ id, at, sats, target, target_id }) => ({
+        id,
+        at,
+        sats,
+        target,
+        target_id,
+      })),
+    length: evidence.length,
   };
 }
 
@@ -441,11 +545,11 @@ export async function loadWeeklyReview(
   const receipts = data?.support.items ?? [];
   const receiptTotals = { profile: 0, work: 0, unknown: 0 };
   for (const item of receipts) receiptTotals[item.target] += item.sats;
-  const supportProfile =
-    detail === "support" && data?.support.count != null
-      ? await readSupportParticipants(userId, account, window, data)
-      : null;
   const offset = (page - 1) * PAGE_SIZE;
+  const support =
+    detail === "support"
+      ? await loadWeeklySupport(userId, account, window, search, data, offset)
+      : null;
   const thread = root
     ? (activities.find(
         (item) => item.family === "conversations" && item.id === root
@@ -497,19 +601,17 @@ export async function loadWeeklyReview(
         ? receiptTotals.profile + receiptTotals.work + receiptTotals.unknown
         : null,
     receiptTotals,
-    supportProfile,
-    supportedWorks:
-      detail === "support"
-        ? supportByWork(receipts, data?.support_public_attribution === true)
-        : [],
+    supportProfile: support?.profile ?? null,
+    supportedWorks: support?.works ?? null,
     replies:
       detail === "conversations"
         ? filteredReplies.slice(offset, offset + PAGE_SIZE)
         : [],
-    receipts:
-      detail === "support" ? receipts.slice(offset, offset + PAGE_SIZE) : [],
+    receipts: support?.receipts ?? [],
     hasNextPage:
-      (detail === "conversations" ? filteredReplies.length : receipts.length) >
+      (detail === "conversations"
+        ? filteredReplies.length
+        : (support?.length ?? 0)) >
       offset + PAGE_SIZE,
   };
 }

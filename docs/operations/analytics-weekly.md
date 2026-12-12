@@ -78,6 +78,11 @@ receipts.
   week and a preceding 14-day lookback. Both periods need confirmed indexed coverage to report
   returning and first-observed counts. Small groups and their complements are withheld. Contributing
   notes link to the public conversation, and the API returns no participant IDs.
+- Support by work ranks content by sats, receipts, identifiable public supporters, or returning
+  supporters when the current and preceding local weeks both have confirmed coverage and public
+  attribution. Small returning groups and their complements are withheld. Each row opens receipts
+  from the same saved review and shows the share from the largest receipt. Anonymous receipts
+  contribute to amount and receipt totals. A tracked work can start a linked follow-up draft.
 - Publishing dates apply to scheduled work and completed publications on their respective timelines.
   Relay acceptance comes from SmartFlow. Later relay sightings come from NostrMash.
 - Conversation activity shows public mentions, quotes, and authored replies. The indexed feed can

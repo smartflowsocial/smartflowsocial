@@ -6,7 +6,7 @@ import {
   UsersRound,
   Zap,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { Link, useFetcher } from "react-router";
 
 import { PageHeader } from "~/components/layout/PageHeader";
@@ -19,6 +19,11 @@ import type {
   BasicAnalyticsView,
   WeeklyReviewView,
 } from "./weekly-review.server";
+import {
+  weeklySupportUrl,
+  WeeklySupportWorks,
+  WorkReceiptHeader,
+} from "./WeeklySupportWorks";
 
 const ANALYTICS_PATH = "/dashboard/analytics";
 const formatter = new Intl.NumberFormat();
@@ -432,75 +437,6 @@ function SupportParticipants({
   );
 }
 
-function SupportedWorks({
-  works,
-}: {
-  works: WeeklyReviewView["supportedWorks"];
-}) {
-  const [sort, setSort] = useState<"sats" | "receipts" | "supporters">("sats");
-  if (!works.length) return null;
-  const ordered = works
-    .slice()
-    .sort(
-      (a, b) => (b[sort] ?? 0) - (a[sort] ?? 0) || a.id.localeCompare(b.id)
-    );
-  return (
-    <section className="border-border bg-surface space-y-3 rounded-xl border p-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h3 className="text-h3">Support by work</h3>
-        <label className="text-sm">
-          Rank by{" "}
-          <select
-            className="border-border bg-surface focus-ring min-h-11 rounded-lg border px-3"
-            value={sort}
-            onChange={(e) => {
-              const value = e.currentTarget.value;
-              if (
-                value === "sats" ||
-                value === "receipts" ||
-                value === "supporters"
-              )
-                setSort(value);
-            }}
-          >
-            <option value="sats">Sats</option>
-            <option value="receipts">Receipts</option>
-            {works.some((work) => work.supporters !== null) ? (
-              <option value="supporters">Public supporters</option>
-            ) : null}
-          </select>
-        </label>
-      </div>
-      <ul className="divide-border divide-y">
-        {ordered.slice(0, 10).map((work) => (
-          <li
-            key={work.id}
-            className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 py-2 text-sm"
-          >
-            <a
-              className="text-link focus-ring"
-              href={`https://nostrmash.com/notes/${work.id}`}
-            >
-              Open work · {work.id.slice(0, 8)}
-            </a>
-            <span className="tabular-nums">
-              {measure(work.sats, "sat")} · {measure(work.receipts, "receipt")}
-              {work.supporters === null
-                ? null
-                : ` · ${measure(work.supporters, "public supporter")}`}
-            </span>
-          </li>
-        ))}
-      </ul>
-      {works.length > 10 ? (
-        <p className="text-muted text-xs">
-          Top 10 of {works.length} works with indexed receipts.
-        </p>
-      ) : null}
-    </section>
-  );
-}
-
 function WeeklyEvidencePage({
   data,
   section,
@@ -588,41 +524,44 @@ function WeeklyEvidencePage({
           {data.supportProfile ? (
             <SupportParticipants profile={data.supportProfile} />
           ) : null}
-          <SupportedWorks key={data.snapshot} works={data.supportedWorks} />
+          <WeeklySupportWorks data={data} />
           <Link
             className="text-link focus-ring inline-flex min-h-11 items-center gap-2 text-sm"
             to={`${ANALYTICS_PATH}?view=trends`}
           >
             Compare support across weeks <ArrowRight size={16} aria-hidden />
           </Link>
-          <ul className="divide-border divide-y">
-            {data.receipts.map((receipt) => (
-              <li
-                key={receipt.id}
-                className="flex items-center justify-between gap-3 py-3"
-              >
-                <div>
-                  <span className="block font-medium">
-                    {receipt.target === "profile"
-                      ? "Profile zap"
-                      : receipt.target === "work"
-                        ? "Content zap"
-                        : "Target unavailable"}{" "}
-                    · {measure(receipt.sats, "sat")}
-                  </span>
-                  <span className="text-muted text-sm">
-                    {formatTime(data, new Date(receipt.at * 1000))}
-                  </span>
-                </div>
-                <a
-                  className="text-link focus-ring shrink-0 text-sm"
-                  href={`https://api.nostrmash.com/api/v1/events/${receipt.id}`}
+          <section id="support-receipts" className="scroll-mt-24 space-y-1">
+            <WorkReceiptHeader data={data} />
+            <ul className="divide-border divide-y">
+              {data.receipts.map((receipt) => (
+                <li
+                  key={receipt.id}
+                  className="flex items-center justify-between gap-3 py-3"
                 >
-                  Open receipt
-                </a>
-              </li>
-            ))}
-          </ul>
+                  <div>
+                    <span className="block font-medium">
+                      {receipt.target === "profile"
+                        ? "Profile zap"
+                        : receipt.target === "work"
+                          ? "Content zap"
+                          : "Target unavailable"}{" "}
+                      · {measure(receipt.sats, "sat")}
+                    </span>
+                    <span className="text-muted text-sm">
+                      {formatTime(data, new Date(receipt.at * 1000))}
+                    </span>
+                  </div>
+                  <a
+                    className="text-link focus-ring shrink-0 text-sm"
+                    href={`https://api.nostrmash.com/api/v1/events/${receipt.id}`}
+                  >
+                    Open receipt
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </section>
         </>
       ) : (
         <>
@@ -686,7 +625,15 @@ function WeeklyEvidencePage({
           {data.page > 1 ? (
             <Link
               className="text-link focus-ring"
-              to={sectionUrl(data, section, data.page - 1, data.thread?.id)}
+              to={
+                support
+                  ? weeklySupportUrl(
+                      data,
+                      data.page - 1,
+                      data.supportedWorks?.selected?.id
+                    )
+                  : sectionUrl(data, section, data.page - 1, data.thread?.id)
+              }
             >
               Previous page
             </Link>
@@ -695,7 +642,15 @@ function WeeklyEvidencePage({
           {data.hasNextPage ? (
             <Link
               className="text-link focus-ring"
-              to={sectionUrl(data, section, data.page + 1, data.thread?.id)}
+              to={
+                support
+                  ? weeklySupportUrl(
+                      data,
+                      data.page + 1,
+                      data.supportedWorks?.selected?.id
+                    )
+                  : sectionUrl(data, section, data.page + 1, data.thread?.id)
+              }
             >
               Next page
             </Link>
