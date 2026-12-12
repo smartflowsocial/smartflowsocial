@@ -258,6 +258,16 @@ function ReviewFeedback({ data }: { data: WeeklyReviewView }) {
   );
 }
 
+const findingReasons: Record<WeeklyReviewView["findingReason"], string> = {
+  focus: "This activity met the threshold for your selected focus.",
+  days: "This activity continued across more days in the week.",
+  recent:
+    "This activity had the most recent event among equally ranked findings.",
+  tie: "The qualifying findings tied on activity and recency, so a stable order selected this one.",
+  eligible: "This was the only activity that met the threshold.",
+  none: "The review uses indexed activity from the selected week.",
+};
+
 function LeadInsight({
   data,
   lead,
@@ -304,11 +314,7 @@ function LeadInsight({
         <ReviewSource data={data} />
         <details className="text-muted text-sm">
           <summary className="focus-ring w-fit py-2">Why this finding?</summary>
-          <p>
-            {lead.family === data.focus ? "This matches your focus. " : ""}
-            This activity met the threshold and ranks by active days, then by
-            the latest event.
-          </p>
+          <p>{findingReasons[data.findingReason]}</p>
         </details>
       </div>
       <ReviewChart
@@ -829,6 +835,36 @@ function PreviousWeeklyReviews({ data }: { data: WeeklyReviewView }) {
   );
 }
 
+function WeeklyCorrection({ data }: { data: WeeklyReviewView }) {
+  if (!data.correction) return null;
+  const { checkedAt, changes } = data.correction;
+  const names = {
+    replies: "Direct replies",
+    receipts: "Zap receipts",
+    sats: "Sats",
+  };
+  return (
+    <details className="border-border bg-surface rounded-lg border px-3 text-sm">
+      <summary className="focus-ring w-fit cursor-pointer py-3">
+        Indexed totals updated ·{" "}
+        <time dateTime={checkedAt}>
+          {formatTime(data, new Date(checkedAt))}
+        </time>
+      </summary>
+      <dl className="space-y-1 pb-3">
+        {changes.map(({ metric, previous, current }) => (
+          <div className="flex flex-wrap justify-between gap-x-3" key={metric}>
+            <dt>{names[metric]}</dt>
+            <dd className="tabular-nums">
+              {formatter.format(previous)} to {formatter.format(current)}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </details>
+  );
+}
+
 function WeeklyReviewStatus({ data }: { data: WeeklyReviewView }) {
   return (
     <section
@@ -888,6 +924,7 @@ export function WeeklyAnalyticsPage({ data }: { data: WeeklyReviewView }) {
           ) : (
             <WeeklyReviewStatus data={data} />
           )}
+          <WeeklyCorrection data={data} />
           <EvidenceLinks data={data} />
           <WeeklyCoverageDetails totals={data} provenance={data.provenance} />
           <div className="flex flex-wrap items-center justify-between gap-2">

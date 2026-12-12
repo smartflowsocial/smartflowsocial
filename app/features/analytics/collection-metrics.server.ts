@@ -26,6 +26,28 @@ const weeklyLatency = singleton(
     })
 );
 
+const weeklyFindingInteractions = singleton(
+  "analyticsWeeklyFindingInteractions",
+  () =>
+    new Counter({
+      name: "analytics_weekly_finding_interactions_total",
+      help: "Weekly finding interactions grouped by agreement with the recency-only candidate",
+      labelNames: ["action", "recency"] as const,
+    })
+);
+
+export function recordWeeklyFindingInteraction(
+  action: "exposure" | "evidence" | "useful" | "irrelevant" | "hide",
+  lead: string | null,
+  recency: string | null
+) {
+  weeklyFindingInteractions.inc({
+    action,
+    recency:
+      lead === null ? "missing" : lead === recency ? "same" : "different",
+  });
+}
+
 const postSweeps = singleton(
   "analyticsPostSweeps",
   () =>
