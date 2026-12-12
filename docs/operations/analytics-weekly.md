@@ -168,6 +168,12 @@ still display its saved review. A week with no saved evidence remains unavailabl
 - Publishing dates apply to scheduled work and completed publications on their respective timelines.
   Relay acceptance comes from SmartFlow. Later relay sightings come from NostrMash. Failed items
   link to their existing editor, including articles and attached follow-ups.
+- **Queue reliability** follows notes and articles whose saved SmartFlow slots are due in the
+  selected local dates. It groups current outcomes by queue and lets creators filter and page
+  through the underlying records. A publication by 15 minutes after its slot counts as on time.
+  Active items still awaiting publication after that grace period show as overdue. Held items,
+  failed items, and publications with missing timestamps stay visible. The view uses the current
+  publishing records, so reschedules and removals can change past results.
 - Conversation activity shows public mentions, quotes, and authored replies. The indexed feed can
   contain gaps. The weekly review continues to reconcile against its saved direct replies.
 

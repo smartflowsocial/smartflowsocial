@@ -1,6 +1,30 @@
 import { buildComposeEditUrl } from "~/features/posts/composer/services/compose-route-contract";
 import { prisma } from "~/lib/prisma.server";
 
+export function failedPublishingItemUrl(item: {
+  id: string;
+  kind: "post" | "article";
+  dependencyMode?: string;
+  parentScheduledActionId?: string | null;
+}) {
+  if (item.kind === "article")
+    return buildComposeEditUrl(
+      { mode: "edit_scheduled", scheduledActionId: item.id },
+      { composeType: "article" }
+    );
+  return buildComposeEditUrl(
+    item.dependencyMode === "attached"
+      ? {
+          mode: "edit_follow_up",
+          followUpActionId: item.id,
+          ...(item.parentScheduledActionId
+            ? { parentActionId: item.parentScheduledActionId }
+            : {}),
+        }
+      : { mode: "edit_scheduled", scheduledActionId: item.id }
+  );
+}
+
 export async function readPublishingEvidence(
   userId: string,
   start: Date,
@@ -65,27 +89,14 @@ export async function readPublishingEvidence(
       kind: "post",
       name: row.caption,
       scheduledAt: row.scheduledAtUtc?.toISOString() ?? null,
-      href: buildComposeEditUrl(
-        row.dependencyMode === "attached"
-          ? {
-              mode: "edit_follow_up",
-              followUpActionId: row.id,
-              ...(row.parentScheduledActionId
-                ? { parentActionId: row.parentScheduledActionId }
-                : {}),
-            }
-          : { mode: "edit_scheduled", scheduledActionId: row.id }
-      ),
+      href: failedPublishingItemUrl({ ...row, kind: "post" }),
     })),
     ...failedArticles.map((row) => ({
       id: row.id,
       kind: "article",
       name: row.title,
       scheduledAt: row.scheduledAtUtc?.toISOString() ?? null,
-      href: buildComposeEditUrl(
-        { mode: "edit_scheduled", scheduledActionId: row.id },
-        { composeType: "article" }
-      ),
+      href: failedPublishingItemUrl({ id: row.id, kind: "article" }),
     })),
   ]
     .sort((a, b) => (b.scheduledAt ?? "").localeCompare(a.scheduledAt ?? ""))
