@@ -13,6 +13,7 @@ import { AnalyticsEngagementPage } from "~/features/analytics/AnalyticsEngagemen
 import { AnalyticsPatternsPage } from "~/features/analytics/AnalyticsPatternsPage";
 import { AnalyticsPublishingPage } from "~/features/analytics/AnalyticsPublishingPage";
 import { AnalyticsResurfacedPage } from "~/features/analytics/AnalyticsResurfacedPage";
+import { AnalyticsSeriesPage } from "~/features/analytics/AnalyticsSeriesPage";
 import { AnalyticsTrendsPage } from "~/features/analytics/AnalyticsTrendsPage";
 import { loadNoteComparison } from "~/features/analytics/compare-notes.server";
 import { readContentFilters } from "~/features/analytics/content-catalog";
@@ -25,6 +26,7 @@ import { PostAnalyticsPage } from "~/features/analytics/PostAnalyticsPage";
 import { loadPublishingAnalytics } from "~/features/analytics/publishing-analytics.server";
 import { loadResurfacedConversations } from "~/features/analytics/resurfaced-conversations.server";
 import { collectViewerPostAnalytics } from "~/features/analytics/run-sweep.server";
+import { loadSeriesParticipation } from "~/features/analytics/series-participation.server";
 import {
   getAnalyticsAccount,
   loadAnalyticsTrends,
@@ -48,6 +50,7 @@ export async function loader({ request, url }: LoaderFunctionArgs) {
     activity: null,
     comparison: null,
     resurfaced: null,
+    series: null,
     engagement: null,
     trends: null,
     patterns: null,
@@ -104,6 +107,16 @@ export async function loader({ request, url }: LoaderFunctionArgs) {
     return {
       ...additionalViews,
       resurfaced: await loadResurfacedConversations(
+        account.pubkey,
+        account.timezone,
+        url.searchParams
+      ),
+    };
+  }
+  if (view === "series") {
+    return {
+      ...additionalViews,
+      series: await loadSeriesParticipation(
         account.pubkey,
         account.timezone,
         url.searchParams
@@ -213,6 +226,7 @@ export default function DashboardAnalyticsRoute() {
   if (data.comparison) return <AnalyticsComparePage data={data.comparison} />;
   if (data.resurfaced)
     return <AnalyticsResurfacedPage data={data.resurfaced} />;
+  if (data.series) return <AnalyticsSeriesPage data={data.series} />;
   if (data.engagement)
     return <AnalyticsEngagementPage data={data.engagement} />;
   if (data.patterns) return <AnalyticsPatternsPage data={data.patterns} />;

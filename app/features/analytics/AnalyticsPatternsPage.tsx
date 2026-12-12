@@ -145,6 +145,13 @@ export function AnalyticsPatternsPage({ data }: { data: ContentPatternsView }) {
       {data.topic ? (
         <section className="border-border space-y-3 rounded-xl border p-4">
           <h2 className="text-h3">#{data.topic}</h2>
+          <Link
+            to={`/dashboard/analytics?view=series&topic=${encodeURIComponent(data.topic)}`}
+            className="text-link focus-ring inline-flex min-h-11 items-center gap-2 text-sm"
+          >
+            See participation across this series{" "}
+            <ArrowRight size={16} aria-hidden />
+          </Link>
           {data.group ? (
             <>
               <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
