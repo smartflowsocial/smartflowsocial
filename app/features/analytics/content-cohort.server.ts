@@ -2,11 +2,15 @@ import { z } from "zod";
 
 import { nostrmashRequest } from "~/features/nostrmash/api.server";
 
-import { readContentMilestones } from "./content-insights.server";
+import {
+  readContentMilestones,
+  readContentPostAge,
+} from "./content-insights.server";
 import { buildContentPreview, type ContentPreview } from "./content-preview";
 import { readContentPreviews } from "./content-preview.server";
 import { getTrackedContent } from "./data/content-catalog.server";
 import { milestoneMetrics } from "./milestones";
+import { latestAgeCheckpoints } from "./post-age";
 
 const hex = z.string().regex(/^[0-9a-f]{64}$/);
 const checkpoint = z.enum(["1", "24", "168"]);
@@ -116,7 +120,7 @@ export async function loadContentCohort(
     )
   )
     return { ...base, cohort: null };
-  const [evidencePreviews, milestones] = await Promise.all([
+  const [evidencePreviews, milestones, age] = await Promise.all([
     source.items.length
       ? readContentPreviews(
           pubkey,
@@ -124,8 +128,9 @@ export async function loadContentCohort(
         )
       : previews,
     source.subject_value === null ? readContentMilestones(pubkey, event) : [],
+    source.subject_value === null ? readContentPostAge(pubkey, event) : null,
   ]);
-  const subject = milestones.find(
+  const subject = latestAgeCheckpoints(milestones, age?.series).find(
     (point) =>
       point.id === event &&
       point.hours === source.hours &&

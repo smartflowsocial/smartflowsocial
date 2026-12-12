@@ -18,6 +18,7 @@ import type {
   PostAnalyticsPageData,
 } from "./load-post-analytics.server";
 import { milestoneMetrics, sameAgeComparison } from "./milestones";
+import { latestAgeCheckpoints } from "./post-age";
 import { CorrectionTime, PostAgeCurve } from "./PostAgeCurve";
 
 function kindLabel(kind: number): string {
@@ -825,8 +826,12 @@ function ContentMilestones({
   const preserved = [...new Set(params.keys())].filter(
     (name) => !["compareAge", "compareMetric", "compareFormat"].includes(name)
   );
-  const view = sameAgeComparison(
+  const checkpoints = latestAgeCheckpoints(
     history.milestones,
+    history.postAge?.series
+  );
+  const view = sameAgeComparison(
+    checkpoints,
     history.nostrEventId,
     hours,
     metric,
@@ -908,7 +913,7 @@ function ContentMilestones({
       </Form>
       {!article &&
       (history.postAge?.series ||
-        history.milestones.some((row) => row.id === history.nostrEventId)) ? (
+        checkpoints.some((row) => row.id === history.nostrEventId)) ? (
         <AnalyticsLink
           className="text-link focus-ring inline-flex min-h-11 items-center gap-2 text-sm"
           to={`${analyticsPath}?${new URLSearchParams({
@@ -924,7 +929,7 @@ function ContentMilestones({
       ) : null}
       <PostAgeCurve
         curve={history.postAge}
-        checkpoints={history.milestones.filter(
+        checkpoints={checkpoints.filter(
           (row) => row.id === history.nostrEventId
         )}
         metric={metric}
