@@ -7,6 +7,7 @@ import {
   readContentFilters,
   type ContentFilters,
 } from "./content-catalog";
+import { readAnalyticsPublicBookmarks } from "./content-formats.server";
 import {
   loadContentIdeas,
   loadRisingContentTopics,
@@ -96,6 +97,7 @@ export interface PostAnalyticsPageData {
     firstIndexedAt: string | null;
     firstCanonicalSnapshotAt: string | null;
     reactions: Awaited<ReturnType<typeof readContentReactionBreakdown>>;
+    publicBookmarks?: Awaited<ReturnType<typeof readAnalyticsPublicBookmarks>>;
     milestones: Milestone[];
     postAge: Awaited<ReturnType<typeof readContentPostAge>>;
     canRecycle: boolean;
@@ -243,18 +245,30 @@ export async function loadPostAnalyticsPage(args: {
   let history: PostAnalyticsPageData["history"] = null;
   if (selected) {
     const latest = noteView(selected, latestById.get(selected.nostrEventId));
-    const [points, distribution, age, linked, reactions] = await Promise.all([
-      listPerformanceObservations(args.userId, selected.nostrEventId),
-      readContentDistribution(args.userId, selected.nostrEventId),
-      loadAgeHistory(args.userId, args.pubkey, selected, args.collectionActive),
-      listAnalyticsFollowUps(args.userId, selected.nostrEventId),
-      args.collectionActive && latest.status !== "missing"
-        ? readContentReactionBreakdown(
-            selected.nostrEventId,
-            latest.countSource === "NOSTRMASH" && latest.counts?.reactions === 0
-          )
-        : null,
-    ]);
+    const [points, distribution, age, linked, reactions, publicBookmarks] =
+      await Promise.all([
+        listPerformanceObservations(args.userId, selected.nostrEventId),
+        readContentDistribution(args.userId, selected.nostrEventId),
+        loadAgeHistory(
+          args.userId,
+          args.pubkey,
+          selected,
+          args.collectionActive
+        ),
+        listAnalyticsFollowUps(args.userId, selected.nostrEventId),
+        args.collectionActive && latest.status !== "missing"
+          ? readContentReactionBreakdown(
+              selected.nostrEventId,
+              latest.countSource === "NOSTRMASH" &&
+                latest.counts?.reactions === 0
+            )
+          : null,
+        args.collectionActive &&
+        (selected.kind === 1 || selected.kind === 30023) &&
+        latest.status !== "missing"
+          ? readAnalyticsPublicBookmarks(selected.nostrEventId)
+          : null,
+      ]);
     const linkedMeasurements =
       args.pubkey && linked.some((post) => post.nostrEventId)
         ? await readContentMilestones(args.pubkey)
@@ -269,6 +283,7 @@ export async function loadPostAnalyticsPage(args: {
         true
       ),
       reactions,
+      publicBookmarks,
       ...age,
       canRecycle: selected.post?.isRecyclable === true,
       canCompareQueue:

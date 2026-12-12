@@ -253,6 +253,26 @@ function CountCells({
   );
 }
 
+function PublicBookmarks({
+  bookmarks,
+}: {
+  bookmarks: NonNullable<PostAnalyticsPageData["history"]>["publicBookmarks"];
+}) {
+  if (!bookmarks) return null;
+  return (
+    <section className="border-border bg-surface space-y-1 rounded-xl border p-4">
+      <h3 className="text-h3">Public bookmarks</h3>
+      <p className="text-lg font-medium tabular-nums">
+        {bookmarks.count.toLocaleString("en")}
+      </p>
+      <p className="text-muted text-sm">
+        Distinct accounts currently saving this work in indexed public
+        bookmarks. Encrypted saves and the creator’s own bookmarks are excluded.
+      </p>
+    </section>
+  );
+}
+
 export function PostAnalyticsPage({ data }: { data: PostAnalyticsPageData }) {
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-6">
@@ -262,12 +282,20 @@ export function PostAnalyticsPage({ data }: { data: PostAnalyticsPageData }) {
         subtitle="Engagement on your public notes and articles."
       />
       {data.history ? null : (
-        <AnalyticsLink
-          className="text-link focus-ring inline-flex min-h-11 w-fit items-center text-sm font-medium"
-          to="/dashboard/analytics?view=compare"
-        >
-          Compare two notes
-        </AnalyticsLink>
+        <nav className="flex flex-wrap gap-x-4" aria-label="Content insights">
+          <AnalyticsLink
+            className="text-link focus-ring inline-flex min-h-11 w-fit items-center text-sm font-medium"
+            to="/dashboard/analytics?view=compare"
+          >
+            Compare two notes
+          </AnalyticsLink>
+          <AnalyticsLink
+            className="text-link focus-ring inline-flex min-h-11 w-fit items-center text-sm font-medium"
+            to="/dashboard/analytics?view=polls"
+          >
+            Poll results
+          </AnalyticsLink>
+        </nav>
       )}
 
       {data.collectionActive ? (
@@ -326,6 +354,7 @@ export function PostAnalyticsPage({ data }: { data: PostAnalyticsPageData }) {
             ) : null}
           </div>
           <LifetimeTotals note={data.history.latest} />
+          <PublicBookmarks bookmarks={data.history.publicBookmarks} />
           {data.collectionActive && data.history.latest.status !== "missing" ? (
             <ContentReactionBreakdown
               data={data.history.reactions}

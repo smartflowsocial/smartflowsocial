@@ -103,6 +103,24 @@ describe("post analytics source", () => {
       Response.json({ ...data, measurement: {} })
     );
     await expect(source.batch?.read([EVENT_ID])).resolves.toEqual(new Map());
+
+    fetchMock.mockResolvedValueOnce(
+      Response.json({
+        ...data,
+        items: [
+          available,
+          { ...available, first_indexed_at: measured, event_id: OTHER_ID },
+          available,
+        ],
+      })
+    );
+    const duplicates = await source.batch?.read([
+      EVENT_ID,
+      OTHER_ID,
+      "c".repeat(64),
+    ]);
+    expect(duplicates?.has(EVENT_ID)).toBe(false);
+    expect(duplicates?.has(OTHER_ID)).toBe(true);
   });
 
   it("keeps a confirmed zero from the native counts endpoint", async () => {
