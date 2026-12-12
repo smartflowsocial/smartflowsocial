@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   isPostAgeCheckpoint,
+  latestAgeCheckpoints,
   postAgeRows,
   type PostAgeComparison,
   type PostAgePoint,
@@ -22,6 +23,48 @@ const point = (
 });
 
 describe("post age measurements", () => {
+  it("uses the freshest exact cutoff in both the checkpoint and curve", () => {
+    const before = "2026-12-12T12:00:00Z";
+    const after = "2026-12-12T14:30:42Z";
+    const existing = {
+      ...point(24, 1, false),
+      reactions: 21,
+      id: "note",
+      created_at: 300,
+      format: "text",
+      hours: 24 as const,
+      captured_at: before,
+    };
+    const series = {
+      id: "note",
+      created_at: 300,
+      format: "text",
+      captured_at: after,
+      corrected_at: after,
+      points: [{ ...point(24, 1, false), reactions: 20 }],
+    };
+    const latest = latestAgeCheckpoints([existing], series);
+    expect(latest[0]).toMatchObject({
+      reactions: 20,
+      covered: false,
+      corrected_at: after,
+    });
+    expect(
+      postAgeRows({ series, peers: [] }, latest, "reactions", 48)[23]?.value
+    ).toBe(20);
+    const newerCheckpoint = {
+      ...existing,
+      captured_at: "2026-12-12T15:00:00Z",
+    };
+    expect(latestAgeCheckpoints([newerCheckpoint], series)[0]).toEqual(
+      newerCheckpoint
+    );
+    expect(
+      postAgeRows({ series, peers: [] }, [newerCheckpoint], "reactions", 48)[23]
+        ?.value
+    ).toBe(21);
+  });
+
   it("keeps empty or unconfirmed zeros out of the curve and stops at known age", () => {
     const series = {
       id: "note",

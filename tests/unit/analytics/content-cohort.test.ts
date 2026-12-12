@@ -95,6 +95,20 @@ describe("covered Analytics cohorts", () => {
           selected: event,
           items: [{ ...observed, id: "c".repeat(64), replies: 100 }, observed],
         },
+      })
+      .mockResolvedValueOnce({
+        status: 200,
+        body: {
+          pubkey,
+          series: {
+            id: event,
+            created_at: observed.created_at,
+            format: observed.format,
+            captured_at: "2026-12-10T12:15:00Z",
+            points: [{ ...observed, hour: 24, replies: 7 }],
+          },
+          peers: [],
+        },
       });
     const data = await loadContentCohort(
       "account",
@@ -102,7 +116,10 @@ describe("covered Analytics cohorts", () => {
       new URLSearchParams({ event })
     );
     expect(data.cohort).toEqual(cohort);
-    expect(data.observed).toEqual({ value: 8, capturedAt: asOf });
+    expect(data.observed).toEqual({
+      value: 7,
+      capturedAt: "2026-12-10T12:15:00Z",
+    });
 
     mocks.request
       .mockResolvedValueOnce({ status: 200, body: cohort })
