@@ -573,11 +573,12 @@ function WeeklyEvidencePage({
   return (
     <section className="space-y-4">
       <AnalyticsLink
-        to={ANALYTICS_PATH}
+        to={data.thread ? sectionUrl(data, "conversations") : ANALYTICS_PATH}
         className="text-link focus-ring inline-flex min-h-11 items-center gap-2 text-sm"
         viewTransition
       >
-        <ArrowLeft aria-hidden size={16} /> Weekly review
+        <ArrowLeft aria-hidden size={16} />
+        {data.thread ? "All conversations this week" : "Weekly review"}
       </AnalyticsLink>
       <h2 className="text-h2">{data.thread?.name ?? title}</h2>
       <ReviewSource data={data} />
