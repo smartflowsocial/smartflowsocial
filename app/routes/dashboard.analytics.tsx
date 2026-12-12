@@ -10,6 +10,7 @@ import {
 import { AnalyticsComparePage } from "~/features/analytics/AnalyticsComparePage";
 import { AnalyticsConversationsPage } from "~/features/analytics/AnalyticsConversationsPage";
 import { AnalyticsEngagementPage } from "~/features/analytics/AnalyticsEngagementPage";
+import { AnalyticsMetricGuide } from "~/features/analytics/AnalyticsMetricGuide";
 import { AnalyticsPatternsPage } from "~/features/analytics/AnalyticsPatternsPage";
 import { AnalyticsPublishingPage } from "~/features/analytics/AnalyticsPublishingPage";
 import { AnalyticsResurfacedPage } from "~/features/analytics/AnalyticsResurfacedPage";
@@ -22,6 +23,7 @@ import { loadContentPatterns } from "~/features/analytics/content-patterns.serve
 import { loadConversationActivity } from "~/features/analytics/conversations-activity.server";
 import { loadEngagementCalendar } from "~/features/analytics/engagement-calendar.server";
 import { loadPostAnalyticsPage } from "~/features/analytics/load-post-analytics.server";
+import { loadMetricDictionary } from "~/features/analytics/metric-dictionary.server";
 import { PostAnalyticsPage } from "~/features/analytics/PostAnalyticsPage";
 import { loadPublishingAnalytics } from "~/features/analytics/publishing-analytics.server";
 import { loadResurfacedConversations } from "~/features/analytics/resurfaced-conversations.server";
@@ -52,6 +54,7 @@ export async function loader({ request, url }: LoaderFunctionArgs) {
     resurfaced: null,
     series: null,
     engagement: null,
+    metricGuide: null,
     trends: null,
     patterns: null,
     publishing: null,
@@ -59,6 +62,13 @@ export async function loader({ request, url }: LoaderFunctionArgs) {
     weekly: null,
     posts: null,
   };
+  const view = url.searchParams.get("view");
+  if (view === "metric-definitions") {
+    return {
+      ...additionalViews,
+      metricGuide: { dictionary: await loadMetricDictionary() },
+    };
+  }
   if (!account.paid) {
     return {
       ...additionalViews,
@@ -66,7 +76,6 @@ export async function loader({ request, url }: LoaderFunctionArgs) {
     };
   }
   const selected = url.searchParams.get("event")?.trim() ?? null;
-  const view = url.searchParams.get("view");
   if (view === "trends") {
     return {
       ...additionalViews,
@@ -221,6 +230,8 @@ export function shouldRevalidate({
 
 export default function DashboardAnalyticsRoute() {
   const data = useLoaderData<typeof loader>();
+  if (data.metricGuide)
+    return <AnalyticsMetricGuide dictionary={data.metricGuide.dictionary} />;
   if (data.trends) return <AnalyticsTrendsPage data={data.trends} />;
   if (data.activity) return <AnalyticsConversationsPage data={data.activity} />;
   if (data.comparison) return <AnalyticsComparePage data={data.comparison} />;

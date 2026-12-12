@@ -8,6 +8,7 @@ import { logInfo, logWarning } from "~/lib/error-logger.server";
 import { convertToHex } from "~/lib/nostr-conversion";
 
 import { captureFollowerObservation } from "./audience-history.server";
+import { recordWeeklyRefresh } from "./collection-metrics.server";
 import { buildContentPreview } from "./content-preview";
 import { listTrackedContentPreviews } from "./data/content-catalog.server";
 import {
@@ -29,6 +30,7 @@ import {
   saveAnalyticsFocus,
   saveWeeklyReview,
 } from "./data/weekly-review-store.server";
+import { readWeeklyProvenance } from "./weekly-coverage";
 import {
   isFocus,
   selectWeeklyInsight,
@@ -126,7 +128,14 @@ export function parseWeeklyEvidence(
     )
       return null;
   }
-  return data;
+  return {
+    ...data,
+    provenance: readWeeklyProvenance(
+      body,
+      data.conversations.status,
+      data.support.status
+    ),
+  };
 }
 
 export async function getAnalyticsAccount(userId: string) {
@@ -164,6 +173,9 @@ async function refreshWeeklyReview(
   const key = reviewKey(window, account.paid);
   const lease = await claimWeeklyAnalytics(userId, key, now, background);
   if (!lease) return;
+  const refreshStarted = performance.now();
+  let saved: ReturnType<typeof parseWeeklyEvidence> = null;
+  let savedAt: number | null = null;
   let delayMinutes = 15;
   try {
     const params = new URLSearchParams({
@@ -191,8 +203,12 @@ async function refreshWeeklyReview(
       window,
       data,
       now,
-      account.paid ? undefined : weeklyTotals(data, window)
+      account.paid
+        ? undefined
+        : { ...weeklyTotals(data, window), provenance: data.provenance }
     );
+    saved = data;
+    savedAt = performance.now();
     if (data.conversations.count !== null && data.support.count !== null) {
       delayMinutes = account.paid ? 60 : 360;
     }
@@ -215,6 +231,11 @@ async function refreshWeeklyReview(
       error: error instanceof Error ? error.message : String(error),
     });
   } finally {
+    recordWeeklyRefresh(
+      account.paid,
+      saved,
+      ((savedAt ?? performance.now()) - refreshStarted) / 1000
+    );
     await finishWeeklyAnalytics(
       userId,
       key,
@@ -311,6 +332,13 @@ export async function loadBasicAnalytics(
   return {
     window,
     totals,
+    provenance: totals
+      ? readWeeklyProvenance(
+          basic.success ? stored?.evidence : previous?.evidence,
+          totals.conversations,
+          totals.support
+        )
+      : null,
     checkedAt: checkedAt?.toISOString() ?? null,
     pubkey: account.pubkey,
   };
@@ -575,6 +603,7 @@ export async function loadWeeklyReview(
     pubkey: account.pubkey,
     snapshot: snapshot?.id ?? null,
     checkedAt: snapshot?.checkedAt.toISOString() ?? null,
+    provenance: data?.provenance ?? null,
     capturedAt: snapshot?.capturedAt.toISOString() ?? null,
     stale,
     reviewState: lead

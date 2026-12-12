@@ -78,6 +78,7 @@ var require = __createRequire(import.meta.url);
       "sharp",
       "@prisma/client",
       "@prisma/engines",
+      "prom-client",
       "vite",
       "react-router",
       "react-router/dom",
@@ -89,6 +90,9 @@ var require = __createRequire(import.meta.url);
       "ioredis",
     ]);
     expect(bundleOptions("server.ts", { watch: false }).format).toBe("esm");
+    expect(bundleOptions("server.ts", { watch: false }).external).toContain(
+      "prom-client"
+    );
     expect(bundleOptions("worker.ts", { watch: false }).external).not.toContain(
       "ioredis"
     );

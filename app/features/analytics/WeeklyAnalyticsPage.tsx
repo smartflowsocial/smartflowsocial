@@ -19,6 +19,7 @@ import type {
   BasicAnalyticsView,
   WeeklyReviewView,
 } from "./weekly-review.server";
+import { WeeklyCoverageDetails } from "./WeeklyCoverageDetails";
 import {
   weeklySupportUrl,
   WeeklySupportWorks,
@@ -873,6 +874,7 @@ export function WeeklyAnalyticsPage({ data }: { data: WeeklyReviewView }) {
             <WeeklyReviewStatus data={data} />
           )}
           <EvidenceLinks data={data} />
+          <WeeklyCoverageDetails totals={data} provenance={data.provenance} />
           <div className="flex flex-wrap items-center justify-between gap-2">
             <Link
               className="text-link focus-ring inline-flex min-h-11 items-center gap-2 text-sm font-medium"
@@ -1000,6 +1002,10 @@ export function BasicAnalyticsPage({ data }: { data: BasicAnalyticsView }) {
         <BasicMetric data={data} section="support" />
       </div>
       <ReviewSource data={data} />
+      <WeeklyCoverageDetails
+        totals={data.totals}
+        provenance={data.provenance}
+      />
       <div className="border-border flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4">
         <div>
           <h2 className="font-medium">Explore in-depth Analytics</h2>
