@@ -3,8 +3,11 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "~/lib/prisma.server";
 
 import {
+  deliveryCount,
   deliveryGraceMinutes,
   deliveryPageSize,
+  deliveryTotals,
+  type DeliveryGroup,
   type DeliveryOutcome,
 } from "../publishing-delivery";
 
@@ -31,22 +34,20 @@ interface DeliveryItem {
   outcome: DeliveryOutcome;
 }
 
-export async function readPublishingDelivery(args: {
+interface DeliveryRange {
   userId: string;
   start: Date;
   end: Date;
   now: Date;
-  queue: string | null;
-  outcome: DeliveryOutcome | null;
-  page: number;
-}) {
-  const { userId, start, end, now, queue, outcome, page } = args;
+}
+
+function scheduledDelivery({ userId, start, end, now }: DeliveryRange) {
   const eligible = Prisma.sql`
     "userId" = ${userId} AND "scheduledAtUtc" >= ${start}
     AND "scheduledAtUtc" < ${end} AND "scheduledAtUtc" <= ${now}
     AND "currentState" IN ('PUBLISHED', 'FAILED', 'SCHEDULED', 'PUBLISHING')
   `;
-  const delivery = Prisma.sql`
+  return Prisma.sql`
     WITH scheduled AS (
       SELECT 'post' AS kind, id, "queueTypeId", caption AS name,
         "scheduledAtUtc" AS "scheduledAt", "publishedAt",
@@ -77,6 +78,53 @@ export async function readPublishingDelivery(args: {
       LEFT JOIN "QueueType" q ON q.id = s."queueTypeId" AND q."userId" = ${userId}
     )
   `;
+}
+
+function readDeliveryCounts(
+  client: Pick<Prisma.TransactionClient, "$queryRaw">,
+  delivery: Prisma.Sql
+) {
+  return client.$queryRaw<DeliveryCount[]>`
+    ${delivery}
+    SELECT "queueId", "queueName", outcome, count(*)::int AS count
+    FROM delivery GROUP BY "queueId", "queueName", outcome
+    ORDER BY "queueName" ASC NULLS LAST, "queueId" ASC, outcome ASC
+  `;
+}
+
+function groupDeliveryCounts(rows: DeliveryCount[]) {
+  const groups = new Map<string, DeliveryGroup>();
+  for (const row of rows) {
+    const id = row.queueId ?? "none";
+    const group = groups.get(id) ?? {
+      id,
+      name: row.queueName ?? "Without a queue",
+      counts: {},
+    };
+    group.counts[row.outcome] = row.count;
+    groups.set(id, group);
+  }
+  return [...groups.values()];
+}
+
+export async function collectDeliveryGroups(
+  client: Pick<Prisma.TransactionClient, "$queryRaw">,
+  range: DeliveryRange
+) {
+  return groupDeliveryCounts(
+    await readDeliveryCounts(client, scheduledDelivery(range))
+  );
+}
+
+export async function readPublishingDelivery(
+  args: DeliveryRange & {
+    queue: string | null;
+    outcome: DeliveryOutcome | null;
+    page: number;
+  }
+) {
+  const { userId, queue, outcome, page } = args;
+  const delivery = scheduledDelivery(args);
   const queueFilter =
     queue === null
       ? Prisma.empty
@@ -85,12 +133,7 @@ export async function readPublishingDelivery(args: {
         : Prisma.sql`AND "queueId" = ${queue}`;
   const [counts, items] = await prisma.$transaction(
     [
-      prisma.$queryRaw<DeliveryCount[]>`
-        ${delivery}
-        SELECT "queueId", "queueName", outcome, count(*)::int AS count
-        FROM delivery GROUP BY "queueId", "queueName", outcome
-        ORDER BY "queueName" ASC NULLS LAST, "queueId" ASC, outcome ASC
-      `,
+      readDeliveryCounts(prisma, delivery),
       prisma.$queryRaw<DeliveryItem[]>`
         ${delivery}
         SELECT kind, id, "queueId", "queueName", name, "scheduledAt",
@@ -110,33 +153,15 @@ export async function readPublishingDelivery(args: {
     ],
     { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead }
   );
-  const groups = new Map<
-    string,
-    {
-      id: string;
-      name: string;
-      counts: Partial<Record<DeliveryOutcome, number>>;
-    }
-  >();
-  const totals: Partial<Record<DeliveryOutcome, number>> = {};
-  let matches = 0;
-  for (const row of counts) {
-    const id = row.queueId ?? "none";
-    const group = groups.get(id) ?? {
-      id,
-      name: row.queueName ?? "Without a queue",
-      counts: {},
-    };
-    group.counts[row.outcome] = row.count;
-    groups.set(id, group);
-    totals[row.outcome] = (totals[row.outcome] ?? 0) + row.count;
-    if ((!queue || queue === id) && (!outcome || outcome === row.outcome))
-      matches += row.count;
-  }
+  const groups = groupDeliveryCounts(counts);
+  const totals = deliveryTotals(groups);
+  const filtered = queue
+    ? (groups.find(({ id }) => id === queue)?.counts ?? {})
+    : totals;
   return {
-    groups: [...groups.values()],
+    groups,
     totals,
-    matches,
+    matches: outcome ? (filtered[outcome] ?? 0) : deliveryCount(filtered),
     items: items.map((item) => ({
       id: item.id,
       kind: item.kind,

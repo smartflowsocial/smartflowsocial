@@ -97,6 +97,13 @@ export function AnalyticsHistoryPage({
               >
                 Browse daily engagement
               </AnalyticsLink>
+              <AnalyticsLink
+                to={`${analyticsPath}?view=publishing-history`}
+                restoreFocusOnBack="history-saved-queue-history"
+                className="text-link focus-ring inline-flex min-h-11 items-center gap-1 text-sm font-medium"
+              >
+                Browse saved queue history
+              </AnalyticsLink>
             </div>
           ) : null}
           {data.category === "audience" ? (
