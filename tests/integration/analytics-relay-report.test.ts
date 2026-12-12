@@ -151,7 +151,7 @@ describe.skipIf(
         attemptId: failed.id,
         seenAt: observedAt,
         available: true,
-        beforeAttempt: true,
+        beforeRecorded: true,
       });
       expect(mocks.lookup).toHaveBeenLastCalledWith(
         `/api/v1/events/${event}/seen-on`,
