@@ -36,6 +36,7 @@ export function WeeklyCoverageDetails({
   totals: Pick<WeeklyTotals, "conversations" | "support"> | null;
   provenance: WeeklyProvenance | null;
 }) {
+  const scope = provenance?.coverage.scope_relays;
   return (
     <details className="border-border bg-surface min-w-0 rounded-xl border px-4">
       <summary className="focus-ring flex min-h-11 w-fit cursor-pointer items-center gap-2 text-sm font-medium">
@@ -82,6 +83,16 @@ export function WeeklyCoverageDetails({
               <dd>{provenance.measurement.projection_version}</dd>
             </div>
           </dl>
+        ) : null}
+        {scope?.length ? (
+          <div className="space-y-1 text-xs">
+            <p className="font-medium">Verified relay scope</p>
+            <ul className="text-muted list-inside list-disc wrap-anywhere">
+              {scope.map((relay) => (
+                <li key={relay}>{relay}</li>
+              ))}
+            </ul>
+          </div>
         ) : null}
         <AnalyticsLink
           to={`${metricGuideUrl}#weekly`}

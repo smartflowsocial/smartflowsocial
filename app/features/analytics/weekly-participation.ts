@@ -1,3 +1,4 @@
+import { sameWeeklyRelayScope } from "./weekly-coverage";
 import type { ReviewWindow, WeeklyEvidence } from "./weekly-review";
 
 export const participationLookbacks = [1, 2, 4] as const;
@@ -61,7 +62,11 @@ export function compareWeeklyParticipation(
   const revisions = [evidence.revision];
   const earlier = new Set<string>();
   for (const week of previous.slice(0, lookback)) {
-    if (week?.pubkey !== evidence.pubkey || !hasCombinedCoverage(week))
+    if (
+      week?.pubkey !== evidence.pubkey ||
+      !hasCombinedCoverage(week) ||
+      !sameWeeklyRelayScope(evidence.provenance, week.provenance)
+    )
       return null;
     revisions.push(week.revision);
     for (const { actor } of publicInteractions(week)) earlier.add(actor);

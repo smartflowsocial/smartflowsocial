@@ -1,6 +1,10 @@
 import { eventRecord, isUsableCachePayload } from "~/features/cache/payload";
 import { connectToPrimalCache } from "~/features/cache/primalCache.server";
-import { createNostrMashAnalyticsClient } from "~/features/nostrmash/api.server";
+import {
+  createNostrMashAnalyticsClient,
+  NOTE_COUNT_BATCH_SIZE,
+  readCanonicalNoteCountsBatch,
+} from "~/features/nostrmash/api.server";
 import { asRecord, hex64, parseCounts } from "~/features/nostrmash/parse";
 
 import type { PostAnalyticsSource } from "./sweep";
@@ -48,6 +52,18 @@ export function createPostAnalyticsSource(
   const native = createNostrMashAnalyticsClient(options);
   return {
     listAuthorPage: native.listAuthorPage,
+    batch: {
+      size: NOTE_COUNT_BATCH_SIZE,
+      async read(ids) {
+        const rows = await readCanonicalNoteCountsBatch(ids);
+        return new Map(
+          [...rows].map(([id, row]) => [
+            id,
+            { ...row, status: "counts", source: "NOSTRMASH" } as const,
+          ])
+        );
+      },
+    },
     async readSnapshot(eventId) {
       const summary = await native.readNoteSummary(eventId, true);
       if (summary.counts) {

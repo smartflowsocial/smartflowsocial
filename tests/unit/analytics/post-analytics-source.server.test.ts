@@ -65,6 +65,46 @@ describe("post analytics source", () => {
     );
   });
 
+  it("keeps valid batch members while a missing or partial member falls back", async () => {
+    const measured = "2026-12-12T10:15:00Z";
+    const indexed = "2026-12-12T10:00:00Z";
+    const available = {
+      event_id: EVENT_ID,
+      status: "available",
+      first_indexed_at: indexed,
+      counts: {
+        reaction_count: 0,
+        reply_count: 0,
+        repost_count: 0,
+        zap_count: 0,
+        zap_msats: 0,
+      },
+    };
+    const data = {
+      measurement: {
+        source: "nostrmash",
+        dictionary_version: "1",
+        projection_version: "note-counts-v1",
+      },
+      measured_at: measured,
+      items: [available, { ...available, event_id: OTHER_ID, counts: {} }],
+    };
+    fetchMock.mockResolvedValueOnce(Response.json(data));
+    const result = await source.batch?.read([EVENT_ID, OTHER_ID]);
+    expect(result?.get(EVENT_ID)).toMatchObject({
+      counts: { reactionCount: 0 },
+      sourceMeasuredAt: new Date(measured),
+      firstIndexedAt: new Date(indexed),
+      projection: "note-counts-v1",
+    });
+    expect(result?.has(OTHER_ID)).toBe(false);
+
+    fetchMock.mockResolvedValueOnce(
+      Response.json({ ...data, measurement: {} })
+    );
+    await expect(source.batch?.read([EVENT_ID])).resolves.toEqual(new Map());
+  });
+
   it("keeps a confirmed zero from the native counts endpoint", async () => {
     fetchMock
       .mockResolvedValueOnce(

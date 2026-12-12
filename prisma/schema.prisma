@@ -1684,6 +1684,8 @@ model PostPerformanceObservation {
   zapCount         Int?
   zapMsats         BigInt?
   countSource      PostPerformanceCountSource?
+  sourceMeasuredAt DateTime?
+  projection       String?
   missingFromIndex Boolean
   checkedAt        DateTime @default(now())
   user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -1706,6 +1708,8 @@ model PostPerformanceLatest {
   zapCount         Int?
   zapMsats         BigInt?
   countSource      PostPerformanceCountSource?
+  sourceMeasuredAt DateTime?
+  projection       String?
   missingFromIndex Boolean
   checkedAt        DateTime
   user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)

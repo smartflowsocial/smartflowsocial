@@ -52,6 +52,7 @@ export interface AnalyticsCountView {
 export interface AnalyticsHistoryPoint extends AnalyticsCountView {
   id: string;
   checkedAt: string;
+  sourceMeasuredAt?: string | null;
   missingFromIndex: boolean;
   countSource: CountSource | null;
 }
@@ -65,6 +66,7 @@ export interface AnalyticsNoteView {
   status: NotePerformanceStatus;
   counts: AnalyticsCountView | null;
   checkedAt: string | null;
+  sourceMeasuredAt?: string | null;
   lastAttemptAt: string | null;
   hasNewerAttempt: boolean;
   countSource: CountSource | null;
@@ -153,6 +155,7 @@ function noteView(
         ? countsFrom(latest)
         : null,
     checkedAt: formatUtc(latest?.checkedAt ?? note.lastSnapshotAttemptAt),
+    sourceMeasuredAt: formatUtc(latest?.sourceMeasuredAt ?? null, true),
     lastAttemptAt: formatUtc(note.lastSnapshotAttemptAt),
     hasNewerAttempt: Boolean(
       latest &&
@@ -301,6 +304,7 @@ export async function loadPostAnalyticsPage(args: {
       points: points.map((point) => ({
         id: point.id,
         checkedAt: formatUtc(point.checkedAt) ?? "",
+        sourceMeasuredAt: formatUtc(point.sourceMeasuredAt, true),
         missingFromIndex: point.missingFromIndex,
         countSource: point.countSource,
         ...countsFrom(point),

@@ -124,6 +124,17 @@ async function* exportHistory(userId: string) {
     })
   );
   yield* records(
+    "post-observation",
+    (id: string | undefined) =>
+      prisma.postPerformanceObservation.findMany({
+        ...page,
+        orderBy: { id: "asc" },
+        cursor: id ? { id } : undefined,
+        skip: id ? 1 : 0,
+      }),
+    ({ id }) => id
+  );
+  yield* records(
     "publishing",
     (id: WeekCursor | undefined) =>
       prisma.analyticsPublishingWeek.findMany({
