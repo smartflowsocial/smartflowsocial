@@ -4,6 +4,7 @@ import {
   useLoaderData,
   type ActionFunctionArgs,
   type LoaderFunctionArgs,
+  type MetaFunction,
   type ShouldRevalidateFunctionArgs,
 } from "react-router";
 
@@ -64,6 +65,14 @@ import {
 import { requireUserId } from "~/features/auth/auth.server";
 import { withCSRFProtection } from "~/lib/csrf.server";
 import { formatNpubShort } from "~/lib/nostr-conversion";
+import { buildSeoMeta, siteOriginFromMatches } from "~/lib/seo";
+import { NOINDEX } from "~/lib/seo-dashboard-routes";
+
+export const meta: MetaFunction = ({ matches }) =>
+  buildSeoMeta(
+    { page: "Analytics", robots: NOINDEX },
+    { siteOrigin: siteOriginFromMatches(matches) }
+  );
 
 export async function loader({ request, url }: LoaderFunctionArgs) {
   const userId = await requireUserId(request);
