@@ -56,29 +56,46 @@ export async function saveContentCheckpoints(
     // publication time so a fresh API read cannot restore pre-reset history.
     if (!points.length) return;
     await tx.$executeRaw`
-      INSERT INTO "AnalyticsContentCheckpoint" (
-        "userId", "pubkey", "eventId", "hours", "format", "publishedAt",
-        "capturedAt", "correctedAt", "covered", "counts"
+      WITH incoming AS (
+        SELECT * FROM jsonb_to_recordset(${JSON.stringify(points)}::jsonb) AS p(
+          "eventId" text, hours int, format text, "publishedAt" timestamptz,
+          "capturedAt" timestamptz, "correctedAt" timestamptz, covered bool, counts jsonb
+        )
+      ), previous AS (
+        SELECT a.* FROM "AnalyticsContentCheckpoint" a
+        JOIN incoming p ON p."eventId" = a."eventId" AND p.hours = a.hours
+        WHERE a."userId" = ${userId} AND a."pubkey" = ${pubkey}
+      ), saved AS (
+        INSERT INTO "AnalyticsContentCheckpoint" (
+          "userId", "pubkey", "eventId", "hours", "format", "publishedAt",
+          "capturedAt", "correctedAt", "covered", "counts"
+        )
+        SELECT ${userId}, ${pubkey}, p."eventId", p.hours, p.format,
+          p."publishedAt" AT TIME ZONE 'UTC', p."capturedAt" AT TIME ZONE 'UTC',
+          p."correctedAt" AT TIME ZONE 'UTC', p.covered, p.counts
+        FROM incoming p
+        ON CONFLICT ("userId", "pubkey", "eventId", "hours") DO UPDATE SET
+          "capturedAt" = EXCLUDED."capturedAt",
+          "correctedAt" = GREATEST(
+            "AnalyticsContentCheckpoint"."correctedAt",
+            EXCLUDED."correctedAt",
+            CASE WHEN "AnalyticsContentCheckpoint".counts <> EXCLUDED.counts
+              THEN COALESCE(EXCLUDED."correctedAt", EXCLUDED."capturedAt") END
+          ),
+          covered = EXCLUDED.covered,
+          counts = EXCLUDED.counts
+        WHERE "AnalyticsContentCheckpoint"."capturedAt" < EXCLUDED."capturedAt"
+          AND (NOT "AnalyticsContentCheckpoint".covered OR EXCLUDED.covered)
+        RETURNING *
       )
-      SELECT ${userId}, ${pubkey}, p."eventId", p.hours, p.format,
-        p."publishedAt" AT TIME ZONE 'UTC', p."capturedAt" AT TIME ZONE 'UTC',
-        p."correctedAt" AT TIME ZONE 'UTC', p.covered, p.counts
-      FROM jsonb_to_recordset(${JSON.stringify(points)}::jsonb) AS p(
-        "eventId" text, hours int, format text, "publishedAt" timestamptz,
-        "capturedAt" timestamptz, "correctedAt" timestamptz, covered bool, counts jsonb
+      INSERT INTO "AnalyticsHistoryCorrection" (
+        "userId", "pubkey", "kind", "startAt", "eventId", "hours", "recordedAt", "previous", "revised"
       )
-      ON CONFLICT ("userId", "pubkey", "eventId", "hours") DO UPDATE SET
-        "capturedAt" = EXCLUDED."capturedAt",
-        "correctedAt" = GREATEST(
-          "AnalyticsContentCheckpoint"."correctedAt",
-          EXCLUDED."correctedAt",
-          CASE WHEN "AnalyticsContentCheckpoint".counts <> EXCLUDED.counts
-            THEN COALESCE(EXCLUDED."correctedAt", EXCLUDED."capturedAt") END
-        ),
-        covered = EXCLUDED.covered,
-        counts = EXCLUDED.counts
-      WHERE "AnalyticsContentCheckpoint"."capturedAt" < EXCLUDED."capturedAt"
-        AND (NOT "AnalyticsContentCheckpoint".covered OR EXCLUDED.covered)
+      SELECT n."userId", n.pubkey, 'checkpoint', n."publishedAt", n."eventId", n.hours, n."capturedAt",
+        o.counts || jsonb_build_object('covered', o.covered, 'capturedAt', o."capturedAt"),
+        n.counts || jsonb_build_object('covered', n.covered, 'capturedAt', n."capturedAt")
+      FROM saved n JOIN previous o USING ("eventId", hours)
+      WHERE n.counts IS DISTINCT FROM o.counts
     `;
   });
 }
