@@ -1,7 +1,11 @@
 import { finalizeEvent, getPublicKey } from "nostr-tools";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const services = vi.hoisted(() => ({ enqueue: vi.fn(), audience: vi.fn() }));
+const services = vi.hoisted(() => ({
+  enqueue: vi.fn(),
+  audience: vi.fn(),
+  correlationId: "",
+}));
 
 vi.mock("~/infra/queue/queue-operations.server", () => ({
   enqueueBroadcastRecipientJob: services.enqueue,
@@ -19,9 +23,26 @@ vi.mock("~/features/payments/entitlements/deployment-mode.server", () => ({
     maxConcurrentActiveCampaigns: null,
   }),
 }));
+vi.mock(import("~/infra/outbox/outbox.server"), async (importOriginal) => {
+  const outbox = await importOriginal();
+  return {
+    ...outbox,
+    getUnprocessedOutboxEvents: (
+      ...[limit, now, options]: Parameters<
+        typeof outbox.getUnprocessedOutboxEvents
+      >
+    ) => {
+      if (!services.correlationId) throw new Error("Missing test outbox scope");
+      return outbox.getUnprocessedOutboxEvents(limit, now, {
+        ...options,
+        correlationId: services.correlationId,
+      });
+    },
+  };
+});
 
 import { finalizeBroadcastCampaign } from "~/features/broadcast/broadcast-campaign-actions.server";
-import { dispatchBroadcastRecipientBatch } from "~/features/broadcast/broadcast-dispatch.server";
+import { processOutboxEvents } from "~/infra/outbox/outbox-worker.server";
 import { prisma } from "~/lib/prisma.server";
 import { explicitTestDatabaseUrl } from "~/lib/test-database-target";
 
@@ -64,15 +85,17 @@ describe.skipIf(!testUrl || process.env["SKIP_DATABASE_TESTS"] === "true")(
       services.audience.mockResolvedValue({ included: pubkeys });
       const recipients = campaign.recipients.map(({ id, recipientPubkey }) => ({
         recipientId: id,
-        signedEvent: finalizeEvent(
-          {
-            kind: 4,
-            content: "synthetic signed recipient fixture",
-            tags: [["p", recipientPubkey]],
-            created_at: 1700000000,
-          },
-          secret
-        ),
+        signedEvent: {
+          ...finalizeEvent(
+            {
+              kind: 4,
+              content: "synthetic signed recipient fixture",
+              tags: [["p", recipientPubkey]],
+              created_at: 1700000000,
+            },
+            secret
+          ),
+        },
       }));
       return {
         campaign,
@@ -88,6 +111,7 @@ describe.skipIf(!testUrl || process.env["SKIP_DATABASE_TESTS"] === "true")(
     afterEach(async () => {
       services.audience.mockReset();
       services.enqueue.mockReset();
+      services.correlationId = "";
       await prisma.outboxEvent.deleteMany({
         where: { idempotencyKey: { in: jobKeys.splice(0) } },
       });
@@ -134,23 +158,63 @@ describe.skipIf(!testUrl || process.env["SKIP_DATABASE_TESTS"] === "true")(
       expect(
         await prisma.outboxEvent.count({ where: { idempotencyKey: key } })
       ).toBe(1);
+      const where = { idempotencyKey: key };
+      services.correlationId = key;
+      await prisma.outboxEvent.update({
+        where,
+        data: { correlationId: key },
+      });
       services.enqueue
         .mockResolvedValueOnce(undefined)
         .mockRejectedValueOnce(new Error("synthetic queue outage"));
-      await expect(
-        dispatchBroadcastRecipientBatch(campaign.id)
-      ).rejects.toThrow("synthetic queue outage");
+      await expect(processOutboxEvents()).resolves.toEqual({
+        processed: 0,
+        errors: 1,
+      });
+      const failed = await prisma.outboxEvent.findUniqueOrThrow({ where });
+      expect(failed).toMatchObject({
+        attempts: 1,
+        processingLockId: null,
+        lastError: "synthetic queue outage",
+        processedAt: null,
+      });
+      expect(failed.nextAttemptAt).toBeInstanceOf(Date);
       expect(
         await prisma.broadcastRecipient.count({
           where: { campaignId: campaign.id, status: "QUEUED" },
         })
       ).toBe(1);
-      await expect(dispatchBroadcastRecipientBatch(campaign.id)).resolves.toBe(
-        true
-      );
-      await expect(dispatchBroadcastRecipientBatch(campaign.id)).resolves.toBe(
-        false
-      );
+
+      await prisma.outboxEvent.update({
+        where,
+        data: { nextAttemptAt: new Date(0) },
+      });
+      await expect(processOutboxEvents()).resolves.toEqual({
+        processed: 0,
+        errors: 0,
+      });
+      const deferred = await prisma.outboxEvent.findUniqueOrThrow({ where });
+      expect(deferred).toMatchObject({
+        attempts: 1,
+        processingLockId: null,
+        processedAt: null,
+      });
+      expect(deferred.nextAttemptAt).toBeInstanceOf(Date);
+
+      await prisma.outboxEvent.update({
+        where,
+        data: { nextAttemptAt: new Date(0) },
+      });
+      await expect(processOutboxEvents()).resolves.toEqual({
+        processed: 1,
+        errors: 0,
+      });
+      const dispatched = await prisma.outboxEvent.findUniqueOrThrow({ where });
+      expect(dispatched).toMatchObject({
+        processingLockId: null,
+        nextAttemptAt: null,
+      });
+      expect(dispatched.processedAt).toBeInstanceOf(Date);
       expect(
         await prisma.broadcastRecipient.count({
           where: { campaignId: campaign.id, status: "QUEUED" },

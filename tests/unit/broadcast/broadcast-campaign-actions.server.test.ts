@@ -894,6 +894,25 @@ describe("broadcast campaign actions", () => {
       expect(queue.enqueueBroadcastRecipientJob).not.toHaveBeenCalled();
     });
 
+    it("rejects dispatch intent when an expected pending recipient can no longer be prepared", async () => {
+      prismaMock.broadcastCampaign.findFirst.mockResolvedValue(
+        pendingCampaign()
+      );
+      tx.broadcastRecipient.updateMany.mockResolvedValueOnce({ count: 0 });
+      const error = await captureBroadcastActionError(
+        finalizeBroadcastCampaign("user-1", SENDER, {
+          campaignId: "camp-1",
+          recipients: [signedPayload("rec-1", HEX_A)],
+        })
+      );
+      expect(error).toMatchObject({
+        code: "STATE",
+        message: "The signed recipients changed",
+      });
+      expect(tx.outboxEvent.create).not.toHaveBeenCalled();
+      expect(tx.broadcastEventLog.create).not.toHaveBeenCalled();
+    });
+
     it("schedules a campaign that is still awaiting signature", async () => {
       const scheduledFor = new Date(Date.now() + 86_400_000);
       prismaMock.broadcastCampaign.findFirst.mockResolvedValue(
