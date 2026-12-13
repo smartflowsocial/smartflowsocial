@@ -188,6 +188,7 @@ export async function loadWorkActivityHistory(
     latest: latest.toString(),
     timezone: range.timezone,
     days,
+    knownWork: Boolean(work),
   };
 }
 

@@ -80,3 +80,75 @@ export async function loadShareTimeline(
 export type ShareTimelineView = NonNullable<
   Awaited<ReturnType<typeof loadShareTimeline>>
 >;
+
+const quoteParticipation = z.object({
+  pubkey: hex,
+  original: hex,
+  quote: hex,
+  status: z.enum([
+    "covered",
+    "expired",
+    "pending",
+    "unconfirmed",
+    "limited",
+    "suppressed",
+    "split_withheld",
+  ]),
+  eligible: count.max(256).nullable(),
+  engaged_again: count.max(256).nullable(),
+});
+
+export async function loadQuoteParticipation(
+  pubkey: string,
+  original: string | null,
+  quote: string | null
+) {
+  if (
+    !original ||
+    !quote ||
+    !hex.safeParse(original).success ||
+    !hex.safeParse(quote).success
+  )
+    return null;
+  const response = await nostrmashRequest(
+    `/api/v1/authors/${pubkey}/analytics/shares/${original}/participation/${quote}`,
+    { timeoutMs: 5300 }
+  );
+  const data = quoteParticipation.safeParse(
+    response?.status === 200 ? response.body : null
+  ).data;
+  if (
+    data?.pubkey !== pubkey ||
+    data.original !== original ||
+    data.quote !== quote
+  )
+    return null;
+  if (
+    data.status === "covered" &&
+    data.eligible !== null &&
+    data.engaged_again !== null
+  ) {
+    const remaining = data.eligible - data.engaged_again;
+    return remaining >= 0 &&
+      (remaining === 0 || remaining >= 5) &&
+      (data.engaged_again === 0 || data.engaged_again >= 5)
+      ? data
+      : null;
+  }
+  if (
+    data.status === "split_withheld" &&
+    (data.eligible ?? 0) >= 5 &&
+    data.engaged_again === null
+  )
+    return data;
+  return data.status !== "covered" &&
+    data.status !== "split_withheld" &&
+    data.eligible === null &&
+    data.engaged_again === null
+    ? data
+    : null;
+}
+
+export type QuoteParticipationView = Awaited<
+  ReturnType<typeof loadQuoteParticipation>
+>;

@@ -5,7 +5,10 @@ import { formatNpubShort } from "~/lib/nostr-conversion";
 import { cn } from "~/lib/utils";
 
 import { AnalyticsLink } from "./AnalyticsNavigation";
-import type { ShareTimelineView } from "./share-timeline.server";
+import type {
+  QuoteParticipationView,
+  ShareTimelineView,
+} from "./share-timeline.server";
 import { shareWindows, type ShareWindow } from "./share-window";
 
 const count = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
@@ -73,6 +76,70 @@ function ShareComparison({
   );
 }
 
+const participationStatus = {
+  expired: "This quote is outside the source’s retained history.",
+  pending:
+    "The first-day reply intake and full seven-day follow-up window are still open.",
+  unconfirmed: "The source could not verify coverage for the whole window.",
+  limited: "This quote exceeded the measurement limit for a complete group.",
+  suppressed: "The group is too small to display.",
+  split_withheld: "Too few accounts in one outcome group to display the split.",
+};
+
+function QuoteFollowUp({
+  event,
+  quote,
+  selected,
+  data,
+  hours,
+}: {
+  event: string;
+  quote: string;
+  selected: boolean;
+  data: QuoteParticipationView;
+  hours: ShareWindow;
+}) {
+  if (!selected)
+    return (
+      <AnalyticsLink
+        className="text-link focus-ring inline-flex min-h-11 items-center text-sm font-medium"
+        to={`/dashboard/analytics?${new URLSearchParams({ view: "shares", event, hours: String(hours), cohort: quote })}#share-${quote}`}
+      >
+        See participation after the quote
+      </AnalyticsLink>
+    );
+  return (
+    <section
+      className="border-border space-y-1 rounded-lg border p-3"
+      aria-label="Participation after the quote"
+    >
+      <h3 className="font-medium">Participation after the quote</h3>
+      {data?.status === "covered" &&
+      data.eligible !== null &&
+      data.engaged_again !== null ? (
+        <p className="text-sm">
+          {count.format(data.engaged_again)} of{" "}
+          {countWithUnit(data.eligible, "replier")} interacted with another post
+          by this creator within seven days of their first reply.
+        </p>
+      ) : (
+        <p className="text-text-secondary text-sm" role="status">
+          {data && data.status !== "covered"
+            ? participationStatus[data.status]
+            : "Participation evidence is unavailable."}
+          {data?.status === "split_withheld" && data.eligible !== null
+            ? ` ${countWithUnit(data.eligible, "eligible replier")} in the first day.`
+            : ""}
+        </p>
+      )}
+      <p className="text-text-secondary text-xs">
+        Starts with distinct accounts that publicly replied to the quote in its
+        first 24 hours. The result describes observed activity on other posts.
+      </p>
+    </section>
+  );
+}
+
 export function AnalyticsShareTimelinePage({
   data,
   timezone,
@@ -80,6 +147,8 @@ export function AnalyticsShareTimelinePage({
   hours,
   eventId,
   comparison,
+  participation,
+  quote,
 }: {
   data: ShareTimelineView | null;
   timezone: string;
@@ -87,6 +156,8 @@ export function AnalyticsShareTimelinePage({
   hours: ShareWindow;
   eventId: string | null;
   comparison: string | null;
+  participation: QuoteParticipationView;
+  quote: string | null;
 }) {
   const date = new Intl.DateTimeFormat(undefined, {
     timeZone: timezone,
@@ -222,6 +293,15 @@ export function AnalyticsShareTimelinePage({
                     comparisons={
                       data.baseline?.share === item.id ? data.baseline : null
                     }
+                  />
+                ) : null}
+                {item.kind === "quote" ? (
+                  <QuoteFollowUp
+                    event={data.id}
+                    quote={item.id}
+                    selected={quote === item.id}
+                    data={participation}
+                    hours={hours}
                   />
                 ) : null}
                 <a
