@@ -39,6 +39,13 @@ describe("Cryptographic SignedEvent Validation", () => {
   const testPrivateKey = generateTestPrivateKey();
   const testPublicKey = getPublicKey(testPrivateKey);
 
+  function signTestEvent() {
+    return finalizeEvent(
+      { kind: 1, created_at: 1700000000, tags: [], content: "Test post" },
+      testPrivateKey
+    );
+  }
+
   describe("validateSignedEventCryptographically", () => {
     it("should validate a cryptographically valid SignedEvent", () => {
       const nostrEvent = {
@@ -75,14 +82,9 @@ describe("Cryptographic SignedEvent Validation", () => {
     });
 
     it("should throw ValidationError for event with invalid signature", () => {
-      // Create an event with invalid structure (missing required fields)
-      // This will fail Zod validation before cryptographic validation
-      const invalidEvent = {
-        id: "invalid",
-        // Missing other required fields like pubkey, created_at, kind, tags, content, sig
-      };
-
-      // This should fail because the structure is invalid
+      // The spread also copies nostr-tools' cached validity marker. The
+      // validation boundary must ignore it and verify the parsed fields.
+      const invalidEvent = { ...signTestEvent(), sig: "0".repeat(128) };
       expect(() => {
         validateSignedEventCryptographically(invalidEvent);
       }).toThrow(ValidationError);
@@ -91,12 +93,7 @@ describe("Cryptographic SignedEvent Validation", () => {
     });
 
     it("should throw ValidationError for event with mismatched ID", () => {
-      // Create an event with invalid structure (missing required fields)
-      // This will fail Zod validation before cryptographic validation
-      const invalidEvent = {
-        id: "a".repeat(64), // Invalid event ID
-        // Missing other required fields like pubkey, created_at, kind, tags, content, sig
-      };
+      const invalidEvent = { ...signTestEvent(), content: "Different content" };
 
       expect(() => {
         validateSignedEventCryptographically(invalidEvent);
@@ -106,13 +103,8 @@ describe("Cryptographic SignedEvent Validation", () => {
     });
 
     it("should throw ValidationError for event with wrong pubkey", () => {
-      // Create an event with completely invalid structure (missing required fields)
-      // This will fail Zod validation before cryptographic validation
-      const invalidEvent = {
-        id: "invalid",
-        pubkey: "b".repeat(64), // Wrong public key
-        // Missing other required fields
-      };
+      const otherPublicKey = getPublicKey(new Uint8Array(32).fill(2));
+      const invalidEvent = { ...signTestEvent(), pubkey: otherPublicKey };
 
       expect(() => {
         validateSignedEventCryptographically(invalidEvent);
@@ -189,12 +181,7 @@ describe("Cryptographic SignedEvent Validation", () => {
     });
 
     it("should return valid: false for event with invalid signature", () => {
-      // Create an event with invalid structure (missing required fields)
-      // This will fail Zod validation before cryptographic validation
-      const invalidEvent = {
-        id: "invalid",
-        // Missing other required fields like pubkey, created_at, kind, tags, content, sig
-      };
+      const invalidEvent = { ...signTestEvent(), sig: "0".repeat(128) };
 
       const result = tryValidateSignedEventCryptographically(invalidEvent);
 
