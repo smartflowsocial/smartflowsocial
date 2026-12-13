@@ -39,10 +39,10 @@ describe("giveaway profile cache read provenance", () => {
     vi.useRealTimers();
   });
 
-  it("marks a current-window fetch as fresh without changing the existing cache API", async () => {
+  it("identifies a lookup from this call without changing the existing cache API", async () => {
     await expect(readUserProfileWithCache("author")).resolves.toEqual({
       data,
-      freshlyFetched: true,
+      fromCurrentLookup: true,
     });
     expect(services.connectToPrimalCache).toHaveBeenCalledExactlyOnceWith(
       "user_profile",
@@ -51,7 +51,7 @@ describe("giveaway profile cache read provenance", () => {
     await expect(getUserProfileWithCache("author")).resolves.toEqual(data);
   });
 
-  it("never marks a cached or race-populated read as fresh", async () => {
+  it("does not identify outer cache hits or concurrently populated results as new lookups", async () => {
     const stored = { data, cachedAt: Date.now() };
     services.getJsonFromRedis.mockResolvedValueOnce({
       hit: true,
@@ -60,13 +60,13 @@ describe("giveaway profile cache read provenance", () => {
     services.getOrSetJson.mockResolvedValueOnce(stored);
     await expect(readUserProfileWithCache("cached")).resolves.toEqual({
       data,
-      freshlyFetched: false,
+      fromCurrentLookup: false,
     });
     await expect(
       readUserProfileWithCache("populated-in-flight")
     ).resolves.toEqual({
       data,
-      freshlyFetched: false,
+      fromCurrentLookup: false,
     });
     expect(services.connectToPrimalCache).not.toHaveBeenCalled();
   });

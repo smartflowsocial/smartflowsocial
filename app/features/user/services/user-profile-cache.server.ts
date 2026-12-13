@@ -86,10 +86,10 @@ export async function getUserProfileWithCache(
   return (await readUserProfileWithCache(pubkey)).data;
 }
 
-/** A fetch performed for this call can also serve a same-decision fresh read. */
+/** Identify when this call ran the shared profile lookup rather than reading the outer cache. */
 export async function readUserProfileWithCache(
   pubkey: string
-): Promise<{ data: unknown[]; freshlyFetched: boolean }> {
+): Promise<{ data: unknown[]; fromCurrentLookup: boolean }> {
   const cacheKey = buildCacheKey({
     namespace: USER_PROFILE_CACHE,
     parts: { pubkey },
@@ -110,23 +110,23 @@ export async function readUserProfileWithCache(
       refreshUserProfileInBackground(pubkey);
     }
 
-    return { data: cachedResult.value.data, freshlyFetched: false };
+    return { data: cachedResult.value.data, fromCurrentLookup: false };
   }
 
   // Cache miss - fetch and cache
-  let freshlyFetched = false;
+  let fromCurrentLookup = false;
   const cachedValue = await getOrSetJson<CachedUserProfile>({
     cache: USER_PROFILE_CACHE,
     key: cacheKey,
     ttlSeconds: USER_PROFILE_TTL_SECONDS,
     compute: async () => {
       const data = await fetchUserProfileFromAPI(pubkey);
-      freshlyFetched = true;
+      fromCurrentLookup = true;
       return {
         data,
         cachedAt: Date.now(),
       } satisfies CachedUserProfile;
     },
   });
-  return { data: cachedValue.data, freshlyFetched };
+  return { data: cachedValue.data, fromCurrentLookup };
 }

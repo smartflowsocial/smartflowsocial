@@ -68,11 +68,12 @@ export async function getParticipantPubkeysForFollowScope(
  */
 export async function fetchUserProfile(
   pubkey: string,
-  freshResponse?: unknown[]
+  lookupResponse?: unknown[]
 ): Promise<User | null> {
   try {
     const profileData =
-      freshResponse ?? (await connectToPrimalCache("user_profile", { pubkey }));
+      lookupResponse ??
+      (await connectToPrimalCache("user_profile", { pubkey }));
 
     if (!Array.isArray(profileData)) {
       return null;
@@ -233,10 +234,10 @@ export interface GiveawayParticipantFilters {
 
 async function passesGiveawayTrustFilter(
   pubkey: string,
-  freshResponse?: unknown[]
+  lookupResponse?: unknown[]
 ) {
   try {
-    const profile = await fetchUserProfile(pubkey, freshResponse);
+    const profile = await fetchUserProfile(pubkey, lookupResponse);
     return profile !== null && calculateTrustScore(profile) >= 40;
   } catch (error) {
     logError(error instanceof Error ? error : new Error(String(error)), {
@@ -331,7 +332,7 @@ export async function processGiveawayParticipants(
   // Process batches sequentially, but items within batch concurrently
   for (const batch of profileBatches) {
     const batchPromises = batch.map(async (event) => {
-      let freshTrustResponse: unknown[] | undefined;
+      let profileResponseForTrust: unknown[] | undefined;
       try {
         // Skip blacklisted pubkeys
         if (blacklistedSet.has(event.pubkey)) {
@@ -344,7 +345,7 @@ export async function processGiveawayParticipants(
         }
 
         // Fetch user profile data using cached version
-        const { data: userProfileResponse, freshlyFetched } =
+        const { data: userProfileResponse, fromCurrentLookup } =
           await readUserProfileWithCache(event.pubkey);
 
         // Find user profile event (kind 0)
@@ -426,9 +427,9 @@ export async function processGiveawayParticipants(
         // Only include users with valid lud16 and totalZapped > 5
         if (!lud16 || !(totalZapped > 5)) return null;
 
-        // A cache hit still requires the separate fresh trust read. On a
-        // miss, the profile and stats fetched here answer both checks.
-        if (freshlyFetched) freshTrustResponse = userProfileResponse;
+        // Keep the separate trust lookup after an outer cache hit. Otherwise
+        // the profile and stats from this lookup answer both checks.
+        if (fromCurrentLookup) profileResponseForTrust = userProfileResponse;
       } catch (error) {
         // Individual failures don't block others
         logError(error instanceof Error ? error : new Error(String(error)), {
@@ -440,7 +441,10 @@ export async function processGiveawayParticipants(
 
       if (
         applyLowTrustFilter &&
-        !(await passesGiveawayTrustFilter(event.pubkey, freshTrustResponse))
+        !(await passesGiveawayTrustFilter(
+          event.pubkey,
+          profileResponseForTrust
+        ))
       ) {
         return null;
       }

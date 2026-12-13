@@ -102,7 +102,7 @@ const profileCache = vi.hoisted(() => ({
   getUserProfileWithCache: vi.fn(
     async (_pubkey: string): Promise<unknown> => []
   ),
-  freshlyFetched: new Set<string>(),
+  fromCurrentLookup: new Set<string>(),
 }));
 
 const logs = vi.hoisted(() => ({
@@ -160,7 +160,7 @@ vi.mock("~/features/user/services/user-cache.server", () => queueCache);
 vi.mock("~/features/user/services/user-profile-cache.server", () => ({
   readUserProfileWithCache: async (pubkey: string) => ({
     data: await profileCache.getUserProfileWithCache(pubkey),
-    freshlyFetched: profileCache.freshlyFetched.has(pubkey),
+    fromCurrentLookup: profileCache.fromCurrentLookup.has(pubkey),
   }),
 }));
 vi.mock("~/lib/error-logger.server", () => logs);
@@ -294,7 +294,7 @@ function primalPayload(options?: {
 describe("giveaway-loader.server", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    profileCache.freshlyFetched.clear();
+    profileCache.fromCurrentLookup.clear();
     cache.connectToPrimalCache.mockImplementation(async () => primalPayload());
     trust.calculateTrustScore.mockReturnValue(80);
     social.readLocalAudienceRoster.mockResolvedValue({
@@ -792,8 +792,8 @@ describe("giveaway-loader.server", () => {
       expect(scored).not.toContain("down");
     });
 
-    it("keeps a fresh trust read for cached profiles and reuses an equivalent cold response", async () => {
-      profileCache.freshlyFetched.add("cold");
+    it("keeps the trust lookup for outer cache hits and reuses the current profile lookup", async () => {
+      profileCache.fromCurrentLookup.add("cold");
       profileCache.getUserProfileWithCache.mockImplementation(async () =>
         participantEvents({ followers: 42, joined: 1_000_000_000, zaps: 7 })
       );
@@ -846,7 +846,7 @@ describe("giveaway-loader.server", () => {
       });
       profileCache.getUserProfileWithCache.mockImplementation(
         async (pubkey) => {
-          if (allowReuse) profileCache.freshlyFetched.add(pubkey);
+          if (allowReuse) profileCache.fromCurrentLookup.add(pubkey);
           return cache.connectToPrimalCache("user_profile", { pubkey });
         }
       );
