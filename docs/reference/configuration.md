@@ -1028,6 +1028,14 @@ NostrMash deployment and token. Leave it unset until NostrMash witness revalidat
 SmartFlowSocial migrations for checkpoint storage and outbox constraints, and the customer
 eligibility rollout have been approved.
 
+Durable broadcast dispatch requires the `20261213211000_broadcast_dispatch_outbox` migration and a
+worker that recognizes `BROADCAST_DISPATCH_REQUESTED`. Drain or replace older outbox workers before
+enabling finalization with the new application. The worker forwards at most 20 ready recipients per
+campaign claim using the existing recipient queue and job IDs. To roll back, first stop new
+broadcast finalizations, drain outstanding broadcast dispatch requests with a compatible worker,
+then replace the application and workers. A pending or dead-lettered dispatch request means delivery
+may be incomplete. Check the recipient states before recovering an affected campaign.
+
 ## External Services
 
 ### Nostr publisher

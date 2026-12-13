@@ -352,10 +352,10 @@ jobs:
       - name: Verify schema, plans, and payout index
         run: pnpm exec tsx scripts/verify-migrated-database.ts
 
-      - name: Verify giveaway checkpoints on the migrated schema
+      - name: Verify relationship and broadcast jobs on the migrated schema
         env:
           TEST_DATABASE_URL: ${{ env.DATABASE_URL }}?options=-c%20TimeZone%3DPacific%2FAuckland
-        run: pnpm exec vitest run tests/integration/giveaway-relationship-checkpoint.integration.test.ts
+        run: pnpm exec vitest run tests/integration/giveaway-relationship-checkpoint.integration.test.ts tests/integration/broadcast-dispatch.integration.test.ts
 
   build:
     name: Build & Bundle Budget

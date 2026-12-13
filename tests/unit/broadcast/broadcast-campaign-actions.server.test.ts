@@ -2,12 +2,15 @@ import {
   BroadcastCampaignStatus,
   BroadcastRecipientStatus,
 } from "@prisma/client";
+import { finalizeEvent, getPublicKey } from "nostr-tools";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const boundary = vi.hoisted(() => {
   const tx = {
-    broadcastCampaign: { create: vi.fn() },
+    broadcastCampaign: { create: vi.fn(), updateMany: vi.fn() },
+    broadcastRecipient: { updateMany: vi.fn() },
     broadcastEventLog: { create: vi.fn() },
+    outboxEvent: { create: vi.fn() },
   };
   const prismaMock = {
     $transaction: vi.fn(async (work: (client: typeof tx) => Promise<unknown>) =>
@@ -86,7 +89,10 @@ import type {
 } from "~/features/broadcast/broadcast-types";
 
 const { prismaMock, tx } = boundary;
-const SENDER = "a".repeat(64);
+const SENDER_KEY = new Uint8Array(32).fill(1);
+const OTHER_SIGNING_KEY = new Uint8Array(32).fill(2);
+const SENDER = getPublicKey(SENDER_KEY);
+const DRAFT_VERSION = new Date("2026-01-01T12:00:00Z");
 const HEX_A = "b".repeat(64);
 const HEX_B = "c".repeat(64);
 const CLEAN_MESSAGE = "Hello friends, here is a real update for you today.";
@@ -136,24 +142,26 @@ function signedPayload(
     giftWraps?: Array<Record<string, unknown>>;
     publishRelays?: string[];
     kind?: number;
-    pubkey?: string;
+    wrongSender?: boolean;
+    badSignature?: boolean;
     tags?: string[][];
     omitShape?: boolean;
   }
 ) {
+  const signed = finalizeEvent(
+    {
+      created_at: 1_700_000_000,
+      kind: extras?.kind ?? 4,
+      tags: extras?.tags ?? [["p", recipientPubkey.toLowerCase()]],
+      content: "hello",
+    },
+    extras?.wrongSender ? OTHER_SIGNING_KEY : SENDER_KEY
+  );
   return {
     recipientId,
     signedEvent: extras?.omitShape
       ? { id: "partial" }
-      : {
-          id: `evt-${recipientId}`,
-          pubkey: extras?.pubkey ?? SENDER,
-          created_at: 1_700_000_000,
-          kind: extras?.kind ?? 4,
-          tags: extras?.tags ?? [["p", recipientPubkey.toLowerCase()]],
-          content: "hello",
-          sig: "sig",
-        },
+      : { ...signed, sig: extras?.badSignature ? "0".repeat(128) : signed.sig },
     giftWraps: extras?.giftWraps,
     publishRelays: extras?.publishRelays,
   };
@@ -162,6 +170,11 @@ function signedPayload(
 describe("broadcast campaign actions", () => {
   beforeEach(() => {
     tx.broadcastCampaign.create.mockReset();
+    tx.broadcastCampaign.updateMany.mockReset().mockResolvedValue({ count: 1 });
+    tx.broadcastRecipient.updateMany
+      .mockReset()
+      .mockResolvedValue({ count: 1 });
+    tx.outboxEvent.create.mockReset().mockResolvedValue({ id: "outbox-1" });
     tx.broadcastEventLog.create.mockReset();
     prismaMock.$transaction.mockReset();
     prismaMock.broadcastCampaign.findFirst.mockReset();
@@ -389,6 +402,7 @@ describe("broadcast campaign actions", () => {
         messageBody: CLEAN_MESSAGE,
         sendStrategy: "STANDARD",
         scheduledFor: null,
+        updatedAt: DRAFT_VERSION,
         recipients: [
           {
             id: "rec-1",
@@ -421,8 +435,8 @@ describe("broadcast campaign actions", () => {
         })
       );
       expect(result.code).toBe("GRAPH_CACHE");
-      expect(prismaMock.broadcastRecipient.update).not.toHaveBeenCalled();
-      expect(queue.enqueueBroadcastRecipientJob).not.toHaveBeenCalled();
+      expect(tx.broadcastRecipient.updateMany).not.toHaveBeenCalled();
+      expect(tx.outboxEvent.create).not.toHaveBeenCalled();
     });
 
     it("validates the entire signed batch before writing any recipient", async () => {
@@ -450,8 +464,8 @@ describe("broadcast campaign actions", () => {
         })
       );
       expect(result.code).toBe("VALIDATION");
-      expect(prismaMock.broadcastRecipient.update).not.toHaveBeenCalled();
-      expect(queue.enqueueBroadcastRecipientJob).not.toHaveBeenCalled();
+      expect(tx.broadcastRecipient.updateMany).not.toHaveBeenCalled();
+      expect(tx.outboxEvent.create).not.toHaveBeenCalled();
     });
 
     it("rejects an unpaid plan and a missing campaign", async () => {
@@ -648,14 +662,20 @@ describe("broadcast campaign actions", () => {
             recipients: [signedPayload("rec-1", HEX_A, { omitShape: true })],
           },
           code: "VALIDATION",
-          message: "Invalid signedEvent shape",
+          message: "Invalid signed event",
         },
         {
           input: {
             campaignId: "camp-1",
-            recipients: [
-              signedPayload("rec-1", HEX_A, { pubkey: "e".repeat(64) }),
-            ],
+            recipients: [signedPayload("rec-1", HEX_A, { badSignature: true })],
+          },
+          code: "VALIDATION",
+          message: "Invalid signed event",
+        },
+        {
+          input: {
+            campaignId: "camp-1",
+            recipients: [signedPayload("rec-1", HEX_A, { wrongSender: true })],
           },
           code: "PUBKEY",
           message: "Signed event pubkey mismatch",
@@ -697,7 +717,7 @@ describe("broadcast campaign actions", () => {
         expect(error.code).toBe(item.code);
         expect(error.message).toBe(item.message);
       }
-      expect(prismaMock.broadcastRecipient.update).not.toHaveBeenCalled();
+      expect(tx.broadcastRecipient.updateMany).not.toHaveBeenCalled();
     });
 
     it("rejects a signed event ID reused across two eligible recipient rows", async () => {
@@ -740,8 +760,8 @@ describe("broadcast campaign actions", () => {
         code: "VALIDATION",
         message: "Each recipient must have a distinct signed event",
       });
-      expect(prismaMock.broadcastRecipient.update).not.toHaveBeenCalled();
-      expect(queue.enqueueBroadcastRecipientJob).not.toHaveBeenCalled();
+      expect(tx.broadcastRecipient.updateMany).not.toHaveBeenCalled();
+      expect(tx.outboxEvent.create).not.toHaveBeenCalled();
     });
 
     it("queues staggered recipients under the daily and concurrency caps", async () => {
@@ -800,70 +820,78 @@ describe("broadcast campaign actions", () => {
         );
 
         expect(result).toEqual({ enqueued: 2 });
-        expect(prismaMock.broadcastRecipient.update).toHaveBeenNthCalledWith(
-          1,
-          {
-            where: { id: "rec-1" },
-            data: {
-              signedEvent: objectContaining({ kind: 4, pubkey: SENDER }),
-              giftWraps: [{ id: "wrap-1" }],
-              publishRelays: [],
-              status: BroadcastRecipientStatus.READY,
-            },
-          }
-        );
-        expect(prismaMock.broadcastRecipient.update).toHaveBeenNthCalledWith(
-          2,
-          {
-            where: { id: "rec-1" },
-            data: { status: BroadcastRecipientStatus.QUEUED },
-          }
-        );
-        expect(prismaMock.broadcastRecipient.update).toHaveBeenNthCalledWith(
-          3,
-          {
-            where: { id: "rec-2" },
-            data: objectContaining({
-              giftWraps: undefined,
-              publishRelays: ["wss://relay.example"],
-              status: BroadcastRecipientStatus.READY,
-            }),
-          }
-        );
-        expect(queue.enqueueBroadcastRecipientJob).toHaveBeenNthCalledWith(1, {
-          campaignId: "camp-1",
-          recipientId: "rec-1",
-          userId: "user-1",
-          scheduledForUnix: 0,
-          additionalDelayMs: 0,
+        expect(tx.broadcastRecipient.updateMany).toHaveBeenNthCalledWith(1, {
+          where: { id: "rec-1", campaignId: "camp-1", status: "PENDING" },
+          data: {
+            signedEvent: objectContaining({ kind: 4, pubkey: SENDER }),
+            giftWraps: [{ id: "wrap-1" }],
+            publishRelays: [],
+            staggerDelayMs: 0,
+            status: BroadcastRecipientStatus.READY,
+          },
         });
-        expect(queue.enqueueBroadcastRecipientJob).toHaveBeenNthCalledWith(2, {
-          campaignId: "camp-1",
-          recipientId: "rec-2",
-          userId: "user-1",
-          scheduledForUnix: 0,
-          additionalDelayMs: 800,
+        expect(tx.broadcastRecipient.updateMany).toHaveBeenNthCalledWith(2, {
+          where: { id: "rec-2", campaignId: "camp-1", status: "PENDING" },
+          data: objectContaining({
+            giftWraps: undefined,
+            publishRelays: ["wss://relay.example"],
+            staggerDelayMs: 800,
+            status: BroadcastRecipientStatus.READY,
+          }),
         });
-        expect(prismaMock.broadcastCampaign.update).toHaveBeenCalledWith({
-          where: { id: "camp-1" },
+        expect(queue.enqueueBroadcastRecipientJob).not.toHaveBeenCalled();
+        expect(tx.outboxEvent.create).toHaveBeenCalledExactlyOnceWith({
+          data: {
+            eventType: "BROADCAST_DISPATCH_REQUESTED",
+            aggregateType: "BroadcastCampaign",
+            aggregateId: "camp-1",
+            idempotencyKey: "broadcast-dispatch-camp-1",
+            payload: {},
+          },
+        });
+        expect(tx.broadcastCampaign.updateMany).toHaveBeenCalledWith({
+          where: {
+            id: "camp-1",
+            userId: "user-1",
+            status: BroadcastCampaignStatus.DRAFT,
+            updatedAt: DRAFT_VERSION,
+            archivedAt: null,
+          },
           data: {
             status: BroadcastCampaignStatus.QUEUED,
             queuedCount: 2,
             startedAt: anyDate(),
           },
         });
-        expect(prismaMock.broadcastEventLog.create).toHaveBeenCalledWith({
+        expect(tx.broadcastEventLog.create).toHaveBeenCalledWith({
           data: {
             campaignId: "camp-1",
             level: "INFO",
             eventType: "finalized",
-            message: "Signed events stored and publish jobs enqueued",
+            message: "Signed events and dispatch request committed",
             metadataJson: { count: 2 },
           },
         });
       } finally {
         random.mockRestore();
       }
+    });
+
+    it("does not write signed recipients or an outbox intent for a changed draft", async () => {
+      prismaMock.broadcastCampaign.findFirst.mockResolvedValue(
+        pendingCampaign()
+      );
+      tx.broadcastCampaign.updateMany.mockResolvedValueOnce({ count: 0 });
+      const error = await captureBroadcastActionError(
+        finalizeBroadcastCampaign("user-1", SENDER, {
+          campaignId: "camp-1",
+          recipients: [signedPayload("rec-1", HEX_A)],
+        })
+      );
+      expect(error.code).toBe("GRAPH_CACHE");
+      expect(tx.broadcastRecipient.updateMany).not.toHaveBeenCalled();
+      expect(tx.outboxEvent.create).not.toHaveBeenCalled();
+      expect(queue.enqueueBroadcastRecipientJob).not.toHaveBeenCalled();
     });
 
     it("schedules a campaign that is still awaiting signature", async () => {
@@ -881,15 +909,16 @@ describe("broadcast campaign actions", () => {
           recipients: [signedPayload("rec-1", HEX_A)],
         })
       ).resolves.toEqual({ enqueued: 1 });
-      expect(queue.enqueueBroadcastRecipientJob).toHaveBeenCalledWith({
-        campaignId: "camp-1",
-        recipientId: "rec-1",
-        userId: "user-1",
-        scheduledForUnix: Math.floor(scheduledFor.getTime() / 1000),
-        additionalDelayMs: 0,
-      });
-      expect(prismaMock.broadcastCampaign.update).toHaveBeenCalledWith({
-        where: { id: "camp-1" },
+      expect(queue.enqueueBroadcastRecipientJob).not.toHaveBeenCalled();
+      expect(tx.outboxEvent.create).toHaveBeenCalledTimes(1);
+      expect(tx.broadcastCampaign.updateMany).toHaveBeenCalledWith({
+        where: {
+          id: "camp-1",
+          userId: "user-1",
+          status: BroadcastCampaignStatus.AWAITING_SIGNATURE,
+          updatedAt: DRAFT_VERSION,
+          archivedAt: null,
+        },
         data: {
           status: BroadcastCampaignStatus.SCHEDULED,
           queuedCount: 1,
