@@ -98,6 +98,7 @@ export interface PostAnalyticsPageData {
   timezone: string;
   showIdeas: boolean;
   selectionMissing: boolean;
+  archivedWork?: { eventId: string; data: WorkActivityHistory };
   history: {
     nostrEventId: string;
     latest: AnalyticsNoteView;
@@ -354,6 +355,17 @@ export async function loadPostAnalyticsPage(args: {
     };
   }
 
+  const missingId = !selected && args.selectedEventId;
+  const archived =
+    args.pubkey && missingId && /^[0-9a-f]{64}$/.test(missingId)
+      ? await loadWorkActivityHistory(
+          { userId: args.userId, pubkey: args.pubkey },
+          missingId,
+          args.timezone ?? null,
+          filters,
+          new Date()
+        )
+      : null;
   return {
     collectionActive: args.collectionActive,
     notesIndexChecked: noteViews.length > 0 || notesChecked,
@@ -370,6 +382,10 @@ export async function loadPostAnalyticsPage(args: {
     timezone: args.timezone ?? "UTC",
     showIdeas: Boolean(args.ideasPubkey),
     selectionMissing: Boolean(args.selectedEventId && !selected),
+    archivedWork:
+      archived?.knownWork && missingId
+        ? { eventId: missingId, data: archived }
+        : undefined,
     history,
   };
 }
