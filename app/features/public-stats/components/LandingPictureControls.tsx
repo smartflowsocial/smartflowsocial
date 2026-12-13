@@ -57,14 +57,14 @@ export function LandingPictureNotice() {
 
   return (
     <div className="border-border/60 bg-card border-b">
-      <div className="mx-auto flex max-w-5xl items-start justify-between gap-4 px-4 py-3 sm:px-6">
-        <p className="text-sm leading-6">
+      <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-3 sm:px-6">
+        <p className="min-w-0 flex-1 basis-[14rem] text-sm leading-6 wrap-anywhere">
           Your picture now appears in the &ldquo;who uses it&rdquo; row on
           smartflow.social. Turn it off in Settings.
         </p>
         <button
           type="button"
-          className="shrink-0 text-sm font-semibold"
+          className="focus-ring min-h-11 shrink-0 text-sm font-semibold"
           onClick={() => {
             const formData = new FormData();
             formData.set("intent", "dismiss");

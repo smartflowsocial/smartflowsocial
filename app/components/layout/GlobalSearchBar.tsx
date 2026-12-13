@@ -238,8 +238,8 @@ export function GlobalSearchBar({ className = "" }: GlobalSearchBarProps) {
       <PopoverAnchor asChild>
         <div ref={containerRef} className={`relative ${className}`}>
           <div className="tap-target relative h-9">
-            <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-2 sm:pl-3">
-              <Search className="text-text-secondary h-4 w-4" />
+            <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-[8px] sm:pl-3">
+              <Search className="text-text-secondary size-[16px] sm:size-4" />
             </div>
             <input
               ref={inputRef}
@@ -252,8 +252,10 @@ export function GlobalSearchBar({ className = "" }: GlobalSearchBarProps) {
               placeholder="Inspect a Nostr note, profile, or URL"
               title="Paste a Nostr note, profile, or URL  -  ⌘K to focus"
               className={cn(
-                "focus-ring border-border bg-surface text-text placeholder:text-text-tertiary focus:border-brand block h-full w-full appearance-none rounded-lg border py-0 pl-8 text-sm sm:pl-10",
-                lookupNavigating || query ? "pr-16 sm:pr-20" : "pr-8 sm:pr-10"
+                "focus-ring border-border bg-surface text-text placeholder:text-text-tertiary focus:border-brand block h-full w-full min-w-0 appearance-none rounded-lg border py-0 pl-[32px] text-sm sm:pl-10",
+                lookupNavigating || query
+                  ? "pr-[52px] sm:pr-20"
+                  : "pr-[8px] sm:pr-10"
               )}
             />
             <div className="cluster-tight absolute inset-y-0 right-0 pr-1.5 sm:pr-2">

@@ -51,7 +51,7 @@ const batchItem = z.object({
   }),
 });
 
-export async function readCanonicalNoteCountsBatch(ids: readonly string[]) {
+export async function readCanonicalIndexBatch(ids: readonly string[]) {
   const requested = new Set(ids);
   const available = new Map<
     string,
@@ -60,7 +60,7 @@ export async function readCanonicalNoteCountsBatch(ids: readonly string[]) {
       firstIndexedAt: Date;
       sourceMeasuredAt: Date;
       projection: string;
-    }
+    } | null
   >();
   if (!requested.size || requested.size > NOTE_COUNT_BATCH_SIZE)
     return available;
@@ -76,13 +76,18 @@ export async function readCanonicalNoteCountsBatch(ids: readonly string[]) {
   const sourceMeasuredAt = new Date(payload.measured_at);
   const seen = new Set<string>();
   for (const raw of payload.items) {
-    const id = asRecord(raw)?.["event_id"];
+    const record = asRecord(raw);
+    const id = record?.["event_id"];
     if (typeof id !== "string" || !requested.has(id)) continue;
     if (seen.has(id)) {
       available.delete(id);
       continue;
     }
     seen.add(id);
+    if (record?.["status"] === "missing") {
+      available.set(id, null);
+      continue;
+    }
     const item = batchItem.safeParse(raw).data;
     if (!item) continue;
     const firstIndexedAt = new Date(item.first_indexed_at);
@@ -96,6 +101,13 @@ export async function readCanonicalNoteCountsBatch(ids: readonly string[]) {
     });
   }
   return available;
+}
+
+export async function readCanonicalNoteCountsBatch(ids: readonly string[]) {
+  const index = await readCanonicalIndexBatch(ids);
+  return new Map(
+    [...index].flatMap(([id, row]) => (row ? [[id, row] as const] : []))
+  );
 }
 
 export interface NostrMashAnalyticsClient {

@@ -51,9 +51,9 @@ function labelClass(state: ReturnType<typeof meterVisualState>): string {
       return "text-destructive/80";
     case "strong":
     case "warn":
-      return "text-amber-800/75 dark:text-amber-200/80";
+      return "text-amber-800 dark:text-amber-200";
     default:
-      return "text-text-tertiary";
+      return "text-text-secondary";
   }
 }
 
@@ -247,7 +247,7 @@ function StorageBlock({
 }
 
 const linkClass =
-  "text-text-secondary hover:text-text focus-ring inline-flex text-xs font-medium underline-offset-2 hover:underline";
+  "text-text-secondary hover:text-text focus-ring inline-flex min-h-11 items-center text-xs font-medium underline-offset-2 hover:underline";
 
 const LABEL_SCHEDULED = "scheduled";
 const COPY_ALMOST_FULL = "Almost full";
@@ -447,7 +447,7 @@ export function PlanUsageSidebar({
   );
 
   /** Auto-expand overrides collapsed preference until the situation clears. */
-  const expanded = autoExpand || userExpanded;
+  const expanded = expandable && (autoExpand || userExpanded);
 
   const toggleExpanded = useCallback(() => {
     if (autoExpand) return;
@@ -481,14 +481,14 @@ export function PlanUsageSidebar({
     }
     if (snapshot.subscriptionExpiredForUi) {
       return (
-        <p className="text-text-secondary text-xs leading-snug font-medium">
+        <span className="text-text-secondary text-xs leading-snug font-medium">
           Subscription expired
-        </p>
+        </span>
       );
     }
     const state = meterVisualState(scheduledRatio);
     return (
-      <p className="text-xs leading-snug">
+      <span className="text-xs leading-snug">
         <span className={cn(METRIC_NUMBERS_CLASS, textClass(state))}>
           {snapshot.scheduledLimit == null ? (
             <>
@@ -510,7 +510,7 @@ export function PlanUsageSidebar({
             </>
           )}
         </span>
-      </p>
+      </span>
     );
   }, [snapshot, scheduledRatio]);
 
@@ -520,7 +520,7 @@ export function PlanUsageSidebar({
 
   const nearAny = anyNearLimit(snapshot);
 
-  const showChevron = expandable && !autoExpand;
+  const canToggle = expandable && !autoExpand;
 
   return (
     <div
@@ -534,72 +534,63 @@ export function PlanUsageSidebar({
         {snapshot.planDisplayName}
       </p>
 
-      {expandable ? (
+      {canToggle ? (
         <button
           type="button"
           aria-expanded={expanded}
+          aria-controls="sidebar-plan-usage-details"
           aria-label={
             expanded ? "Hide plan usage details" : "Show plan usage details"
           }
           onClick={toggleExpanded}
-          disabled={autoExpand}
-          className={cn(
-            "focus-ring flex w-full items-start gap-2 rounded-lg text-left",
-            autoExpand
-              ? "cursor-default"
-              : "text-text-tertiary hover:text-text-secondary"
-          )}
+          className="focus-ring text-text-secondary hover:text-text flex min-h-11 w-full items-center justify-between gap-2 rounded-lg text-left"
         >
-          <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-            {expanded ? (
-              <>
-                <PlanUsageExpandedBody
-                  snapshot={snapshot}
-                  onMobileNavActiveClick={onMobileNavActiveClick}
-                />
-                <PlanUsageExpandedSmart
-                  snapshot={snapshot}
-                  nearAny={nearAny}
-                  anyHard={anyHard}
-                  scheduledEmpty={scheduledEmpty}
-                  showCalmViewPlans={showCalmViewPlans}
-                  onMobileNavActiveClick={onMobileNavActiveClick}
-                />
-              </>
-            ) : (
-              <>
-                {collapsedMain}
-                <PlanUsageCollapsedSmart
-                  snapshot={snapshot}
-                  nearAny={nearAny}
-                  anyHard={anyHard}
-                  scheduledEmpty={scheduledEmpty}
-                  onMobileNavActiveClick={onMobileNavActiveClick}
-                />
-              </>
-            )}
-          </div>
-          {showChevron ? (
-            <span className="text-text-tertiary inline-flex shrink-0 self-start pt-px">
-              {expanded ? (
-                <ChevronUp
-                  className="size-4"
-                  strokeWidth={SIDEBAR_CHEVRON_STROKE}
-                  aria-hidden
-                />
-              ) : (
-                <ChevronDown
-                  className="size-4"
-                  strokeWidth={SIDEBAR_CHEVRON_STROKE}
-                  aria-hidden
-                />
-              )}
-            </span>
-          ) : null}
+          {expanded ? (
+            <span className="text-xs">Usage details</span>
+          ) : (
+            collapsedMain
+          )}
+          {expanded ? (
+            <ChevronUp
+              className="size-4 shrink-0"
+              strokeWidth={SIDEBAR_CHEVRON_STROKE}
+              aria-hidden
+            />
+          ) : (
+            <ChevronDown
+              className="size-4 shrink-0"
+              strokeWidth={SIDEBAR_CHEVRON_STROKE}
+              aria-hidden
+            />
+          )}
         </button>
-      ) : (
+      ) : !expanded ? (
+        collapsedMain
+      ) : null}
+      <div
+        id="sidebar-plan-usage-details"
+        hidden={!expanded}
+        className={expanded ? "flex flex-col gap-1.5" : undefined}
+      >
+        {expanded ? (
+          <>
+            <PlanUsageExpandedBody
+              snapshot={snapshot}
+              onMobileNavActiveClick={onMobileNavActiveClick}
+            />
+            <PlanUsageExpandedSmart
+              snapshot={snapshot}
+              nearAny={nearAny}
+              anyHard={anyHard}
+              scheduledEmpty={scheduledEmpty}
+              showCalmViewPlans={showCalmViewPlans}
+              onMobileNavActiveClick={onMobileNavActiveClick}
+            />
+          </>
+        ) : null}
+      </div>
+      {!expanded ? (
         <div className="flex flex-col gap-1.5">
-          {collapsedMain}
           <PlanUsageCollapsedSmart
             snapshot={snapshot}
             nearAny={nearAny}
@@ -608,7 +599,7 @@ export function PlanUsageSidebar({
             onMobileNavActiveClick={onMobileNavActiveClick}
           />
         </div>
-      )}
+      ) : null}
     </div>
   );
 }
