@@ -7,6 +7,10 @@ import {
 } from "~/features/analytics/data/analytics-quality.server";
 import { clearAnalyticsHistory } from "~/features/analytics/data/clear-history.server";
 import {
+  collectRecentPublicationInventory,
+  readRecentPublicationInventory,
+} from "~/features/analytics/data/post-analytics-store.server";
+import {
   savedFindingPreference,
   saveFindingPreference,
 } from "~/features/analytics/data/weekly-review-store.server";
@@ -84,6 +88,9 @@ describe.skipIf(
     const user = await prisma.user.create({
       data: { npub: `analytics-quality-${crypto.randomUUID()}` },
     });
+    const freeUser = await prisma.user.create({
+      data: { npub: `analytics-quality-free-${crypto.randomUUID()}` },
+    });
     try {
       await prisma.plan.upsert({
         where: { id: "creator" },
@@ -103,6 +110,22 @@ describe.skipIf(
       });
       const queue = await prisma.queueType.create({
         data: { userId: user.id, name: "quality fixture", scheduleConfig: {} },
+      });
+      const freeQueue = await prisma.queueType.create({
+        data: {
+          userId: freeUser.id,
+          name: "free quality fixture",
+          scheduleConfig: {},
+        },
+      });
+      await prisma.post.create({
+        data: {
+          userId: freeUser.id,
+          queueTypeId: freeQueue.id,
+          nostrEventId: "f".repeat(64),
+          publishedAt: yesterday,
+          currentState: "PUBLISHED",
+        },
       });
       for (const [index, delay] of [15, 16, -1, null].entries()) {
         const nostrEventId = String(index).repeat(64);
@@ -169,12 +192,15 @@ describe.skipIf(
         notChecked: 1,
         indexMiss: 1,
       });
+      expect(await readRecentPublicationInventory([], now)).toEqual([]);
+      await collectRecentPublicationInventory([user.id], now);
       expect((await pruneMobileVitals(now)).count).toBe(1);
     } finally {
       await prisma.analyticsMobileVitalBucket.deleteMany({
         where: { day: { gte: expired, lte: now } },
       });
       await prisma.user.delete({ where: { id: user.id } });
+      await prisma.user.delete({ where: { id: freeUser.id } });
     }
   });
 });

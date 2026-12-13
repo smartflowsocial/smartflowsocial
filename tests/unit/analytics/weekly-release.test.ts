@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { pruneMobileVitals } from "~/features/analytics/data/analytics-quality.server";
 import { listTrackedContentPreviews } from "~/features/analytics/data/content-catalog.server";
 import { listWeeklyArchives } from "~/features/analytics/data/weekly-archive.server";
 import {
@@ -10,6 +11,9 @@ import {
   getAnalyticsUser,
   listDueWeeklyAnalytics,
   listPreviousWeeklyReviews,
+  pruneWeeklyAnalyticsHistory,
+  savedFindingPreference,
+  saveFindingPreference,
   saveWeeklyReview,
   storeWeeklyFinding,
 } from "~/features/analytics/data/weekly-review-store.server";
@@ -22,7 +26,9 @@ import { recoverWeeklyHistory } from "~/features/analytics/weekly-history.server
 import {
   loadAnalyticsTrends,
   loadWeeklyReview,
+  pruneAnalyticsHistory,
   sweepWeeklyAnalytics,
+  updateWeeklyReview,
 } from "~/features/analytics/weekly-review.server";
 import {
   earlierWeeklyWindows,
@@ -34,6 +40,9 @@ import { isSubscriptionActiveForGating } from "~/features/payments";
 
 vi.mock("~/features/analytics/audience-history.server", () => ({
   captureFollowerObservation: vi.fn(),
+}));
+vi.mock("~/features/analytics/data/analytics-quality.server", () => ({
+  pruneMobileVitals: vi.fn(),
 }));
 vi.mock("~/features/analytics/engagement-calendar.server", () => ({
   captureEngagementHistory: vi.fn(),
@@ -140,6 +149,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(listWeeklyArchives).mockResolvedValue([]);
   vi.mocked(listPreviousWeeklyReviews).mockResolvedValue([]);
+  vi.mocked(savedFindingPreference).mockResolvedValue(false);
   vi.mocked(getAnalyticsUser).mockResolvedValue({
     npub: pubkey,
     timezone: "UTC",
@@ -373,6 +383,98 @@ describe("retained analytics release paths", () => {
         label: prior.label,
       },
     });
+  });
+
+  it("records the selected preference only for the current paid review and choice order", async () => {
+    const root = "c".repeat(64);
+    const row = await findWeeklyReview("user", current, null, true);
+    if (!row) throw new Error("expected weekly evidence fixture");
+    vi.mocked(findWeeklyReview).mockResolvedValue({
+      ...row,
+      evidence: {
+        ...body(current),
+        conversations: {
+          status: "covered",
+          count: 1,
+          items: [
+            {
+              id: "1".repeat(64),
+              actor: "2".repeat(64),
+              root,
+              parent: root,
+              at: current.start + 1,
+              excerpt: "Reply",
+              parent_excerpt: "Thread",
+            },
+          ],
+        },
+        support: {
+          status: "covered",
+          count: 2,
+          items: ["3", "4"].map((id, index) => ({
+            id: id.repeat(64),
+            at: current.end - 2 + index,
+            target: "profile",
+            target_id: "",
+            sats: 4,
+          })),
+        },
+      },
+    });
+    const replyFocus = { ...account, focus: "conversations" as const };
+    const page = await loadWeeklyReview(
+      "user",
+      replyFocus,
+      new URLSearchParams(),
+      now
+    );
+    const [first, second] = page.comparison?.choices ?? [];
+    if (!first || !second)
+      throw new Error("expected different goal and recency candidates");
+    expect(page.lead?.id).toBe(root);
+    expect(page.recency).toBe("support");
+    const vote = new FormData();
+    vote.set("intent", "finding-preference");
+    vote.set("review", "current-review");
+    vote.set("focus", replyFocus.focus);
+    vote.set("first", first.id);
+    vote.set("second", second.id);
+    vote.set("choice", "support");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(now);
+    try {
+      expect(
+        await updateWeeklyReview("user", { ...replyFocus, paid: false }, vote)
+      ).toBe(false);
+      vote.set("first", second.id);
+      expect(await updateWeeklyReview("user", replyFocus, vote)).toBe(false);
+      vote.set("first", first.id);
+      vote.set("review", "previous-review");
+      expect(await updateWeeklyReview("user", replyFocus, vote)).toBe(false);
+      expect(saveFindingPreference).not.toHaveBeenCalled();
+      vote.set("review", "current-review");
+      vi.mocked(saveFindingPreference).mockResolvedValueOnce(true);
+      expect(await updateWeeklyReview("user", replyFocus, vote)).toBe(true);
+      expect(saveFindingPreference).toHaveBeenCalledExactlyOnceWith({
+        userId: "user",
+        window: current,
+        reviewId: "current-review",
+        decision: { revision: row.revision, focus: replyFocus.focus, rule: 1 },
+        shownFirst: first.id === root ? "goal" : "recency",
+        preferred: "recency",
+      });
+      vi.mocked(savedFindingPreference).mockResolvedValueOnce(true);
+      expect(await updateWeeklyReview("user", replyFocus, vote)).toBe(true);
+      expect(saveFindingPreference).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("expires mobile buckets alongside the weekly Analytics retention job", async () => {
+    await pruneAnalyticsHistory(now);
+    expect(pruneMobileVitals).toHaveBeenCalledExactlyOnceWith(now);
+    expect(pruneWeeklyAnalyticsHistory).toHaveBeenCalledOnce();
   });
 
   it("dates changes to comparable totals and suppresses a weaker indexed result", async () => {
