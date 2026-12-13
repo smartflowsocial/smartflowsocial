@@ -275,6 +275,42 @@ describe("retained analytics release paths", () => {
     });
   });
 
+  it("passes the repeat participation summary to Overview without contributor rows", async () => {
+    const row = await findWeeklyReview("user", current, null, true);
+    if (!row) throw new Error("expected weekly evidence fixture");
+    const id = (value: number) => value.toString(16).padStart(64, "0");
+    const items = Array.from({ length: 10 }, (_, index) =>
+      Array.from({ length: index < 5 ? 2 : 1 }, (_unused, day) => ({
+        id: id(100 + index * 2 + day),
+        actor: id(200 + index),
+        root: id(300 + day),
+        parent: id(300 + day),
+        at: current.start + day * 86400 + index,
+        excerpt: "Public reply",
+        parent_excerpt: "Creator post",
+      }))
+    ).flat();
+    vi.mocked(findWeeklyReview).mockImplementation(async (_id, window) =>
+      window.start === current.start
+        ? {
+            ...row,
+            evidence: {
+              ...body(current),
+              conversations: { status: "covered", count: items.length, items },
+            },
+          }
+        : null
+    );
+    const report = await loadWeeklyReview(
+      "user",
+      account,
+      new URLSearchParams(),
+      now
+    );
+    expect(report.repeatAccounts).toEqual({ active: 10, regular: 5 });
+    expect(report.repliers).toBeNull();
+  });
+
   it("keeps whole-thread totals and public goal progress separate from the pinned week", async () => {
     const root = "c".repeat(64);
     const goal = "d".repeat(64);
