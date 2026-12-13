@@ -34,7 +34,7 @@ type Pair = z.infer<typeof pair>;
 type Evidence = z.infer<typeof evidence>;
 
 const PAIRS_PER_REQUEST = 50;
-const MAX_CHECKED_PAIRS = 2_000;
+export const MAX_CHECKED_PAIRS = 2_000;
 const DECISION_DEADLINE_MS = 8_000;
 const READ_TIMEOUT_MS = 2_000;
 const MAX_IN_FLIGHT = 4;
@@ -191,7 +191,7 @@ export class RelationshipEvidencePending extends Error {
         break;
       case "checkpoint_retry_limit":
         message =
-          "The background check used its full retry budget and some local relationships remain unknown. Narrow the giveaway scope or wait for the attempt to expire before starting again.";
+          "This check used its full retry budget and some local relationships remain unknown. Narrow the scope or wait for the attempt to expire before starting again.";
         break;
       case "checkpoint_expired":
         message =
@@ -199,7 +199,7 @@ export class RelationshipEvidencePending extends Error {
         break;
       case "checkpoint_conflict":
         message =
-          "The giveaway changed during eligibility verification. Refresh the giveaway and retry.";
+          "The draft changed during eligibility verification. Refresh the draft and retry.";
         break;
       case "backend_unavailable":
         message =

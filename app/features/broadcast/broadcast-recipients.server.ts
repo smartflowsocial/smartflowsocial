@@ -10,7 +10,10 @@ import {
   applySuppressionAndSelf,
   resolveAudiencePubkeys,
 } from "~/features/broadcast/broadcast-resolve.server";
-import { RelationshipEvidencePending } from "~/features/nostr/relationship-evidence.server";
+import {
+  durableFollowVerificationEnabled,
+  RelationshipEvidencePending,
+} from "~/features/nostr/relationship-evidence.server";
 import { exceedsCap } from "~/features/payments/entitlements/deployment-mode";
 import { getUserById } from "~/features/user";
 import { prisma } from "~/lib/prisma.server";
@@ -22,6 +25,7 @@ import {
   MSG_CAMPAIGN_NOT_FOUND,
   MSG_FOLLOWERS_AUDIENCE_REMOVED,
 } from "./broadcast-actions-shared.server";
+import { verifyCustomBroadcastAudience } from "./broadcast-audience-checkpoint.server";
 
 export async function resolveRecipientsForCampaign(
   userId: string,
@@ -141,7 +145,7 @@ export async function resolveRecipientsForCampaign(
 }
 
 /** Resolve the same local selection for the draft and at the send boundary.
- * No recipients are persisted by this read. */
+ * This can persist evidence, but it does not persist recipients. */
 export async function readCampaignRecipientSelection(
   campaign: BroadcastCampaign,
   senderHex: string
@@ -168,11 +172,22 @@ export async function readCampaignRecipientSelection(
     evaluatedCount,
     unknownCount,
     issue,
+    decision,
     excludedNonFollowers = 0,
   } = await resolveAudiencePubkeys({
     audienceType: campaign.audienceType,
     customLines: campaign.customNpubLines,
     senderPubkeyHex: senderHex.toLowerCase(),
+    ...(campaign.audienceType === "CUSTOM" && durableFollowVerificationEnabled()
+      ? {
+          checkCustom: (owner, keys) =>
+            verifyCustomBroadcastAudience(campaign, owner, keys),
+        }
+      : {}),
+  }).catch((error: unknown) => {
+    if (error instanceof RelationshipEvidencePending)
+      throw new BroadcastActionError(error.message, "GRAPH_CACHE");
+    throw error;
   });
 
   if (graphFetchFailed) {
@@ -294,5 +309,6 @@ export async function readCampaignRecipientSelection(
     excludedNonFollowers,
     excludedRecentMessaged,
     excludedPriorBroadcast,
+    decision,
   };
 }
