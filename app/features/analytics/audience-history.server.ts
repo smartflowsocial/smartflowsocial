@@ -7,7 +7,10 @@ import { saveFollowerObservation } from "./data/follower-history.server";
 const publicSummary = z.object({
   pubkey: z.string(),
   partial: z.boolean().optional(),
-  stats: z.object({ follower_count: z.int().nonnegative().max(2_147_483_647) }),
+  stats: z.object({
+    follower_count: z.int().nonnegative().max(2_147_483_647),
+    availability: z.enum(["ready", "pending", "unknown"]).optional(),
+  }),
 });
 
 export async function captureFollowerObservation(
@@ -24,9 +27,11 @@ export async function captureFollowerObservation(
   );
   if (!result.success || result.data.pubkey !== pubkey || result.data.partial)
     return;
-  await saveFollowerObservation(
-    userId,
-    result.data.stats.follower_count,
-    checkedAt
-  );
+  const { availability, follower_count: count } = result.data.stats;
+  // Older backends can emit zero for a missing stats row. A positive legacy
+  // count already identifies a stored value. Only a ready projection can
+  // provide new zero observations with the same confidence.
+  if (availability !== "ready" && (availability !== undefined || count === 0))
+    return;
+  await saveFollowerObservation(userId, count, checkedAt);
 }

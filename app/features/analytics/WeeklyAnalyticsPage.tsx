@@ -917,7 +917,8 @@ function IndexedFollowers({ data }: { data: WeeklyReviewView }) {
               {new Intl.NumberFormat(undefined, {
                 signDisplay: "exceptZero",
               }).format(latest.count - first.count)}{" "}
-              since {formatTime(data, new Date(first.checkedAt))}
+              in the indexed count since{" "}
+              {formatTime(data, new Date(first.checkedAt))}
             </p>
           ) : null}
           <details>
