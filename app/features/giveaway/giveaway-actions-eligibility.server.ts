@@ -230,7 +230,9 @@ export async function getEligibleParticipantsForGiveaway(
     eventsForSelection,
     userId,
     userWithDefaults,
-    { filters, verifyFollowers }
+    filters
+      ? { filters, ...(verifyFollowers ? { verifyFollowers } : {}) }
+      : undefined
   );
   return { relatedEvents: processed, decision };
 }
