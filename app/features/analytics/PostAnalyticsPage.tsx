@@ -26,6 +26,7 @@ import {
 } from "./milestones";
 import { latestAgeCheckpoints } from "./post-age";
 import { CorrectionTime, PostAgeCurve } from "./PostAgeCurve";
+import { WorkActivityHistory } from "./WorkActivityHistory";
 
 function kindLabel(kind: number): string {
   if (kind === 1) return "Note";
@@ -363,6 +364,10 @@ export function PostAnalyticsPage({ data }: { data: PostAnalyticsPageData }) {
             ) : null}
           </div>
           <LifetimeTotals note={data.history.latest} />
+          <WorkActivityHistory
+            data={data.history.workActivity}
+            eventId={data.history.nostrEventId}
+          />
           <PublicBookmarks bookmarks={data.history.publicBookmarks} />
           {data.collectionActive && data.history.latest.status !== "missing" ? (
             <ContentReactionBreakdown
