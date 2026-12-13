@@ -46,7 +46,7 @@ export function ContentOpportunities({
             </p>
             <AnalyticsLink
               className="text-link focus-ring inline-flex min-h-11 items-center gap-1 text-sm font-medium"
-              to={`/dashboard/analytics?view=content&event=${item.eventId}`}
+              to={`/dashboard/analytics?view=content&event=${item.eventId}&compareAge=24&compareMetric=reposts`}
               restoreFocusOnBack={`overview-opportunity-${item.eventId}`}
             >
               Review post <ArrowRight size={14} aria-hidden />

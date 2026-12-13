@@ -1,3 +1,4 @@
+import type { AnalyticsContentCheckpoint } from "@prisma/client";
 import { z } from "zod";
 
 import { prisma } from "~/lib/prisma.server";
@@ -128,6 +129,23 @@ export async function loadContentCheckpoints(
     orderBy: [{ publishedAt: "desc" }, { eventId: "asc" }, { hours: "asc" }],
     take: 303,
   });
+  return readMilestones(rows);
+}
+
+export async function loadFollowUpCheckpoints(
+  userId: string,
+  pubkey: string,
+  eventIds: string[]
+) {
+  if (!eventIds.length) return [];
+  return readMilestones(
+    await prisma.analyticsContentCheckpoint.findMany({
+      where: { userId, pubkey, eventId: { in: eventIds } },
+    })
+  );
+}
+
+function readMilestones(rows: AnalyticsContentCheckpoint[]): Milestone[] {
   return rows.flatMap((row) => {
     const counts = checkpointCounts.safeParse(row.counts).data;
     if (!counts || (row.hours !== 1 && row.hours !== 24 && row.hours !== 168))
@@ -158,7 +176,9 @@ export function mergeContentCheckpoints(saved: Milestone[], live: Milestone[]) {
     const previous = byAge.get(key);
     if (
       !previous ||
-      Date.parse(point.captured_at) >= Date.parse(previous.captured_at)
+      (point.covered && !previous.covered) ||
+      (point.covered === previous.covered &&
+        Date.parse(point.captured_at) >= Date.parse(previous.captured_at))
     ) {
       byAge.set(key, point);
     }
