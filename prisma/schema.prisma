@@ -93,6 +93,7 @@ model User {
   analyticsFindingPreferences AnalyticsFindingPreference[]
   analyticsFollowerObservations AnalyticsFollowerObservation[]
   analyticsFollowUps AnalyticsFollowUp[]
+  analyticsOpportunityPreferences AnalyticsOpportunityPreference[]
   hashTagPresets HashTagPreset[]
   longFormPosts  LongFormPost[]
   Payment        Payment[]
@@ -1925,6 +1926,17 @@ model AnalyticsFollowerObservation {
 
   @@id([userId, day])
   @@index([day])
+}
+
+model AnalyticsOpportunityPreference {
+  userId       String
+  pubkey       String
+  sourcePostId String
+  hiddenUntil  DateTime?
+  changedAt    DateTime
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, pubkey, sourcePostId])
 }
 
 model AnalyticsFollowUp {

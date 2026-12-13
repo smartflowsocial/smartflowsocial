@@ -116,6 +116,20 @@ async function* exportHistory(userId: string) {
   );
 
   yield* records(
+    "opportunity-preference",
+    (
+      id: { userId: string; pubkey: string; sourcePostId: string } | undefined
+    ) =>
+      prisma.analyticsOpportunityPreference.findMany({
+        ...page,
+        orderBy: [{ pubkey: "asc" }, { sourcePostId: "asc" }],
+        cursor: id ? { userId_pubkey_sourcePostId: id } : undefined,
+        skip: id ? 1 : 0,
+      }),
+    ({ pubkey, sourcePostId }) => ({ userId, pubkey, sourcePostId })
+  );
+
+  yield* records(
     "engagement-day",
     (id: (WeekCursor & { metric: string }) | undefined) =>
       prisma.analyticsEngagementDay.findMany({

@@ -31,6 +31,12 @@ export async function loadContentOpportunities(
         AND p."currentState"='PUBLISHED' AND p."postKind"='POST' AND p."isRecyclable"
         AND NOT p.repost AND NOT p."isQuotedPost"
         AND NOT EXISTS (
+          SELECT 1 FROM "AnalyticsOpportunityPreference" preference
+          WHERE preference."userId"=a."userId" AND preference.pubkey=a.pubkey
+            AND preference."sourcePostId"=coalesce(root."originalId",p.id)
+            AND (preference."hiddenUntil" IS NULL OR preference."hiddenUntil">${now})
+        )
+        AND NOT EXISTS (
           SELECT 1 FROM "PostReuse" r JOIN "Post" copy ON copy.id=r."copyId"
           WHERE r."originalId"=coalesce(root."originalId",p.id) AND copy."userId"=a."userId"
             AND (copy."currentState" IN ('DRAFT','SCHEDULED','PUBLISHING')

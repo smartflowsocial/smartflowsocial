@@ -42,6 +42,7 @@ import { loadContentPatterns } from "~/features/analytics/content-patterns.serve
 import { loadConversationActivity } from "~/features/analytics/conversations-activity.server";
 import { clearAnalyticsHistory } from "~/features/analytics/data/clear-history.server";
 import { loadAnalyticsHistory } from "~/features/analytics/data/history.server";
+import { changeOpportunityPreference } from "~/features/analytics/data/opportunity-preferences.server";
 import { loadEngagementCalendar } from "~/features/analytics/engagement-calendar.server";
 import { loadFollowerActivity } from "~/features/analytics/follower-activity.server";
 import { loadFollowerTrends } from "~/features/analytics/follower-trends.server";
@@ -55,6 +56,7 @@ import { loadResurfacedConversations } from "~/features/analytics/resurfaced-con
 import { collectViewerPostAnalytics } from "~/features/analytics/run-sweep.server";
 import { loadSeriesParticipation } from "~/features/analytics/series-participation.server";
 import { loadShareTimeline } from "~/features/analytics/share-timeline.server";
+import { readShareWindow } from "~/features/analytics/share-window";
 import {
   recoverWeeklyHistory,
   type WeeklyRecovery,
@@ -155,6 +157,8 @@ export async function loader({ request, url }: LoaderFunctionArgs) {
   };
   const selected = url.searchParams.get("event")?.trim() ?? null;
   if (view === "shares") {
+    const hours = readShareWindow(search.get("hours"));
+    const comparison = search.get("compare");
     const window = period?.window ?? weeklyWindow(account.timezone, now);
     return {
       ...paidViews,
@@ -163,8 +167,13 @@ export async function loader({ request, url }: LoaderFunctionArgs) {
           account.pubkey,
           selected,
           window.start,
-          window.end
+          window.end,
+          hours,
+          comparison
         ),
+        hours,
+        comparison,
+        eventId: selected,
         timezone: window.timezone,
         label: window.label,
       },
@@ -360,6 +369,23 @@ export const action = withCSRFProtection(
     if (!account?.paid)
       throw new Response("Paid Analytics required", { status: 403 });
     const form = await request.formData();
+    const intent = form.get("intent");
+    if (
+      intent === "snooze-opportunity" ||
+      intent === "dismiss-opportunity" ||
+      intent === "restore-opportunity"
+    ) {
+      const changed = await changeOpportunityPreference(
+        userId,
+        account.pubkey,
+        form,
+        new Date()
+      );
+      return Response.json(
+        { opportunity: changed },
+        { status: changed ? 200 : 409 }
+      );
+    }
     if (form.get("intent") === "recover-history") {
       const now = new Date();
       return {
