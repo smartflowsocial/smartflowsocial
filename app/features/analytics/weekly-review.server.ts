@@ -17,8 +17,10 @@ import { buildContentPreview } from "./content-preview";
 import { pruneMobileVitals } from "./data/analytics-quality.server";
 import { listTrackedContentPreviews } from "./data/content-catalog.server";
 import { saveContentCheckpoints } from "./data/content-checkpoints.server";
+import { loadContentOpportunities } from "./data/content-opportunities.server";
 import { readFollowerHistory } from "./data/follower-history.server";
 import { savePublishingWeek } from "./data/publishing-history.server";
+import { readQueuePerformance } from "./data/queue-performance.server";
 import { listWeeklyArchives } from "./data/weekly-archive.server";
 import {
   findWeeklyReview,
@@ -43,6 +45,7 @@ import {
   readAnalyticsThread,
   readAnalyticsZapGoal,
 } from "./nostr-detail.server";
+import { topRepliers } from "./top-repliers";
 import {
   keepsWeeklyCoverage,
   readWeeklyProvenance,
@@ -72,6 +75,12 @@ import {
   loadWeeklyParticipation,
   readParticipationLookback,
 } from "./weekly-participation.server";
+import {
+  collectRecentPerformance,
+  collectWeeklyPerformance,
+  loadWeeklyPerformance,
+  pruneBasicPerformance,
+} from "./weekly-performance.server";
 import {
   isFocus,
   supportByWork,
@@ -186,6 +195,11 @@ async function refreshWeeklyReview(
     account.paid && background
       ? capturePaidHistory(userId, account, window, now)
       : null;
+  const performanceCapture = (
+    background
+      ? collectRecentPerformance(userId, account, window)
+      : collectWeeklyPerformance(userId, account, window, 1800)
+  ).catch(() => logWarning("Weekly performance check failed", { userId }));
   try {
     const { evidence: data, status } = await readWeeklyEvidence(
       account.pubkey,
@@ -242,7 +256,7 @@ async function refreshWeeklyReview(
       error: error instanceof Error ? error.message : String(error),
     });
   } finally {
-    await paidHistory;
+    await Promise.all([paidHistory, performanceCapture]);
     recordWeeklyRefresh(
       account.paid,
       saved,
@@ -299,6 +313,7 @@ export async function pruneAnalyticsHistory(now = new Date()) {
       new Date(now.getTime() - RETENTION_MS - 8 * REFRESH_MAX_AGE_MS)
     ),
     pruneMobileVitals(now),
+    pruneBasicPerformance(new Date(+now - RETENTION_MS)),
   ]);
 }
 
@@ -345,6 +360,7 @@ export async function loadBasicAnalytics(
 ) {
   const window = weeklyWindow(account.timezone, now);
   const stored = await findCurrentWeeklyReview(userId, account, window, now);
+  const performance = await loadWeeklyPerformance(userId, account, window);
   const basic = basicSchema.safeParse(stored?.evidence);
   // A recent paid snapshot can supply the free aggregates after a downgrade.
   const previous = basic.success
@@ -364,6 +380,7 @@ export async function loadBasicAnalytics(
   return {
     window,
     totals,
+    performance,
     firstReviewTiming:
       !totals ||
       (totals.conversations === "pending" && totals.support === "pending")
@@ -579,6 +596,26 @@ export async function loadWeeklyReview(
     Math.min(40, Number.parseInt(search.get("page") ?? "", 10) || 1)
   );
   const isHistorical = window.start < currentWindow.start;
+  const [performance, queuePerformance, opportunities] =
+    detail === null && !search.has("review")
+      ? await Promise.all([
+          loadWeeklyPerformance(userId, account, window),
+          readQueuePerformance(
+            userId,
+            account.pubkey,
+            new Date(window.start * 1000),
+            new Date(window.end * 1000),
+            now
+          ),
+          isHistorical
+            ? []
+            : loadContentOpportunities(userId, account.pubkey, now),
+        ])
+      : [null, [], []];
+  const repliers =
+    data && (detail === "audience" || detail === null)
+      ? topRepliers(data, window)
+      : null;
   const lookback = parseParticipationLookback(search.get("lookback"));
   const [hidden, past, archives, previous] = await Promise.all([
     data ? listWeeklyDismissals(userId, window.start) : [],
@@ -700,6 +737,12 @@ export async function loadWeeklyReview(
   return {
     window,
     dates: weeklyDates(window),
+    performance,
+    queuePerformance,
+    opportunities,
+    overviewTotals: detail === null && data ? weeklyTotals(data, window) : null,
+    regularRepliers: repliers?.regular ?? null,
+    repliers: detail === "audience" ? repliers : null,
     archivedAt: archive?.checkedAt ?? null,
     isHistorical,
     history: past.map((row) => ({

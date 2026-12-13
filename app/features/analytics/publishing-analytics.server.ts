@@ -1,13 +1,15 @@
 import { analyticsRange } from "./analytics-range.server";
 import { readPublishingEvidence } from "./data/publishing-analytics.server";
 import { readPublishingDelivery } from "./data/publishing-delivery.server";
+import { readQueuePerformance } from "./data/queue-performance.server";
 import { deliveryOutcomes, deliveryPageSize } from "./publishing-delivery";
 
 export async function loadPublishingAnalytics(
   userId: string,
   timezone: string | null,
   params: URLSearchParams,
-  now = new Date()
+  now = new Date(),
+  pubkey?: string
 ) {
   const range = analyticsRange(timezone, params, now);
   const queue = params.get("deliveryQueue");
@@ -26,7 +28,7 @@ export async function loadPublishingAnalytics(
     outcome,
     page,
   };
-  const [evidence, delivery] = await Promise.all([
+  const [evidence, delivery, queuePerformance] = await Promise.all([
     readPublishingEvidence(userId, range.start, range.end),
     readPublishingDelivery({
       userId,
@@ -35,6 +37,9 @@ export async function loadPublishingAnalytics(
       now,
       ...filter,
     }),
+    pubkey
+      ? readQueuePerformance(userId, pubkey, range.start, range.end, now)
+      : [],
   ]);
   return {
     from: range.from,
@@ -42,6 +47,7 @@ export async function loadPublishingAnalytics(
     timezone: range.timezone,
     error: range.error,
     ...evidence,
+    queuePerformance,
     delivery: { ...delivery, ...filter, checkedAt: now.toISOString() },
   };
 }
