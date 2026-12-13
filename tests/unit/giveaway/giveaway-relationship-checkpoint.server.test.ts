@@ -169,6 +169,23 @@ describe("giveaway relationship checkpoint", () => {
     expect(persisted).toBeNull();
   });
 
+  it("never authorizes an invalid owner, malformed candidate or abandoned workflow", async () => {
+    await expect(
+      verifyGiveawayParticipants(giveaway, "invalid", [key(1)])
+    ).rejects.toMatchObject({ issue: { reason: "invalid_owner" } });
+    await expect(
+      verifyGiveawayParticipants(giveaway, owner, ["invalid"])
+    ).rejects.toMatchObject({ issue: { reason: "verification_incomplete" } });
+    await expect(
+      verifyGiveawayParticipants(giveaway, owner, [owner])
+    ).resolves.toMatchObject({ asOf: null, followers: new Set() });
+    repo.readGiveawayRelationshipCheckpoint.mockResolvedValueOnce(undefined);
+    await expect(
+      verifyGiveawayParticipants(giveaway, owner, [key(1)])
+    ).rejects.toMatchObject({ issue: { reason: "checkpoint_conflict" } });
+    expect(wire.readFollowWitnessStep).not.toHaveBeenCalled();
+  });
+
   it("refuses ambiguous workflow or checkpoint revisions and oversized inputs", async () => {
     repo.saveGiveawayRelationshipCheckpoint.mockResolvedValueOnce(false);
     await expect(
