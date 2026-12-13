@@ -37,10 +37,14 @@ const formatter = new Intl.NumberFormat();
 const zapSeriesLabel = "Sats in zap receipts by day";
 const replyNoun = "direct reply";
 const repliesNoun = "direct replies";
-const focusOptions = [
-  ["highlights", "Weekly highlights"],
+const familyOptions = [
   ["conversations", "Conversations"],
   ["support", "Support"],
+] as const;
+const focusOptions = [
+  ["highlights", "Weekly highlights"],
+  ...familyOptions,
+  ["distribution", "Grow distribution"],
 ] as const;
 
 function measure(value: number, singular: string, plural = `${singular}s`) {
@@ -434,8 +438,7 @@ function EvidenceLinks({ data }: { data: WeeklyReviewView }) {
       aria-label="Explore weekly analytics"
       className="grid gap-3 sm:grid-cols-3"
     >
-      {focusOptions.slice(1).map(([family, title]) => {
-        if (family === "highlights") return null;
+      {familyOptions.map(([family, title]) => {
         const support = family === "support";
         const detail = support
           ? data.sats === null
@@ -1351,7 +1354,14 @@ export function WeeklyAnalyticsPage({ data }: { data: WeeklyReviewView }) {
               days: data.overviewTotals?.replyDays,
               covered: data.conversations === "covered",
             }}
-            regularRepliers={data.regularRepliers}
+            repeatAccounts={
+              data.repliers
+                ? {
+                    active: data.repliers.count,
+                    regular: data.repliers.regular,
+                  }
+                : null
+            }
             goal={data.focus}
           />
           <ContentOpportunities
