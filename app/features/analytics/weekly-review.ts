@@ -1,12 +1,16 @@
 import type { WeeklyProvenance } from "./weekly-coverage";
 
-export type Focus = "highlights" | "conversations" | "support";
-export type Family = Exclude<Focus, "highlights">;
+export type Family = "conversations" | "support";
+export const weeklyFocusOptions = [
+  "highlights",
+  "conversations",
+  "support",
+  "distribution",
+] as const;
+export type Focus = (typeof weeklyFocusOptions)[number];
 
 export function isFocus(value: unknown): value is Focus {
-  return (
-    value === "highlights" || value === "conversations" || value === "support"
-  );
+  return weeklyFocusOptions.some((focus) => focus === value);
 }
 
 export interface Reply {
