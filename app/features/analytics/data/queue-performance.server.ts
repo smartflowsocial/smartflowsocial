@@ -1,3 +1,4 @@
+import { forecastRecurringQueueOpening } from "~/features/posts/scheduling/services/schedulers";
 import { prisma } from "~/lib/prisma.server";
 
 export async function readQueuePerformance(
@@ -5,7 +6,8 @@ export async function readQueuePerformance(
   pubkey: string,
   start: Date,
   end: Date,
-  now: Date
+  now: Date,
+  timezone: string
 ) {
   const rows = await prisma.$queryRaw<
     Array<{
@@ -19,6 +21,10 @@ export async function readQueuePerformance(
       reposts: number | null;
       scheduled: number;
       nextScheduled: Date | null;
+      scheduleType: string | null;
+      scheduleConfig: unknown;
+      occupied: Date[];
+      held: number;
       historicalName: string | null;
       legacy: number;
       recycled: number;
@@ -66,14 +72,22 @@ export async function readQueuePerformance(
           FILTER (WHERE covered) AS reposts
       FROM eligible GROUP BY queue,format
     ), scheduled AS (
-      SELECT queue,count(*)::int AS scheduled,min(slot) AS next
+      SELECT queue,
+        count(*) FILTER (WHERE occupied AND slot>=${now})::int AS scheduled,
+        min(slot) FILTER (WHERE occupied AND slot>=${now}) AS next,
+        count(*) FILTER (WHERE held)::int AS held,
+        array_agg(slot) FILTER (WHERE occupied AND slot>=${now} AND slot<${new Date(+now + 8 * 86_400_000)}) AS occupied
       FROM (
-        SELECT "queueTypeId" AS queue,"scheduledAtUtc" AS slot FROM "Post"
-        WHERE "userId"=${userId} AND "currentState"='SCHEDULED' AND "queueHoldStatus"='NONE'
+        SELECT "queueTypeId" AS queue,"scheduledAtUtc" AS slot,
+          "queueHoldStatus"='NONE' AND "currentState" IN ('SCHEDULED','PUBLISHING') AS occupied,
+          "queueHoldStatus"<>'NONE' AND "currentState" IN ('DRAFT','SCHEDULED') AS held
+        FROM "Post" WHERE "userId"=${userId} AND "currentState" IN ('DRAFT','SCHEDULED','PUBLISHING')
         UNION ALL
-        SELECT "queueTypeId" AS queue,"scheduledAtUtc" AS slot FROM "LongFormPost"
-        WHERE "userId"=${userId} AND "currentState"='SCHEDULED' AND "queueHoldStatus"='NONE'
-      ) inventory WHERE slot>=${now} GROUP BY queue
+        SELECT "queueTypeId" AS queue,"scheduledAtUtc" AS slot,
+          "queueHoldStatus"='NONE' AND "currentState" IN ('SCHEDULED','PUBLISHING') AS occupied,
+          "queueHoldStatus"<>'NONE' AND "currentState" IN ('DRAFT','SCHEDULED') AS held
+        FROM "LongFormPost" WHERE "userId"=${userId} AND "currentState" IN ('DRAFT','SCHEDULED','PUBLISHING')
+      ) inventory WHERE queue IS NOT NULL GROUP BY queue
     )
     SELECT coalesce(q.id,r.queue) AS id,coalesce(q.name,n.name) AS name,
       coalesce(q."isEnabled" AND q.status='ACTIVE',false) AS active,n.name AS "historicalName",
@@ -81,17 +95,43 @@ export async function readQueuePerformance(
       coalesce(r.legacy,0) AS legacy,coalesce(r.recycled,0) AS recycled,
       CASE WHEN r.measured>=10 THEN r.interactions END AS interactions,
       CASE WHEN r.measured>=10 THEN r.reposts END AS reposts,
-      coalesce(s.scheduled,0) AS scheduled,s.next AS "nextScheduled"
+      coalesce(s.scheduled,0) AS scheduled,s.next AS "nextScheduled",
+      q."scheduleType",q."scheduleConfig",coalesce(s.held,0) AS held,
+      coalesce(s.occupied,ARRAY[]::timestamp[]) AS occupied
     FROM (SELECT * FROM "QueueType" WHERE "userId"=${userId}) q
     FULL JOIN results r ON r.queue=q.id LEFT JOIN scheduled s ON s.queue=q.id
     LEFT JOIN names n ON n.queue=coalesce(q.id,r.queue)
     WHERE q.status<>'ARCHIVED' OR r.published>0
     ORDER BY r.published DESC NULLS LAST,q.name,r.format NULLS LAST
   `;
-  return rows.map(({ nextScheduled, ...row }) => ({
-    ...row,
-    nextScheduled: nextScheduled?.toISOString() ?? null,
-  }));
+  const forecasts = new Map<
+    string,
+    ReturnType<typeof forecastRecurringQueueOpening>
+  >();
+  return rows.map(
+    ({ nextScheduled, scheduleType, scheduleConfig, occupied, ...row }) => {
+      if (row.active && !forecasts.has(row.id)) {
+        forecasts.set(
+          row.id,
+          forecastRecurringQueueOpening({
+            scheduleType,
+            scheduleConfig,
+            userTimezone: timezone,
+            userId,
+            now,
+            occupied,
+          })
+        );
+      }
+      const forecast = forecasts.get(row.id);
+      return {
+        ...row,
+        nextScheduled: nextScheduled?.toISOString() ?? null,
+        opening: forecast?.next?.toISOString() ?? null,
+        recurringSchedule: forecast != null,
+      };
+    }
+  );
 }
 
 export type QueuePerformanceRow = Awaited<

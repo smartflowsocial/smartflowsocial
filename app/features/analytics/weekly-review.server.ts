@@ -606,7 +606,8 @@ export async function loadWeeklyReview(
             account.pubkey,
             new Date(window.start * 1000),
             new Date(window.end * 1000),
-            now
+            now,
+            window.timezone
           ),
           isHistorical
             ? []

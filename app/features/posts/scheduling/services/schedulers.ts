@@ -649,6 +649,63 @@ async function calculateWeeklySlotsSchedule(
   );
 }
 
+export function forecastRecurringQueueOpening({
+  scheduleType,
+  scheduleConfig,
+  userTimezone,
+  userId,
+  now,
+  occupied,
+}: {
+  scheduleType: string | null;
+  scheduleConfig: unknown;
+  userTimezone: string;
+  userId: string;
+  now: Date;
+  occupied: Date[];
+}) {
+  const local = fromDate(now, userTimezone);
+  const end = addDays(local, 7).epochMilliseconds;
+  const fixed =
+    scheduleType === "FIXED_SLOTS" && isFixedSlotsScheduleConfig(scheduleConfig)
+      ? parseAndSortSlots(scheduleConfig.slots, userId)
+      : [];
+  const weekly =
+    scheduleType === "WEEKLY_SLOTS" &&
+    isWeeklySlotsScheduleConfig(scheduleConfig)
+      ? parseWeeklySlots(scheduleConfig.weeklySlots, userId)
+      : [];
+  if (!fixed.length && !weekly.length) return null;
+
+  // Keep the scheduler's DST handling and match at the minute precision of slots.
+  const occupiedMinutes = new Set(
+    occupied.map((slot) => Math.floor(+slot / 60_000))
+  );
+  const localDates = Array.from({ length: 8 }, (_, offset) =>
+    addDays(local, offset)
+  );
+  const candidates = localDates.flatMap((day) => {
+    const slots = fixed.length
+      ? fixed
+      : weekly.filter(
+          (slot) => toTemporalWeekday(slot.dayOfWeek) === day.dayOfWeek
+        );
+    const date = toDate(day);
+    return slots.map(({ hours, minutes }) =>
+      createSlotInUserTimezone(hours, minutes, date, userTimezone, userId, now)
+    );
+  });
+  const available = candidates
+    .filter(
+      (slot) =>
+        +slot > +now &&
+        +slot <= end &&
+        !occupiedMinutes.has(Math.floor(+slot / 60_000))
+    )
+    .sort((a, b) => +a - +b);
+  return { next: available[0] ?? null };
+}
+
 export async function calculateNextScheduleTime({
   queueType,
   userId,
