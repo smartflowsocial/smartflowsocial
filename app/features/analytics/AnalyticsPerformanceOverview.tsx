@@ -11,7 +11,7 @@ import {
   type PerformanceMetric,
 } from "./weekly-performance";
 import type { WeeklyPerformanceView } from "./weekly-performance.server";
-import type { ReviewWindow } from "./weekly-review";
+import type { Focus, ReviewWindow } from "./weekly-review";
 
 const names = {
   posts: "Notes published",
@@ -47,6 +47,7 @@ export function AnalyticsPerformanceOverview({
   support,
   replies,
   regularRepliers,
+  goal = "highlights",
 }: {
   data: WeeklyPerformanceView;
   paid: boolean;
@@ -59,6 +60,7 @@ export function AnalyticsPerformanceOverview({
   };
   replies: { value: Value; days?: Value[] | null; covered: boolean };
   regularRepliers?: number | null;
+  goal?: Focus;
 }) {
   const [picked, setPicked] = useState<Metric | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
@@ -74,21 +76,27 @@ export function AnalyticsPerformanceOverview({
     posts: totals?.posts.value ?? null,
     interactions: totals?.interactions.value ?? null,
     reactions: totals?.reactions.value ?? null,
-    replies: totals?.replies.value ?? replies.value,
+    replies: totals ? totals.replies.value : replies.value,
     reposts: totals?.reposts.value ?? null,
     sats: support.sats,
   };
   const metric =
     picked ??
+    (goal === "support" && support.sats !== null ? "sats" : null) ??
+    (goal === "conversations" && metrics.replies !== null ? "replies" : null) ??
     performanceMetrics.find(
       (key) => key !== "posts" && metrics[key] !== null
     ) ??
     (metrics.sats !== null ? "sats" : "interactions");
   const values =
     metric === "sats"
-      ? support.days
-      : metric === "replies" && totals?.replies.value == null
-        ? replies.days
+      ? support.days?.map((value) =>
+          support.covered || value !== 0 ? value : null
+        )
+      : metric === "replies" && !data
+        ? replies.days?.map((value) =>
+            replies.covered || value !== 0 ? value : null
+          )
         : data?.days.map((day) => day[metric]);
   const previous =
     data?.previous && isPerformanceMetric(metric)
@@ -112,7 +120,7 @@ export function AnalyticsPerformanceOverview({
   const covered =
     metric === "sats"
       ? support.covered
-      : metric === "replies" && totals?.replies.value == null
+      : metric === "replies" && !data
         ? replies.covered
         : totals?.[metric]?.covered === true;
   const availableDays = values?.filter((value) => value !== null).length ?? 0;
@@ -190,6 +198,14 @@ export function AnalyticsPerformanceOverview({
               {show(regularRepliers)} accounts replied across posts and days{" "}
               <ArrowRight size={14} aria-hidden />
             </AnalyticsLink>
+          ) : null}
+          {value !== null ? (
+            <a
+              href="#analytics-engagement-heading"
+              className="text-link focus-ring inline-flex min-h-11 w-fit items-center gap-2 text-sm font-medium"
+            >
+              Explore the daily breakdown <ArrowRight size={14} aria-hidden />
+            </a>
           ) : null}
         </section>
         <section

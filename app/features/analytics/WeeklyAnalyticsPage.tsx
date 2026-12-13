@@ -1319,9 +1319,12 @@ function WeeklyReviewStatus({ data }: { data: WeeklyReviewView }) {
 
 export function WeeklyAnalyticsPage({ data }: { data: WeeklyReviewView }) {
   const undo = useFetcher();
+  const [evidenceOpen, setEvidenceOpen] = useState(false);
   return (
     <div className="text-text mx-auto flex w-full max-w-6xl min-w-0 flex-col gap-4 px-4 py-6 wrap-anywhere sm:gap-5">
-      {data.isHistorical ? null : <ReviewExposure data={data} />}
+      {!data.isHistorical && (data.detail || evidenceOpen) ? (
+        <ReviewExposure data={data} />
+      ) : null}
       <PageHeader
         title="Analytics"
         subtitle={`Weekly review · ${data.window.label} · ${data.window.timezone}`}
@@ -1333,7 +1336,7 @@ export function WeeklyAnalyticsPage({ data }: { data: WeeklyReviewView }) {
       ) : (
         <>
           <AnalyticsPerformanceOverview
-            key={data.window.start}
+            key={`${data.window.start}-${data.focus}`}
             data={data.performance}
             paid
             window={data.window}
@@ -1349,6 +1352,16 @@ export function WeeklyAnalyticsPage({ data }: { data: WeeklyReviewView }) {
               covered: data.conversations === "covered",
             }}
             regularRepliers={data.regularRepliers}
+            goal={data.focus}
+          />
+          <ContentOpportunities
+            items={data.opportunities}
+            timezone={data.window.timezone}
+          />
+          <QueuePerformance
+            rows={data.queuePerformance}
+            timezone={data.window.timezone}
+            overview
           />
           {data.isHistorical ? (
             <Link
@@ -1360,73 +1373,73 @@ export function WeeklyAnalyticsPage({ data }: { data: WeeklyReviewView }) {
           ) : (
             <FocusControl data={data} />
           )}
-          {data.lead ? (
-            <LeadInsight data={data} lead={data.lead} />
-          ) : (
-            <WeeklyReviewStatus data={data} />
-          )}
-          <WeeklyCorrection data={data} />
-          <ContentOpportunities
-            items={data.opportunities}
-            timezone={data.window.timezone}
-          />
-          <QueuePerformance
-            rows={data.queuePerformance}
-            timezone={data.window.timezone}
-            overview
-          />
-          <EvidenceLinks data={data} />
-          <WeeklyCoverageDetails totals={data} provenance={data.provenance} />
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <AnalyticsLink
-              className="text-link focus-ring inline-flex min-h-11 items-center gap-2 text-sm font-medium"
-              to={`${ANALYTICS_PATH}?view=trends`}
-            >
-              Account trends <ArrowRight size={16} aria-hidden />
-            </AnalyticsLink>
-            <AnalyticsLink
-              className="text-link focus-ring inline-flex min-h-11 items-center gap-2 text-sm font-medium"
-              to={`${ANALYTICS_PATH}?view=engagement`}
-            >
-              Engagement over time <ArrowRight size={16} aria-hidden />
-            </AnalyticsLink>
-            <AnalyticsLink
-              className="text-link focus-ring inline-flex min-h-11 items-center gap-2 text-sm font-medium"
-              to={`${ANALYTICS_PATH}?view=content`}
-              viewTransition
-            >
-              Content and post history <ArrowRight aria-hidden size={16} />
-            </AnalyticsLink>
-            <AnalyticsLink
-              className="text-link focus-ring inline-flex min-h-11 items-center gap-2 text-sm font-medium"
-              to="/dashboard/analytics?view=publishing"
-            >
-              Publishing &amp; distribution <ArrowRight aria-hidden size={16} />
-            </AnalyticsLink>
-            <AnalyticsLink
-              className="text-link focus-ring inline-flex min-h-11 items-center gap-2 text-sm font-medium"
-              to="/dashboard/analytics?view=patterns"
-            >
-              Topics &amp; timing <ArrowRight aria-hidden size={16} />
-            </AnalyticsLink>
-            {data.isHistorical ? null : (
-              <ReviewFeedback key={data.lead?.id} data={data} />
+          <details
+            className="border-border space-y-3 rounded-xl border p-4"
+            onToggle={(event) => setEvidenceOpen(event.currentTarget.open)}
+          >
+            <summary className="focus-ring min-h-11 cursor-pointer py-2 font-medium">
+              Weekly evidence and history
+            </summary>
+            {data.lead ? (
+              <LeadInsight data={data} lead={data.lead} />
+            ) : (
+              <WeeklyReviewStatus data={data} />
             )}
-            {!data.isHistorical && data.hasHidden ? (
-              <undo.Form method="post">
-                <Button
-                  type="submit"
-                  variant="outline"
-                  name="intent"
-                  value="restore"
-                  className="min-h-11"
-                >
-                  Restore hidden findings
-                </Button>
-              </undo.Form>
-            ) : null}
-          </div>
-          <PreviousWeeklyReviews data={data} />
+            <WeeklyCorrection data={data} />
+            <EvidenceLinks data={data} />
+            <WeeklyCoverageDetails totals={data} provenance={data.provenance} />
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <AnalyticsLink
+                className="text-link focus-ring inline-flex min-h-11 items-center gap-2 text-sm font-medium"
+                to={`${ANALYTICS_PATH}?view=trends`}
+              >
+                Account trends <ArrowRight size={16} aria-hidden />
+              </AnalyticsLink>
+              <AnalyticsLink
+                className="text-link focus-ring inline-flex min-h-11 items-center gap-2 text-sm font-medium"
+                to={`${ANALYTICS_PATH}?view=engagement`}
+              >
+                Engagement over time <ArrowRight size={16} aria-hidden />
+              </AnalyticsLink>
+              <AnalyticsLink
+                className="text-link focus-ring inline-flex min-h-11 items-center gap-2 text-sm font-medium"
+                to={`${ANALYTICS_PATH}?view=content`}
+                viewTransition
+              >
+                Content and post history <ArrowRight aria-hidden size={16} />
+              </AnalyticsLink>
+              <AnalyticsLink
+                className="text-link focus-ring inline-flex min-h-11 items-center gap-2 text-sm font-medium"
+                to="/dashboard/analytics?view=publishing"
+              >
+                Publishing &amp; distribution{" "}
+                <ArrowRight aria-hidden size={16} />
+              </AnalyticsLink>
+              <AnalyticsLink
+                className="text-link focus-ring inline-flex min-h-11 items-center gap-2 text-sm font-medium"
+                to="/dashboard/analytics?view=patterns"
+              >
+                Topics &amp; timing <ArrowRight aria-hidden size={16} />
+              </AnalyticsLink>
+              {data.isHistorical ? null : (
+                <ReviewFeedback key={data.lead?.id} data={data} />
+              )}
+              {!data.isHistorical && data.hasHidden ? (
+                <undo.Form method="post">
+                  <Button
+                    type="submit"
+                    variant="outline"
+                    name="intent"
+                    value="restore"
+                    className="min-h-11"
+                  >
+                    Restore hidden findings
+                  </Button>
+                </undo.Form>
+              ) : null}
+            </div>
+            <PreviousWeeklyReviews data={data} />
+          </details>
         </>
       )}
     </div>
