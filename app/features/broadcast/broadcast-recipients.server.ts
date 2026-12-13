@@ -80,20 +80,13 @@ export async function resolveRecipientsForCampaign(
   }
 
   await prisma.$transaction(async (tx) => {
-    await tx.broadcastRecipient.deleteMany({ where: { campaignId } });
-    const data: Prisma.BroadcastRecipientCreateManyInput[] = included.map(
-      (recipientPubkey) => ({
-        campaignId,
-        recipientPubkey,
-        sourceType: campaign.audienceType,
-        status: BroadcastRecipientStatus.PENDING,
-      })
-    );
-    if (data.length) {
-      await tx.broadcastRecipient.createMany({ data });
-    }
-    await tx.broadcastCampaign.update({
-      where: { id: campaignId },
+    const updated = await tx.broadcastCampaign.updateMany({
+      where: {
+        id: campaign.id,
+        userId: campaign.userId,
+        status: campaign.status,
+        updatedAt: campaign.updatedAt,
+      },
       data: {
         totalRecipients: included.length,
         suppressedCount,
@@ -107,6 +100,24 @@ export async function resolveRecipientsForCampaign(
             : BroadcastCampaignStatus.DRAFT,
       },
     });
+    if (updated.count !== 1) {
+      throw new BroadcastActionError(
+        "The draft changed while checking the audience. Refresh the draft and resolve the recipients again.",
+        "GRAPH_CACHE"
+      );
+    }
+    await tx.broadcastRecipient.deleteMany({ where: { campaignId } });
+    const data: Prisma.BroadcastRecipientCreateManyInput[] = included.map(
+      (recipientPubkey) => ({
+        campaignId,
+        recipientPubkey,
+        sourceType: campaign.audienceType,
+        status: BroadcastRecipientStatus.PENDING,
+      })
+    );
+    if (data.length) {
+      await tx.broadcastRecipient.createMany({ data });
+    }
   });
 
   await appendBroadcastEventLog({

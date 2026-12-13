@@ -11,7 +11,7 @@ const boundary = vi.hoisted(() => {
       createMany: vi.fn(),
     },
     broadcastCampaign: {
-      update: vi.fn(),
+      updateMany: vi.fn(),
     },
   };
   const prismaMock = {
@@ -97,6 +97,7 @@ function campaign(overrides?: Record<string, unknown>) {
     userId: "user-1",
     audienceType: "MUTUALS",
     status: BroadcastCampaignStatus.DRAFT,
+    updatedAt: new Date("2026-01-01T00:00:00Z"),
     customNpubLines: [] as string[],
     exclusionRulesJson: null,
     ...overrides,
@@ -122,7 +123,7 @@ describe("resolveRecipientsForCampaign", () => {
     vi.useRealTimers();
     tx.broadcastRecipient.deleteMany.mockReset();
     tx.broadcastRecipient.createMany.mockReset();
-    tx.broadcastCampaign.update.mockReset();
+    tx.broadcastCampaign.updateMany.mockReset();
     prismaMock.broadcastCampaign.findFirst.mockReset();
     prismaMock.broadcastSuppression.findMany.mockReset();
     prismaMock.broadcastRecipient.findMany.mockReset();
@@ -152,8 +153,39 @@ describe("resolveRecipientsForCampaign", () => {
     });
     tx.broadcastRecipient.deleteMany.mockResolvedValue({ count: 0 });
     tx.broadcastRecipient.createMany.mockResolvedValue({ count: 1 });
-    tx.broadcastCampaign.update.mockResolvedValue({ id: "camp-1" });
+    tx.broadcastCampaign.updateMany.mockResolvedValue({ count: 1 });
     prismaMock.broadcastEventLog.create.mockResolvedValue({ id: "log-1" });
+  });
+
+  it("preserves the persisted recipient set when the draft changes during graph verification", async () => {
+    prismaMock.broadcastCampaign.findFirst.mockResolvedValue(
+      campaign({ audienceType: "CUSTOM", customNpubLines: [HEX_A] })
+    );
+    graph.checkAudienceMembership.mockResolvedValue(
+      outcome([HEX_A], [HEX_A], false)
+    );
+    tx.broadcastCampaign.updateMany.mockResolvedValueOnce({ count: 0 });
+    const error = await captureBroadcastActionError(
+      resolveRecipientsForCampaign("user-1", "camp-1")
+    );
+    expect(error.code).toBe("GRAPH_CACHE");
+    expect(tx.broadcastRecipient.deleteMany).not.toHaveBeenCalled();
+    expect(tx.broadcastRecipient.createMany).not.toHaveBeenCalled();
+  });
+
+  it("never persists a capped mutual roster as a complete audience", async () => {
+    prismaMock.broadcastCampaign.findFirst.mockResolvedValue(campaign());
+    graph.readLocalAudienceRoster.mockResolvedValue({
+      pubkeys: [HEX_A],
+      complete: false,
+      issue: { reason: "roster_limit", limit: 1000 },
+    });
+    const error = await captureBroadcastActionError(
+      resolveRecipientsForCampaign("user-1", "camp-1")
+    );
+    expect(error.code).toBe("GRAPH_CACHE");
+    expect(error.message).toContain("1000-account snapshot limit");
+    expect(prismaMock.$transaction).not.toHaveBeenCalled();
   });
 
   it("rejects a missing npub, missing campaign, removed audience, locked state, and bad pubkey", async () => {
@@ -242,8 +274,13 @@ describe("resolveRecipientsForCampaign", () => {
         },
       ],
     });
-    expect(tx.broadcastCampaign.update).toHaveBeenCalledWith({
-      where: { id: "camp-1" },
+    expect(tx.broadcastCampaign.updateMany).toHaveBeenCalledWith({
+      where: {
+        id: "camp-1",
+        userId: "user-1",
+        status: BroadcastCampaignStatus.AWAITING_SIGNATURE,
+        updatedAt: new Date("2026-01-01T00:00:00Z"),
+      },
       data: {
         totalRecipients: 1,
         suppressedCount: 0,
