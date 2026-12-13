@@ -14,6 +14,7 @@ import {
 } from "~/features/analytics/analytics-range.server";
 import { AnalyticsCohortPage } from "~/features/analytics/AnalyticsCohortPage";
 import { AnalyticsComparePage } from "~/features/analytics/AnalyticsComparePage";
+import { AnalyticsContentPerformancePage } from "~/features/analytics/AnalyticsContentPerformancePage";
 import { AnalyticsConversationsPage } from "~/features/analytics/AnalyticsConversationsPage";
 import { AnalyticsEngagementPage } from "~/features/analytics/AnalyticsEngagementPage";
 import { AnalyticsFollowerActivityPage } from "~/features/analytics/AnalyticsFollowerActivityPage";
@@ -44,6 +45,7 @@ import { createAnalyticsFollowUp } from "~/features/analytics/content-insights.s
 import { loadContentPatterns } from "~/features/analytics/content-patterns.server";
 import { loadConversationActivity } from "~/features/analytics/conversations-activity.server";
 import { clearAnalyticsHistory } from "~/features/analytics/data/clear-history.server";
+import { loadContentPerformancePatterns } from "~/features/analytics/data/content-performance-patterns.server";
 import { loadFollowUpReport } from "~/features/analytics/data/follow-up-report.server";
 import { loadFollowerActivityArchive } from "~/features/analytics/data/follower-activity-archive.server";
 import { loadAnalyticsHistory } from "~/features/analytics/data/history.server";
@@ -127,6 +129,7 @@ export async function loader({ request, url }: LoaderFunctionArgs) {
     trends: null,
     history: null,
     patterns: null,
+    contentPerformance: null,
     polls: null,
     publishing: null,
     publishingHistory: null,
@@ -317,6 +320,18 @@ export async function loader({ request, url }: LoaderFunctionArgs) {
         account.pubkey,
         account.timezone,
         url.searchParams,
+        now
+      ),
+    };
+  }
+  if (view === "content-performance") {
+    return {
+      ...paidViews,
+      contentPerformance: await loadContentPerformancePatterns(
+        userId,
+        account.pubkey,
+        account.timezone,
+        search,
         now
       ),
     };
@@ -634,6 +649,8 @@ function AnalyticsView({
   if (data.shares) return <AnalyticsShareTimelinePage {...data.shares} />;
   if (data.engagement)
     return <AnalyticsEngagementPage data={data.engagement} />;
+  if (data.contentPerformance)
+    return <AnalyticsContentPerformancePage data={data.contentPerformance} />;
   if (data.patterns) return <AnalyticsPatternsPage data={data.patterns} />;
   if (data.polls)
     return (
