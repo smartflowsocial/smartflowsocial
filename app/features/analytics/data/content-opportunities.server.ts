@@ -2,6 +2,7 @@ import { prisma } from "~/lib/prisma.server";
 
 import { readContentPreviews } from "../content-preview.server";
 
+import { decliningReuseComparison } from "./declining-reuses.server";
 import {
   opportunityWindows,
   registerOpportunities,
@@ -58,9 +59,20 @@ export async function loadContentOpportunities(
             AND (copy."currentState" IN ('DRAFT','SCHEDULED','PUBLISHING')
               OR copy."queueHoldStatus"<>'NONE' OR copy."publishedAt">${cooldown})
         )
+        AND NOT EXISTS (
+          SELECT 1 FROM "Post" share
+          WHERE share."userId"=a."userId" AND share.repost AND share."currentState"='PUBLISHED'
+            AND share."publishedAt">${cooldown}
+            AND (share."repostOfPostId"=coalesce(root."originalId",p.id) OR EXISTS (
+              SELECT 1 FROM "PostReuse" child
+              WHERE child."originalId"=coalesce(root."originalId",p.id) AND child."copyId"=share."repostOfPostId"
+            ))
+        )
       ORDER BY seasonal DESC,a."publishedAt" DESC,a."eventId"
       LIMIT 100
-    ), compared AS (
+    ), candidate_roots AS MATERIALIZED (
+      SELECT DISTINCT original FROM eligible
+    ), ${decliningReuseComparison(userId, pubkey)}, compared AS (
       SELECT e.*,prior.median,prior.upper,prior.peers
       FROM eligible e
       CROSS JOIN LATERAL (
@@ -73,6 +85,7 @@ export async function loadContentOpportunities(
           AND a."publishedAt">=e."publishedAt"-interval '90 days'
       ) prior
       WHERE prior.peers>=10 AND e.reposts>prior.upper AND e.reposts-prior.median>=3
+        AND NOT EXISTS (SELECT 1 FROM rested WHERE rested.original=e.original)
     ), best AS (
       SELECT DISTINCT ON (original) * FROM compared
       ORDER BY original,seasonal DESC,reposts-median DESC,"eventId"

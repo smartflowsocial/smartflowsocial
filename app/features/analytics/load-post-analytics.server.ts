@@ -33,6 +33,7 @@ import {
   saveContentCheckpoints,
 } from "./data/content-checkpoints.server";
 import { loadContentOpportunities } from "./data/content-opportunities.server";
+import { loadDecliningReuses } from "./data/declining-reuses.server";
 import {
   listPerformanceLatest,
   listPerformanceObservations,
@@ -95,6 +96,7 @@ export interface PostAnalyticsPageData {
   ideas: Awaited<ReturnType<typeof loadContentIdeas>>;
   risingTopics: Awaited<ReturnType<typeof loadRisingContentTopics>>;
   archiveIdeas: Awaited<ReturnType<typeof loadContentOpportunities>>;
+  resting: Awaited<ReturnType<typeof loadDecliningReuses>>;
   timezone: string;
   showIdeas: boolean;
   selectionMissing: boolean;
@@ -229,6 +231,7 @@ export async function loadPostAnalyticsPage(args: {
     ideas,
     risingTopics,
     archiveIdeas,
+    resting,
   ] = await Promise.all([
     listContentPage(
       args.userId,
@@ -251,6 +254,7 @@ export async function loadPostAnalyticsPage(args: {
           args.timezone ?? null
         )
       : [],
+    args.ideasPubkey ? loadDecliningReuses(args.userId, args.ideasPubkey) : [],
   ]);
   const notes = page.slice(0, CONTENT_PAGE_SIZE);
   const previews = args.pubkey
@@ -381,9 +385,13 @@ export async function loadPostAnalyticsPage(args: {
     dateError: range?.error ?? null,
     queues,
     hasMore: page.length > CONTENT_PAGE_SIZE,
-    ideas,
+    ideas:
+      ideas?.filter(
+        (idea) => !resting.some((row) => row.events.includes(idea.event_id))
+      ) ?? null,
     risingTopics,
     archiveIdeas,
+    resting: resting.slice(0, 5),
     timezone: args.timezone ?? "UTC",
     showIdeas: Boolean(args.ideasPubkey),
     selectionMissing: Boolean(args.selectedEventId && !selected),
