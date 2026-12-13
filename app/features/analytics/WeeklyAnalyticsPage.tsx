@@ -734,6 +734,36 @@ function WeeklyEvidencePage({
               lookback={data.lookback}
             />
           ) : null}
+          {data.publicSupporters.length ? (
+            <section
+              className="border-border bg-surface space-y-3 rounded-xl border p-4"
+              aria-labelledby="public-support-ranking"
+            >
+              <h3 id="public-support-ranking" className="text-h3">
+                Recorded public supporters
+              </h3>
+              <p className="text-text-secondary text-sm">
+                Ranked by sats in indexed receipts with a verified public sender
+                and known target.
+              </p>
+              <ol className="divide-border divide-y">
+                {data.publicSupporters.map((person) => (
+                  <li
+                    key={person.actor}
+                    className="flex flex-wrap items-baseline justify-between gap-2 py-2 text-sm"
+                  >
+                    <span className="font-medium">
+                      {formatNpubShort(person.actor)}
+                    </span>
+                    <span className="text-text-secondary tabular-nums">
+                      {measure(person.sats, "sat")} ·{" "}
+                      {measure(person.receipts, "receipt")}
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            </section>
+          ) : null}
           <WeeklySupportWorks data={data} />
           <Link
             className="text-link focus-ring inline-flex min-h-11 items-center gap-2 text-sm"
@@ -1354,14 +1384,7 @@ export function WeeklyAnalyticsPage({ data }: { data: WeeklyReviewView }) {
               days: data.overviewTotals?.replyDays,
               covered: data.conversations === "covered",
             }}
-            repeatAccounts={
-              data.repliers
-                ? {
-                    active: data.repliers.count,
-                    regular: data.repliers.regular,
-                  }
-                : null
-            }
+            repeatAccounts={data.repeatAccounts}
             goal={data.focus}
           />
           <ContentOpportunities
