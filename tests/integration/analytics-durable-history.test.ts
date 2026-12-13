@@ -6,6 +6,7 @@ import {
   saveContentCheckpoints,
 } from "~/features/analytics/data/content-checkpoints.server";
 import {
+  pruneAudienceObservations,
   readAudienceObservations,
   saveAudienceObservation,
   saveFollowerObservation,
@@ -312,6 +313,72 @@ describe.skipIf(
       await prisma.user.deleteMany({
         where: { id: { in: [owner.id, other.id] } },
       });
+    }
+  });
+  it("expires only bounded old v1 rows, skips a concurrent lock and keeps legacy history", async () => {
+    const owner = await prisma.user.create({
+      data: { npub: `retention-owner-${crypto.randomUUID()}` },
+    });
+    const cutoff = new Date("2025-02-01T00:00:00Z");
+    const day = (date: number) => new Date(Date.UTC(2025, 0, date));
+    const audience = (version: string, value: Date) => ({
+      userId: owner.id,
+      version,
+      day: value,
+      checkedAt: value,
+      observed: { status: "ready", count: 0 },
+      qualified: { status: "pending" },
+    });
+    const v1 = "local-audience-v1";
+    try {
+      await prisma.analyticsAudienceObservation.createMany({
+        data: [
+          audience(v1, day(1)),
+          audience(v1, day(2)),
+          audience(v1, day(3)),
+          audience(v1, cutoff),
+          audience("local-audience-future", day(1)),
+        ],
+      });
+      await saveFollowerObservation(owner.id, 123, day(1));
+
+      // Keep the first expired candidate locked while the worker claims its batch.
+      await prisma.$transaction(async (lockingTx) => {
+        await lockingTx.$queryRaw`
+          SELECT 1 FROM "AnalyticsAudienceObservation"
+          WHERE "userId" = ${owner.id} AND "version" = ${v1} AND "day" = '2025-01-01'
+          FOR UPDATE
+        `;
+        expect(await pruneAudienceObservations(cutoff, 2)).toBe(1);
+      });
+
+      const remainingV1 = await prisma.analyticsAudienceObservation.findMany({
+        where: { userId: owner.id, version: v1 },
+        orderBy: { day: "asc" },
+        select: { day: true },
+      });
+      expect(remainingV1.map(({ day }) => day)).toEqual([
+        day(1),
+        day(3),
+        cutoff,
+      ]);
+
+      expect(await pruneAudienceObservations(cutoff, 1)).toBe(1);
+      expect(await pruneAudienceObservations(cutoff, 1)).toBe(1);
+      expect(await pruneAudienceObservations(cutoff, 1)).toBe(0);
+      expect(
+        await prisma.analyticsAudienceObservation.count({
+          where: { userId: owner.id },
+        })
+      ).toBe(2);
+      expect(
+        await prisma.analyticsFollowerObservation.findFirst({
+          where: { userId: owner.id },
+          select: { count: true },
+        })
+      ).toEqual({ count: 123 });
+    } finally {
+      await prisma.user.delete({ where: { id: owner.id } });
     }
   });
 });

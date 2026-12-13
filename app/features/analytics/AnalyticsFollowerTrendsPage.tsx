@@ -103,7 +103,7 @@ function VersionedAudienceHistory({
       </p>
       {points.length === 0 ? (
         <p className="text-muted text-sm">
-          No versioned audience checks in this period.
+          No saved versioned audience checks in this period.
         </p>
       ) : (
         <div className="overflow-x-auto">

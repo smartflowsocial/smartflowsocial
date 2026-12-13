@@ -1906,6 +1906,7 @@ model AnalyticsAudienceObservation {
   user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@id([userId, version, day])
+  @@index([version, day, userId])
 }
 
 model AnalyticsFollowUp {

@@ -51,6 +51,8 @@ interface EnvConfig {
   NOSTRMASH_API_TOKEN?: string;
   /** Capture the additive local-audience-v1 history. Disabled by default. */
   ANALYTICS_VERSIONED_AUDIENCE_ENABLED?: string;
+  /** UTC days of local-audience-v1 history to retain. Unset or 0 disables expiry. */
+  ANALYTICS_VERSIONED_AUDIENCE_RETENTION_DAYS?: string;
   /**
    * How often (minutes) the worker snapshots paid-profile post analytics.
    * Defaults to 60. Set to "0" to disable. GET/POST `/cron/post-analytics`
@@ -326,6 +328,7 @@ function addOptionalConfig(config: EnvConfig): void {
     "NOSTR_READ_TIMEOUT_MS",
     "NOSTRMASH_API_TOKEN",
     "ANALYTICS_VERSIONED_AUDIENCE_ENABLED",
+    "ANALYTICS_VERSIONED_AUDIENCE_RETENTION_DAYS",
     "POST_ANALYTICS_INTERVAL_MINUTES",
     "POST_ANALYTICS_BATCH_SIZE",
     "POST_ANALYTICS_CONCURRENCY",

@@ -72,6 +72,38 @@ export function readAudienceObservations(
   });
 }
 
+// Claim only the bounded oldest slice. An account deletion or another worker
+// can hold a row lock without causing an unbounded walk through expired rows.
+export async function pruneAudienceObservations(before: Date, limit: number) {
+  const cutoffDay = before.toISOString().slice(0, 10);
+  return prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SET LOCAL statement_timeout = '2s'`;
+    await tx.$executeRaw`SET LOCAL lock_timeout = '100ms'`;
+    return tx.$executeRaw`
+      WITH candidates AS MATERIALIZED (
+        SELECT "userId", "version", "day"
+        FROM "AnalyticsAudienceObservation"
+        WHERE "version" = ${audienceObservationVersion}
+          AND "day" < ${cutoffDay}::date
+        ORDER BY "day", "userId"
+        LIMIT ${limit}
+      ),
+      claimed AS (
+        SELECT observation."userId", observation."version", observation."day"
+        FROM candidates
+        JOIN "AnalyticsAudienceObservation" AS observation
+          USING ("userId", "version", "day")
+        FOR UPDATE OF observation SKIP LOCKED
+      )
+      DELETE FROM "AnalyticsAudienceObservation" AS observation
+      USING claimed
+      WHERE observation."userId" = claimed."userId"
+        AND observation."version" = claimed."version"
+        AND observation."day" = claimed."day"
+    `;
+  });
+}
+
 export function readFollowerObservations(
   userId: string,
   start: Date,
