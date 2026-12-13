@@ -355,7 +355,10 @@ export async function finalizeBroadcastCampaign(
         );
       }
     }
-    if (campaign.audienceType === "CUSTOM")
+    if (
+      campaign.audienceType === "CUSTOM" ||
+      campaign.audienceType === "MUTUALS"
+    )
       await clearBroadcastAudienceCheckpoint(tx, campaign.id);
     await tx.outboxEvent.create({
       data: {
@@ -424,7 +427,10 @@ export async function cancelBroadcastCampaign(
         cancelledAt: new Date(),
       },
     });
-    if (campaign.audienceType === "CUSTOM")
+    if (
+      campaign.audienceType === "CUSTOM" ||
+      campaign.audienceType === "MUTUALS"
+    )
       await clearBroadcastAudienceCheckpoint(tx, campaignId);
   });
   await appendBroadcastEventLog({

@@ -3,6 +3,7 @@ import type { BroadcastAudienceType } from "@prisma/client";
 import {
   checkAudienceMembership,
   readLocalAudienceRoster,
+  RelationshipEvidencePending,
   type RelationshipIssue,
 } from "~/features/nostr/relationship-evidence.server";
 import { nostrAdapter } from "~/lib/nostr-adapter.server";
@@ -51,6 +52,11 @@ export async function resolveAudiencePubkeys(input: {
   customLines: string[];
   senderPubkeyHex: string;
   checkCustom?: (owner: string, keys: string[]) => Promise<CustomMembership>;
+  checkMutual?: (owner: string) => Promise<{
+    pubkeys: string[];
+    evaluatedCount: number;
+    decision: NonNullable<CustomMembership["decision"]>;
+  }>;
 }): Promise<{
   pubkeys: string[];
   invalidCustom: number;
@@ -77,6 +83,24 @@ export async function resolveAudiencePubkeys(input: {
       ...(membership.issue ? { issue: membership.issue } : {}),
       ...(membership.decision ? { decision: membership.decision } : {}),
     };
+  }
+  if (input.audienceType === "MUTUALS" && input.checkMutual) {
+    try {
+      return {
+        ...(await input.checkMutual(owner)),
+        invalidCustom: 0,
+        unknownCount: 0,
+        graphFetchFailed: false,
+      };
+    } catch (error) {
+      // Older compatible deployments can still serve the original bounded
+      // verified snapshot. An incomplete result remains ineligible to send.
+      if (
+        !(error instanceof RelationshipEvidencePending) ||
+        error.issue?.reason !== "unsupported_backend"
+      )
+        throw error;
+    }
   }
   const direction =
     input.audienceType === "FOLLOWING"

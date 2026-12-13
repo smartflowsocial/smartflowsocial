@@ -1023,10 +1023,14 @@ Read in `app/lib/env.server.ts` and not given their own section above.
 ---
 
 The optional server-only `NOSTRMASH_RELATIONSHIP_WITNESS_TOKEN` enables resumable relationship
-verification for explicit giveaway participants. The application and outbox worker must use the same
-NostrMash deployment and token. Leave it unset until NostrMash witness revalidation, both
-SmartFlowSocial migrations for checkpoint storage and outbox constraints, and the customer
-eligibility rollout have been approved.
+verification for explicit giveaway participants and for Custom and Mutuals broadcasts. The
+application and outbox worker must use the same NostrMash deployment and token. Leave it unset until
+the corresponding NostrMash APIs, SmartFlowSocial checkpoint and outbox migrations, and the customer
+eligibility rollout have been approved. Resumable Mutuals additionally requires the native
+mutual-candidate API and complete-roster witness revalidation. Older compatible native backends
+still use their bounded verified mutual snapshot. Draft checkpoints use the existing private
+broadcast checkpoint. They are cleared on finalization, cancellation, deletion, or the next
+attempted resume after expiry.
 
 Durable broadcast dispatch requires the `20261213211000_broadcast_dispatch_outbox` migration and a
 worker that recognizes `BROADCAST_DISPATCH_REQUESTED`. Drain or replace older outbox workers before

@@ -83,16 +83,19 @@ When using custom audiences:
 
 ---
 
-A Custom list supports up to 2,000 distinct candidates for eligibility checks. A Mutuals roster
-supports up to 1,000 accounts in the local snapshot. Your plan may allow fewer final recipients. For
-a roster that exceeds the limit, use a smaller Custom list. Follow eligibility uses the current
-evidence in NostrMash’s locally indexed graph. Unresolved checks block sending until the full
-decision can be verified.
+A Custom list supports up to 2,000 distinct candidates for eligibility checks. A Mutuals roster uses
+evidence in NostrMash’s locally indexed graph. The original verified snapshot supports at most 1,000
+outgoing candidates. With resumable native verification, the limit is 2,000 outgoing candidates
+before checking reciprocity. Your plan and signing limits still apply to the final recipients. Use a
+smaller Custom list if the Mutuals roster exceeds the candidate limit.
 
-When native witness verification is configured, a Custom campaign can resume a partial relationship
-check for up to 30 minutes. Use **Resolve audience** again to continue a pending review. If the send
-step reports pending evidence or a changed audience, resolve and review the current recipients
-before signing again. The campaign sends only after you explicitly finalize a verified batch.
+When native witness verification is configured, a Custom or Mutuals campaign can resume a partial
+check for up to 30 minutes. Use **Resolve audience** again to continue a pending review. Mutuals
+progress follows one locally authoritative contact list and rechecks every reciprocal result,
+including known absences, before finalization. A missing or changed list can require a new check. If
+the send step reports pending evidence or a changed audience, resolve and review the current
+recipients before signing again. The campaign sends only after you explicitly finalize a verified
+batch.
 
 ## Review and Finalize
 
