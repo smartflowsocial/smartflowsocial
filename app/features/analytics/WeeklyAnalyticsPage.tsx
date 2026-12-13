@@ -332,7 +332,7 @@ function FindingPreference({ data }: { data: WeeklyReviewView }) {
               className="h-auto min-h-11 w-full min-w-0 flex-col items-start gap-1 px-3 py-2 text-start break-words whitespace-normal"
             >
               <span>{label}</span>
-              <span className="text-text-secondary line-clamp-2 w-full font-normal wrap-anywhere">
+              <span className="w-full font-normal wrap-anywhere">
                 {context}
               </span>
             </Button>
