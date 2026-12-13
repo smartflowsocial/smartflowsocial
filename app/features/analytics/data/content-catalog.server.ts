@@ -31,11 +31,18 @@ export function listTrackedContentPreviews(userId: string, eventIds: string[]) {
 }
 
 export function listContentQueues(userId: string) {
-  return prisma.queueType.findMany({
-    where: { userId },
-    select: { id: true, name: true },
-    orderBy: { name: "asc" },
-  });
+  return prisma.$queryRaw<Array<{ id: string; name: string }>>`
+    WITH current_queues AS (
+      SELECT id,name FROM "QueueType" WHERE "userId"=${userId}
+    ), former_queues AS (
+      SELECT DISTINCT ON (p."queueId") p."queueId" AS id,p."queueName" AS name
+      FROM "AnalyticsQueuePublication" p LEFT JOIN current_queues q ON q.id=p."queueId"
+      WHERE p."userId"=${userId} AND p."queueId" IS NOT NULL AND p."queueName" IS NOT NULL
+        AND q.id IS NULL
+      ORDER BY p."queueId",p."publishedAt" DESC,p."eventId"
+    )
+    SELECT * FROM current_queues UNION ALL SELECT * FROM former_queues ORDER BY name,id
+  `;
 }
 
 const sortColumns = {
@@ -64,10 +71,21 @@ export function listContentPage(
     LEFT JOIN "PostPerformanceLatest" p
       ON p."userId" = t."userId" AND p."nostrEventId" = t."nostrEventId" AND NOT p."missingFromIndex"
     LEFT JOIN "Post" post ON post.id = t."postId" AND post."userId" = t."userId"
+      ${
+        filters.queue
+          ? Prisma.sql`LEFT JOIN "AnalyticsQueuePublication" publication
+        ON publication."userId"=t."userId" AND publication."eventId"=t."nostrEventId"`
+          : Prisma.empty
+      }
     WHERE t."userId" = ${userId}
       ${search ? Prisma.sql`AND t."contentExcerpt" ILIKE ${search}` : Prisma.empty}
       ${filters.format ? Prisma.sql`AND t.kind = ${filters.format === "note" ? 1 : 30023}` : Prisma.empty}
-      ${filters.queue ? Prisma.sql`AND post."queueTypeId" = ${filters.queue}` : Prisma.empty}
+      ${
+        filters.queue
+          ? Prisma.sql`AND (CASE WHEN publication."eventId" IS NULL
+        THEN post."queueTypeId" ELSE publication."queueId" END) = ${filters.queue}`
+          : Prisma.empty
+      }
       ${range ? Prisma.sql`AND t."eventCreatedAt" >= ${range.start} AND t."eventCreatedAt" < ${range.end}` : Prisma.empty}
     ORDER BY ${sortColumns[filters.sort]} t."eventCreatedAt" ${order} NULLS LAST, t.id ASC
     LIMIT ${limit} OFFSET ${(filters.page - 1) * CONTENT_PAGE_SIZE}
