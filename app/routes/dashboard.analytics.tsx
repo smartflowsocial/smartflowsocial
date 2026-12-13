@@ -157,7 +157,7 @@ export async function loader({ request, url }: LoaderFunctionArgs) {
   const selected = url.searchParams.get("event")?.trim() ?? null;
   if (view === "shares") {
     const hours = readShareWindow(search.get("hours"));
-    const comparison = hours === 24 ? search.get("compare") : null;
+    const comparison = search.get("compare");
     const window = period?.window ?? weeklyWindow(account.timezone, now);
     return {
       ...paidViews,

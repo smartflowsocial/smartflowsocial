@@ -105,7 +105,7 @@ export function AnalyticsShareTimelinePage({
         Follow gains are account-wide observations with unknown referral
         sources.
       </p>
-      {eventId && (
+      {eventId ? (
         <nav aria-label="Time after sharing" className="flex flex-wrap gap-2">
           {shareWindows.map((value) => (
             <AnalyticsLink
@@ -123,13 +123,13 @@ export function AnalyticsShareTimelinePage({
             </AnalyticsLink>
           ))}
         </nav>
-      )}
-      {hours < 24 && (
+      ) : null}
+      {hours < 24 ? (
         <p className="text-text-secondary text-sm">
           Early activity in the first {hours === 1 ? "hour" : `${hours} hours`}{" "}
           after the share.
         </p>
-      )}
+      ) : null}
       {data?.outside_retention || data?.limited ? (
         <p className="text-text-secondary text-sm">
           {data.outside_retention
