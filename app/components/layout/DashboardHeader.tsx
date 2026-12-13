@@ -623,6 +623,7 @@ export default function Header({
   // error #418 which previously fired when the server rendered desktop
   // markup and the client hydrated with mobile markup.
   const isMobile = useIsMobile(1023);
+  const sidebarInert = isMobile && !mobileSidebarOpen;
   const mobileToggleRef = useRef<HTMLButtonElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const closeMobileNavigation = useCallback(() => {
@@ -668,7 +669,7 @@ export default function Header({
       <nav
         id="page-sidebar"
         aria-label="Main Sidebar Navigation"
-        inert={isMobile ? !mobileSidebarOpen : null}
+        inert={sidebarInert}
         className={`dashboard-shell-chrome text-text pt-safe-top safe-pb-2 fixed top-0 bottom-0 left-0 z-50 flex h-full w-full flex-col transition-[width,transform] duration-300 ease-out lg:translate-x-0 ${
           isDesktopExpanded ? "lg:w-64" : "lg:w-12"
         } ${mobileSidebarOpen ? "translate-x-0" : "-translate-x-full"}`}
