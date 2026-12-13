@@ -27,6 +27,62 @@ function measurement(value: unknown, hours: Milestone["hours"]): Milestone[] {
 
 const limit = 1000;
 
+async function loadOpportunityFunnel(
+  userId: string,
+  pubkey: string,
+  start: Date,
+  end: Date
+) {
+  const [counts] = await prisma.$queryRaw<
+    Array<{
+      eligible: number;
+      viewed: number;
+      opened: number;
+      started: number;
+      scheduled: number;
+      published: number;
+      covered: number;
+    }>
+  >`
+    WITH opportunities AS (
+      SELECT * FROM "AnalyticsOpportunityObservation"
+      WHERE "userId"=${userId} AND pubkey=${pubkey} AND "eligibleAt">=${start} AND "eligibleAt"<${end}
+    ), measured AS (
+      SELECT o.id, bool_or(d."currentState" IN ('SCHEDULED','PUBLISHING') OR EXISTS (
+        SELECT 1 FROM "PostStateTransition" t WHERE t."postId"=d.id AND t."toState"='SCHEDULED'
+      )) AS scheduled,
+        bool_or(d."currentState"='PUBLISHED' AND d."publishedAt" IS NOT NULL AND d."nostrEventId" IS NOT NULL) AS published,
+        bool_or(d."currentState"='PUBLISHED' AND d."publishedAt" IS NOT NULL AND c.covered) AS covered
+      FROM opportunities o
+      JOIN "AnalyticsFollowUp" l ON l."opportunityId"=o.id AND l."userId"=o."userId" AND l.pubkey=o.pubkey
+        AND l."sourceEventId"=o."sourceEventId" AND l."goalHours" IN (1,24,168)
+      JOIN "Post" d ON d.id=l."draftId" AND d."userId"=o."userId" AND d."createdAt">=o."eligibleAt"
+      LEFT JOIN "AnalyticsContentCheckpoint" c ON c."userId"=o."userId" AND c.pubkey=o.pubkey
+        AND c."eventId"=d."nostrEventId" AND c.hours=l."goalHours"
+      GROUP BY o.id
+    )
+    SELECT count(*)::int AS eligible,
+      count(o."viewedAt")::int AS viewed,
+      count(o."openedAt")::int AS opened,
+      count(m.id)::int AS started,
+      count(*) FILTER (WHERE m.scheduled)::int AS scheduled,
+      count(*) FILTER (WHERE m.published)::int AS published,
+      count(*) FILTER (WHERE m.covered)::int AS covered
+    FROM opportunities o LEFT JOIN measured m ON m.id=o.id
+  `;
+  return (
+    counts ?? {
+      eligible: 0,
+      viewed: 0,
+      opened: 0,
+      started: 0,
+      scheduled: 0,
+      published: 0,
+      covered: 0,
+    }
+  );
+}
+
 export async function loadFollowUpReport(
   userId: string,
   pubkey: string,
@@ -50,22 +106,24 @@ export async function loadFollowUpReport(
           now
         );
   const end = new Date(Math.min(+range.end, +now));
-  const rows = await prisma.$queryRaw<
-    Array<{
-      id: string;
-      sourceEventId: string;
-      nostrEventId: string | null;
-      currentState: string;
-      createdAt: Date;
-      goalHours: 1 | 24 | 168;
-      goalMetric: string;
-      scheduled: boolean;
-      published: boolean;
-      reused: boolean;
-      original: unknown;
-      result: unknown;
-    }>
-  >`
+  const [opportunities, rows] = await Promise.all([
+    loadOpportunityFunnel(userId, pubkey, range.start, end),
+    prisma.$queryRaw<
+      Array<{
+        id: string;
+        sourceEventId: string;
+        nostrEventId: string | null;
+        currentState: string;
+        createdAt: Date;
+        goalHours: 1 | 24 | 168;
+        goalMetric: string;
+        scheduled: boolean;
+        published: boolean;
+        reused: boolean;
+        original: unknown;
+        result: unknown;
+      }>
+    >`
     SELECT d.id,l."sourceEventId",d."nostrEventId",d."currentState",d."createdAt",l."goalHours",l."goalMetric",
       (d."currentState" IN ('SCHEDULED','PUBLISHING') OR EXISTS (
         SELECT 1 FROM "PostStateTransition" t WHERE t."postId"=d.id AND t."toState"='SCHEDULED'
@@ -88,7 +146,8 @@ export async function loadFollowUpReport(
       AND (u."analyticsHistoryClearedAt" IS NULL OR d."createdAt">=u."analyticsHistoryClearedAt")
       AND (l.pubkey=${pubkey} OR (l.pubkey IS NULL AND (s."eventId" IS NOT NULL OR r."eventId" IS NOT NULL)))
     ORDER BY d."createdAt" DESC,d.id LIMIT ${limit + 1}
-  `;
+  `,
+  ]);
   const limited = rows.length > limit;
   const items = rows.slice(0, limit).map((row) => {
     const outcome = summarizeFollowUp(
@@ -154,6 +213,7 @@ export async function loadFollowUpReport(
     error: range.error,
     limited,
     totals,
+    opportunities,
     comparisons,
     items: items.slice(0, 25),
   };

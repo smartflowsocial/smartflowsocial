@@ -620,7 +620,12 @@ export async function loadWeeklyReview(
           ),
           isHistorical
             ? []
-            : loadContentOpportunities(userId, account.pubkey, now),
+            : loadContentOpportunities(
+                userId,
+                account.pubkey,
+                now,
+                window.timezone
+              ),
         ])
       : [null, [], []];
   const repliers =

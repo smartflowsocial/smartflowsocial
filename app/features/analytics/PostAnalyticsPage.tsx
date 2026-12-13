@@ -1164,6 +1164,13 @@ function ContentMilestones({
         className="flex flex-wrap gap-2"
       >
         <input type="hidden" name="event" value={history.nostrEventId} />
+        {params.has("opportunity") ? (
+          <input
+            type="hidden"
+            name="opportunity"
+            value={params.get("opportunity") ?? ""}
+          />
+        ) : null}
         <input type="hidden" name="hours" value={hours} />
         <input type="hidden" name="metric" value={metric} />
         <Button

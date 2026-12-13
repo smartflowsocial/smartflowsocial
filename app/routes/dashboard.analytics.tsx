@@ -47,6 +47,7 @@ import { clearAnalyticsHistory } from "~/features/analytics/data/clear-history.s
 import { loadFollowUpReport } from "~/features/analytics/data/follow-up-report.server";
 import { loadFollowerActivityArchive } from "~/features/analytics/data/follower-activity-archive.server";
 import { loadAnalyticsHistory } from "~/features/analytics/data/history.server";
+import { recordOpportunityInteraction } from "~/features/analytics/data/opportunity-observation.server";
 import { changeOpportunityPreference } from "~/features/analytics/data/opportunity-preferences.server";
 import {
   cancelPublishingExperiment,
@@ -433,6 +434,15 @@ export const action = withCSRFProtection(
       throw new Response("Paid Analytics required", { status: 403 });
     const form = await request.formData();
     const intent = form.get("intent");
+    if (intent === "opportunity-viewed" || intent === "opportunity-opened") {
+      const recorded = await recordOpportunityInteraction(
+        userId,
+        account.pubkey,
+        form,
+        new Date()
+      );
+      return new Response(null, { status: recorded ? 204 : 400 });
+    }
     if (intent === "save-experiment" || intent === "cancel-experiment") {
       const base = "/dashboard/analytics?view=experiments";
       const now = new Date();

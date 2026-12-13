@@ -20,7 +20,7 @@ export function AnalyticsFollowUpReportPage({
 }: {
   data: FollowUpReport;
 }) {
-  const { totals } = data;
+  const { totals, opportunities } = data;
   const date = new Intl.DateTimeFormat(undefined, {
     dateStyle: "medium",
     timeZone: data.timezone,
@@ -35,12 +35,12 @@ export function AnalyticsFollowUpReportPage({
       </AnalyticsLink>
       <PageHeader
         title="Follow-up and reuse outcomes"
-        subtitle={`Drafts started from Analytics · ${data.timezone}`}
+        subtitle={`Recommendation and draft activity · ${data.timezone}`}
       />
       <Form method="get" className="flex flex-wrap items-end gap-3">
         <input type="hidden" name="view" value="outcomes" />
         <label className="min-w-0 text-sm">
-          Draft started from
+          From
           <input
             className={dateField}
             type="date"
@@ -88,6 +88,42 @@ export function AnalyticsFollowUpReportPage({
           </div>
         ))}
       </dl>
+      <section className="space-y-3" aria-labelledby="opportunity-outcomes">
+        <h2 id="opportunity-outcomes" className="text-h3">
+          Recommendation outcomes
+        </h2>
+        <p className="text-text-secondary text-sm">
+          Counts one eligible content idea per source each week. Views are
+          recorded when a card appears on screen. Linked drafts can reach later
+          steps after the selected dates.
+        </p>
+        <dl className="grid grid-cols-2 gap-3 md:grid-cols-4 lg:grid-cols-7">
+          {(
+            [
+              ["Eligible", opportunities.eligible],
+              ["Viewed", opportunities.viewed],
+              ["Post opened", opportunities.opened],
+              ["Draft started", opportunities.started],
+              ["Scheduled", opportunities.scheduled],
+              ["Published", opportunities.published],
+              ["Covered", opportunities.covered],
+            ] as const
+          ).map(([label, total]) => (
+            <div
+              className="border-border bg-surface rounded-xl border p-4"
+              key={label}
+            >
+              <dt className="text-text-secondary text-sm">{label}</dt>
+              <dd className="text-h3 tabular-nums">{number.format(total)}</dd>
+            </div>
+          ))}
+        </dl>
+        {opportunities.eligible === 0 ? (
+          <p className="text-text-secondary text-sm">
+            No eligible recommendations were recorded for these dates.
+          </p>
+        ) : null}
+      </section>
       {data.comparisons.length ? (
         <section className="space-y-3" aria-labelledby="follow-up-comparisons">
           <h2 id="follow-up-comparisons" className="text-h3">

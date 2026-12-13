@@ -244,7 +244,12 @@ export async function loadPostAnalyticsPage(args: {
     args.ideasPubkey ? loadContentIdeas(args.userId, args.ideasPubkey) : null,
     args.ideasPubkey ? loadRisingContentTopics(args.ideasPubkey) : null,
     args.ideasPubkey
-      ? loadContentOpportunities(args.userId, args.ideasPubkey, new Date())
+      ? loadContentOpportunities(
+          args.userId,
+          args.ideasPubkey,
+          new Date(),
+          args.timezone ?? null
+        )
       : [],
   ]);
   const notes = page.slice(0, CONTENT_PAGE_SIZE);
