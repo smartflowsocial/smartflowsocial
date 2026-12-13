@@ -4,6 +4,10 @@ import { nostrmashRequest } from "~/features/nostrmash/api.server";
 import { env } from "~/lib/env.server";
 
 import {
+  audienceObservationVersion,
+  readAudienceMetric,
+} from "./audience-observation";
+import {
   saveAudienceObservation,
   saveFollowerObservation,
 } from "./data/follower-history.server";
@@ -17,38 +21,11 @@ const publicSummary = z.object({
   }),
 });
 
-const VERSION = "local-audience-v1";
 const audienceEnvelope = z.object({
-  version: z.literal(VERSION),
+  version: z.literal(audienceObservationVersion),
   observed: z.unknown(),
   qualified: z.unknown(),
 });
-const provenance = {
-  observed_at: z.iso.datetime({ offset: true }).optional(),
-  computed_at: z.iso.datetime({ offset: true }).optional(),
-  policy: z.string().min(1).max(100).optional(),
-  generation: z.int().nonnegative().optional(),
-  reason: z.string().min(1).max(100).optional(),
-};
-const metric = z.discriminatedUnion("status", [
-  z.object({
-    status: z.literal("ready"),
-    count: z.int().nonnegative(),
-    ...provenance,
-  }),
-  z.object({
-    status: z.enum(["pending", "stale", "unknown", "unavailable"]),
-    count: z.never().optional(),
-    ...provenance,
-  }),
-]);
-
-function readMetric(payload: unknown) {
-  const parsed = metric.safeParse(payload);
-  return parsed.success
-    ? parsed.data
-    : { status: "unavailable", reason: "invalid_metric" };
-}
 
 async function captureVersionedAudience(
   userId: string,
@@ -65,10 +42,10 @@ async function captureVersionedAudience(
   if (parsed.success) {
     await saveAudienceObservation(
       userId,
-      VERSION,
+      audienceObservationVersion,
       checkedAt,
-      readMetric(parsed.data.observed),
-      readMetric(parsed.data.qualified)
+      readAudienceMetric(parsed.data.observed),
+      readAudienceMetric(parsed.data.qualified)
     );
   } else {
     const gap = {
@@ -78,7 +55,13 @@ async function captureVersionedAudience(
           ? "invalid_audience_contract"
           : "audience_read_unavailable",
     };
-    await saveAudienceObservation(userId, VERSION, checkedAt, gap, gap);
+    await saveAudienceObservation(
+      userId,
+      audienceObservationVersion,
+      checkedAt,
+      gap,
+      gap
+    );
   }
 }
 

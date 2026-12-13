@@ -2,6 +2,8 @@ import type { Prisma } from "@prisma/client";
 
 import { prisma } from "~/lib/prisma.server";
 
+import { audienceObservationVersion } from "../audience-observation";
+
 import { canSaveAnalyticsHistory } from "./history-lock.server";
 
 function observationDay(time: Date) {
@@ -49,6 +51,24 @@ export async function saveAudienceObservation(
       where: { userId, version, day, checkedAt: { lt: checkedAt } },
       data: { checkedAt, observed, qualified },
     });
+  });
+}
+
+// Account, series and requested dates bound the index range.
+export function readAudienceObservations(
+  userId: string,
+  start: Date,
+  end: Date
+) {
+  return prisma.analyticsAudienceObservation.findMany({
+    where: {
+      userId,
+      version: audienceObservationVersion,
+      day: { gte: observationDay(start), lte: observationDay(end) },
+      checkedAt: { gte: start, lt: end },
+    },
+    orderBy: { day: "asc" },
+    select: { checkedAt: true, observed: true, qualified: true },
   });
 }
 
