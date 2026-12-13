@@ -11,9 +11,8 @@ const prismaMock = vi.hoisted(() => ({
 }));
 
 const graph = vi.hoisted(() => ({
-  getFollowedPubkeysGraph: vi.fn(),
-  getFollowerPubkeysGraph: vi.fn(),
-  getMutualPubkeysGraph: vi.fn(),
+  checkAudienceMembership: vi.fn(),
+  readLocalAudienceRoster: vi.fn(),
 }));
 
 const users = vi.hoisted(() => ({
@@ -30,7 +29,15 @@ const subscriptions = vi.hoisted(() => ({
 }));
 
 vi.mock("~/lib/prisma.server", () => ({ prisma: prismaMock }));
-vi.mock("~/features/nostr/social-graph.server", () => graph);
+vi.mock(
+  "~/features/nostr/relationship-evidence.server",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("~/features/nostr/relationship-evidence.server")
+    >()),
+    ...graph,
+  })
+);
 vi.mock("~/features/user", () => users);
 vi.mock(
   "~/features/payments/entitlements/deployment-mode.server",
@@ -50,7 +57,22 @@ import {
 } from "~/features/broadcast/broadcast-saved-audiences.server";
 
 const HEX_A = "a".repeat(64);
+const HEX_B = "b".repeat(64);
 const HEX_SELF = "d".repeat(64);
+
+function outcome(
+  candidates: string[],
+  present: string[],
+  unavailable: boolean
+) {
+  return unavailable
+    ? { present: [], absent: [], unknown: candidates }
+    : {
+        present: candidates.filter((key) => present.includes(key)),
+        absent: candidates.filter((key) => !present.includes(key)),
+        unknown: [],
+      };
+}
 
 describe("saved broadcast audiences", () => {
   beforeEach(() => {
@@ -60,9 +82,9 @@ describe("saved broadcast audiences", () => {
     prismaMock.broadcastSavedAudience.update.mockReset();
     prismaMock.broadcastSavedAudience.delete.mockReset();
     users.getUserById.mockReset();
-    graph.getFollowedPubkeysGraph.mockReset();
-    graph.getFollowerPubkeysGraph.mockReset();
-    graph.getMutualPubkeysGraph.mockReset();
+
+    graph.checkAudienceMembership.mockReset();
+    graph.readLocalAudienceRoster.mockReset();
     prismaMock.broadcastSavedAudience.create.mockResolvedValue({
       id: "aud-new",
     });
@@ -297,24 +319,28 @@ describe("saved broadcast audiences", () => {
     expect(badKey.message).toBe("Invalid account pubkey");
 
     users.getUserById.mockResolvedValue({ id: "user-1", npub: HEX_SELF });
-    graph.getFollowerPubkeysGraph.mockResolvedValueOnce({
-      pubkeys: [],
-      fetchFailed: true,
-    });
+    graph.checkAudienceMembership.mockImplementationOnce(
+      async (_owner: string, candidates: string[]) =>
+        outcome(candidates, [], true)
+    );
     const graphDown = await captureBroadcastActionError(
       refreshSavedAudienceEstimate("user-1", "aud-1")
     );
     expect(graphDown.code).toBe("GRAPH_CACHE");
     expect(prismaMock.broadcastSavedAudience.update).not.toHaveBeenCalled();
 
-    graph.getFollowerPubkeysGraph.mockResolvedValueOnce({
-      pubkeys: [HEX_A],
-      fetchFailed: false,
-    });
+    graph.checkAudienceMembership.mockImplementationOnce(
+      async (_owner: string, candidates: string[]) =>
+        outcome(candidates, [HEX_A], false)
+    );
     await expect(
       refreshSavedAudienceEstimate("user-1", "aud-1")
     ).resolves.toEqual({ size: 1 });
-    expect(graph.getFollowerPubkeysGraph).toHaveBeenCalledWith(HEX_SELF);
+    expect(graph.checkAudienceMembership).toHaveBeenCalledWith(
+      HEX_SELF,
+      [HEX_A],
+      "incoming"
+    );
     expect(prismaMock.broadcastSavedAudience.update).toHaveBeenCalledWith({
       where: { id: "aud-1" },
       data: { lastResolvedSize: 1 },
@@ -325,14 +351,23 @@ describe("saved broadcast audiences", () => {
       audienceType: "MUTUALS",
       customNpubLines: [],
     });
-    graph.getMutualPubkeysGraph.mockResolvedValue({
-      pubkeys: [HEX_A, HEX_SELF],
-      fetchFailed: false,
+    graph.readLocalAudienceRoster.mockResolvedValue({
+      pubkeys: [HEX_A, HEX_B],
+      complete: true,
+    });
+    graph.checkAudienceMembership.mockResolvedValueOnce({
+      present: [HEX_A, HEX_B],
+      absent: [],
+      unknown: [],
     });
     await expect(
       refreshSavedAudienceEstimate("user-1", "aud-1")
     ).resolves.toEqual({ size: 2 });
-    expect(graph.getMutualPubkeysGraph).toHaveBeenCalledWith(HEX_SELF);
+    expect(graph.readLocalAudienceRoster).toHaveBeenCalledWith(
+      HEX_SELF,
+      "mutuals",
+      "snapshot"
+    );
     expect(prismaMock.broadcastSavedAudience.update).toHaveBeenLastCalledWith({
       where: { id: "aud-1" },
       data: { lastResolvedSize: 2 },

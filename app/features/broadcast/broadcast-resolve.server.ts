@@ -1,10 +1,9 @@
 import type { BroadcastAudienceType } from "@prisma/client";
 
 import {
-  getFollowedPubkeysGraph,
-  getFollowerPubkeysGraph,
-  getMutualPubkeysGraph,
-} from "~/features/nostr/social-graph.server";
+  checkAudienceMembership,
+  readLocalAudienceRoster,
+} from "~/features/nostr/relationship-evidence.server";
 import { nostrAdapter } from "~/lib/nostr-adapter.server";
 
 const HEX64 = /^[0-9a-f]{64}$/i;
@@ -45,49 +44,56 @@ export async function resolveAudiencePubkeys(input: {
 }): Promise<{
   pubkeys: string[];
   invalidCustom: number;
-  /** Custom list: recipients not in your follower graph (counted in invalidCustom). */
   excludedNonFollowers?: number;
-  /** Present for graph-backed audiences; true if cache failed (not “empty graph”). */
-  graphFetchFailed?: boolean;
+  unknownCount: number;
+  evaluatedCount: number;
+  graphFetchFailed: boolean;
 }> {
+  const owner = input.senderPubkeyHex.toLowerCase();
   if (input.audienceType === "CUSTOM") {
     const { valid, invalid } = parseCustomNpubLines(input.customLines);
-    const { pubkeys: followerPubkeys, fetchFailed } =
-      await getFollowerPubkeysGraph(input.senderPubkeyHex);
-    if (fetchFailed) {
-      return {
-        pubkeys: [],
-        invalidCustom: invalid,
-        excludedNonFollowers: valid.length,
-        graphFetchFailed: true,
-      };
-    }
-    const followerSet = new Set(followerPubkeys.map((p) => p.toLowerCase()));
-    const filtered = valid.filter((p) => followerSet.has(p.toLowerCase()));
-    const excludedNonFollowers = valid.length - filtered.length;
+    const membership = await checkAudienceMembership(owner, valid, "incoming");
     return {
-      pubkeys: filtered,
-      invalidCustom: invalid + excludedNonFollowers,
-      excludedNonFollowers,
-      graphFetchFailed: false,
+      pubkeys: membership.present,
+      invalidCustom: invalid,
+      excludedNonFollowers: membership.absent.length,
+      unknownCount: membership.unknown.length,
+      evaluatedCount: valid.filter((key) => key !== owner).length,
+      graphFetchFailed: membership.unknown.length > 0,
     };
   }
-  if (input.audienceType === "FOLLOWING") {
-    const { pubkeys, fetchFailed } = await getFollowedPubkeysGraph(
-      input.senderPubkeyHex
-    );
-    return { pubkeys, invalidCustom: 0, graphFetchFailed: fetchFailed };
+  const direction =
+    input.audienceType === "FOLLOWING"
+      ? "following"
+      : input.audienceType === "FOLLOWERS"
+        ? "followers"
+        : "mutuals";
+  const roster = await readLocalAudienceRoster(owner, direction, "snapshot");
+  if (!roster.complete) {
+    return {
+      pubkeys: roster.pubkeys,
+      invalidCustom: 0,
+      unknownCount: 0,
+      evaluatedCount: 0,
+      graphFetchFailed: true,
+    };
   }
-  if (input.audienceType === "FOLLOWERS") {
-    const { pubkeys, fetchFailed } = await getFollowerPubkeysGraph(
-      input.senderPubkeyHex
-    );
-    return { pubkeys, invalidCustom: 0, graphFetchFailed: fetchFailed };
-  }
-  const { pubkeys, fetchFailed } = await getMutualPubkeysGraph(
-    input.senderPubkeyHex
+  const membership = await checkAudienceMembership(
+    owner,
+    roster.pubkeys,
+    direction === "following"
+      ? "outgoing"
+      : direction === "followers"
+        ? "incoming"
+        : "mutual"
   );
-  return { pubkeys, invalidCustom: 0, graphFetchFailed: fetchFailed };
+  return {
+    pubkeys: membership.present,
+    invalidCustom: 0,
+    unknownCount: membership.unknown.length,
+    evaluatedCount: roster.pubkeys.length,
+    graphFetchFailed: membership.present.length !== roster.pubkeys.length,
+  };
 }
 
 export function applySuppressionAndSelf(input: {

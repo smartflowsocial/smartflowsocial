@@ -7,9 +7,10 @@ import { connectToPrimalCache } from "~/features/cache/primalCache.server";
 import { calculateTrustScore } from "~/features/engagement/trust-score";
 import type { User } from "~/features/engagement/trust-score";
 import {
-  getFollowedPubkeys,
-  getFollowerPubkeys,
-} from "~/features/nostr/social-graph.server";
+  checkAudienceMembership,
+  readLocalAudienceRoster,
+  RelationshipEvidencePending,
+} from "~/features/nostr/relationship-evidence.server";
 import { toPostDTOArray, type PostDTO } from "~/features/posts/dtos";
 import { getRecentPublishedPosts } from "~/features/posts/server";
 import { getPostStats } from "~/features/posts/stats.server";
@@ -41,11 +42,22 @@ export async function getParticipantPubkeysForFollowScope(
   scope: GiveawayScope,
   userNpub: string
 ): Promise<string[]> {
-  const hex = nostrAdapter.decodeNpub(userNpub) ?? "";
-  if (!hex) return [];
-  if (scope.type === "FOLLOWING") return getFollowedPubkeys(hex);
-  if (scope.type === "FOLLOWERS") return getFollowerPubkeys(hex);
-  return [];
+  const hex = (nostrAdapter.decodeNpub(userNpub) ?? userNpub).toLowerCase();
+  if (scope.type !== "FOLLOWING" && scope.type !== "FOLLOWERS") return [];
+  const direction = scope.type === "FOLLOWING" ? "following" : "followers";
+  const roster = await readLocalAudienceRoster(hex, direction, "snapshot");
+  if (!roster.complete) throw new RelationshipEvidencePending();
+  const checked = await checkAudienceMembership(
+    hex,
+    roster.pubkeys,
+    direction === "following" ? "outgoing" : "incoming"
+  );
+  if (checked.present.length !== roster.pubkeys.length)
+    throw new RelationshipEvidencePending(
+      checked.unknown.length,
+      roster.pubkeys.length
+    );
+  return checked.present;
 }
 
 /**
@@ -452,12 +464,29 @@ export async function processGiveawayParticipants(
       .map(({ event }) => event);
   }
 
-  // Filter to followers only when giveaway filter requests it
-  if (options?.filters?.excludeNonFollowers === true && user.npub) {
-    const userPubkeyHex = nostrAdapter.decodeNpub(user.npub) ?? "";
-    const followed = await getFollowedPubkeys(userPubkeyHex);
-    const followedSet = new Set(followed.map((p) => convertToHex(p) ?? p));
-    result = result.filter((e) => followedSet.has(e.pubkey));
+  if (options?.filters?.excludeNonFollowers === true && result.length > 0) {
+    const owner = (
+      nostrAdapter.decodeNpub(user.npub ?? "") ??
+      user.npub ??
+      ""
+    ).toLowerCase();
+    const membership = await checkAudienceMembership(
+      owner,
+      result.map((event) => event.pubkey),
+      "incoming"
+    );
+    if (membership.unknown.length > 0) {
+      throw new RelationshipEvidencePending(
+        membership.unknown.length,
+        membership.present.length +
+          membership.absent.length +
+          membership.unknown.length
+      );
+    }
+    const followers = new Set(membership.present);
+    result = result.filter((event) =>
+      followers.has(event.pubkey.toLowerCase())
+    );
   }
 
   return result;

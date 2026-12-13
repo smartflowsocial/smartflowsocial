@@ -24,7 +24,10 @@ import {
   MSG_FOLLOWERS_AUDIENCE_REMOVED,
   toSignedEventShape,
 } from "./broadcast-actions-shared.server";
-import { resolveRecipientsForCampaign } from "./broadcast-recipients.server";
+import {
+  readCampaignRecipientSelection,
+  resolveRecipientsForCampaign,
+} from "./broadcast-recipients.server";
 import type {
   CreateBroadcastDraftInput,
   FinalizeBroadcastInput,
@@ -204,10 +207,13 @@ export async function finalizeBroadcastCampaign(
       ? 800 + Math.floor(Math.random() * 400)
       : 0;
 
-  let index = 0;
+  const validated = [];
   for (const batch of input.recipients) {
     const row = recipientById.get(batch.recipientId);
-    if (row?.campaignId !== campaign.id || !pendingIds.has(batch.recipientId)) {
+    if (
+      row?.campaignId !== campaign.id ||
+      !pendingIds.delete(batch.recipientId)
+    ) {
       throw new BroadcastActionError("Invalid recipient id", "VALIDATION");
     }
     if (!toSignedEventShape(batch.signedEvent)) {
@@ -232,6 +238,36 @@ export async function finalizeBroadcastCampaign(
       );
     }
 
+    validated.push({ row, ev, batch });
+  }
+
+  if (
+    campaign.audienceType === "FOLLOWERS" ||
+    campaign.audienceType === "FOLLOWING"
+  ) {
+    throw new BroadcastActionError(
+      "Choose Mutuals or an explicit audience before sending this draft.",
+      "AUDIENCE"
+    );
+  }
+  const selection = await readCampaignRecipientSelection(
+    campaign,
+    sessionPubkeyHex.toLowerCase()
+  );
+  const current = new Set(selection.included);
+  if (
+    current.size !== pendingRecipients.length ||
+    pendingRecipients.some(
+      (recipient) => !current.has(recipient.recipientPubkey.toLowerCase())
+    )
+  ) {
+    throw new BroadcastActionError(
+      "The locally indexed audience changed. Resolve and review the recipients again before sending.",
+      "GRAPH_CACHE"
+    );
+  }
+  let index = 0;
+  for (const { row, ev, batch } of validated) {
     const publishRelays = batch.publishRelays ?? [];
 
     await prisma.broadcastRecipient.update({

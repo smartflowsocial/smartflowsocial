@@ -44,6 +44,7 @@ const subscriptions = vi.hoisted(() => ({
 
 const recipientsApi = vi.hoisted(() => ({
   resolveRecipientsForCampaign: vi.fn(),
+  readCampaignRecipientSelection: vi.fn(),
 }));
 
 vi.mock("~/lib/prisma.server", () => ({ prisma: boundary.prismaMock }));
@@ -172,6 +173,7 @@ describe("broadcast campaign actions", () => {
     entitlements.getEffectivePlanEntitlements.mockReset();
     subscriptions.getSubscriptionData.mockReset();
     recipientsApi.resolveRecipientsForCampaign.mockReset();
+    recipientsApi.readCampaignRecipientSelection.mockReset();
 
     prismaMock.$transaction.mockImplementation(
       async (work: (client: typeof tx) => Promise<unknown>) => work(tx)
@@ -200,6 +202,15 @@ describe("broadcast campaign actions", () => {
       user: { id: "user-1", isEnabled: true },
       currentSubscription: null,
     });
+    recipientsApi.readCampaignRecipientSelection.mockImplementation(
+      async (campaign) => ({
+        included: (campaign.recipients ?? [])
+          .filter((row: { status: string }) => row.status === "PENDING")
+          .map((row: { recipientPubkey: string }) =>
+            row.recipientPubkey.toLowerCase()
+          ),
+      })
+    );
     recipientsApi.resolveRecipientsForCampaign.mockResolvedValue({
       total: 1,
       suppressed: 0,
@@ -390,6 +401,53 @@ describe("broadcast campaign actions", () => {
         ...overrides,
       };
     }
+
+    it("stops a send when rechecking resolves an audience different from the signed roster", async () => {
+      prismaMock.broadcastCampaign.findFirst.mockResolvedValue(
+        pendingCampaign({ audienceType: "CUSTOM" })
+      );
+      recipientsApi.readCampaignRecipientSelection.mockResolvedValueOnce({
+        included: [HEX_B],
+      });
+      const result = await captureBroadcastActionError(
+        finalizeBroadcastCampaign("user-1", SENDER, {
+          campaignId: "camp-1",
+          recipients: [signedPayload("rec-1", HEX_A)],
+        })
+      );
+      expect(result.code).toBe("GRAPH_CACHE");
+      expect(prismaMock.broadcastRecipient.update).not.toHaveBeenCalled();
+      expect(queue.enqueueBroadcastRecipientJob).not.toHaveBeenCalled();
+    });
+
+    it("validates the entire signed batch before writing any recipient", async () => {
+      const fixture = pendingCampaign();
+      prismaMock.broadcastCampaign.findFirst.mockResolvedValue(
+        pendingCampaign({
+          recipients: [
+            ...fixture.recipients,
+            {
+              id: "rec-2",
+              campaignId: "camp-1",
+              recipientPubkey: HEX_B,
+              status: BroadcastRecipientStatus.PENDING,
+            },
+          ],
+        })
+      );
+      const result = await captureBroadcastActionError(
+        finalizeBroadcastCampaign("user-1", SENDER, {
+          campaignId: "camp-1",
+          recipients: [
+            signedPayload("rec-1", HEX_A),
+            signedPayload("rec-1", HEX_A),
+          ],
+        })
+      );
+      expect(result.code).toBe("VALIDATION");
+      expect(prismaMock.broadcastRecipient.update).not.toHaveBeenCalled();
+      expect(queue.enqueueBroadcastRecipientJob).not.toHaveBeenCalled();
+    });
 
     it("rejects an unpaid plan and a missing campaign", async () => {
       entitlements.getEffectivePlanEntitlements.mockReturnValue({

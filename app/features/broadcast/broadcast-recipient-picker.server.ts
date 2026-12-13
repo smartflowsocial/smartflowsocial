@@ -1,8 +1,5 @@
 import { connectToPrimalCache } from "~/features/cache/primalCache.server";
-import {
-  getFollowerPubkeysGraph,
-  getMutualPubkeysGraph,
-} from "~/features/nostr/social-graph.server";
+import { readLocalAudienceRoster } from "~/features/nostr/relationship-evidence.server";
 import { getUserById } from "~/features/user";
 import { logError } from "~/lib/error-logger.server";
 import { nostrAdapter } from "~/lib/nostr-adapter.server";
@@ -16,21 +13,23 @@ const PROFILE_CHUNK = 80;
 export async function getBroadcastEligiblePoolPubkeys(
   userId: string,
   pool: "followers" | "mutuals"
-): Promise<{ pubkeys: string[]; fetchFailed: boolean }> {
+): Promise<{ pubkeys: string[]; fetchFailed: boolean; complete: boolean }> {
   const user = await getUserById(userId);
   if (!user?.npub) {
-    return { pubkeys: [], fetchFailed: true };
+    return { pubkeys: [], fetchFailed: true, complete: false };
   }
   const hex =
     nostrAdapter.decodeNpub(user.npub)?.toLowerCase() ??
     user.npub.toLowerCase();
   if (!HEX64.test(hex)) {
-    return { pubkeys: [], fetchFailed: true };
+    return { pubkeys: [], fetchFailed: true, complete: false };
   }
-  if (pool === "followers") {
-    return getFollowerPubkeysGraph(hex);
-  }
-  return getMutualPubkeysGraph(hex);
+  const roster = await readLocalAudienceRoster(hex, pool, "preview");
+  return {
+    pubkeys: roster.pubkeys,
+    fetchFailed: !roster.complete && roster.pubkeys.length === 0,
+    complete: roster.complete,
+  };
 }
 
 export interface BroadcastRecipientProfile {

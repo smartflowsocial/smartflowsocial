@@ -3,12 +3,11 @@ import { nip19 } from "nostr-tools";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const graph = vi.hoisted(() => ({
-  getFollowedPubkeysGraph: vi.fn(),
-  getFollowerPubkeysGraph: vi.fn(),
-  getMutualPubkeysGraph: vi.fn(),
+  checkAudienceMembership: vi.fn(),
+  readLocalAudienceRoster: vi.fn(),
 }));
 
-vi.mock("~/features/nostr/social-graph.server", () => graph);
+vi.mock("~/features/nostr/relationship-evidence.server", () => graph);
 
 import { normalizePubkeyInput as normalizeAudiencePubkey } from "~/features/broadcast/broadcast-audience.server";
 import {
@@ -66,137 +65,102 @@ describe("parseCustomNpubLines", () => {
 
 describe("resolveAudiencePubkeys", () => {
   beforeEach(() => {
-    graph.getFollowedPubkeysGraph.mockReset();
-    graph.getFollowerPubkeysGraph.mockReset();
-    graph.getMutualPubkeysGraph.mockReset();
+    graph.checkAudienceMembership.mockReset();
+    graph.readLocalAudienceRoster.mockReset();
   });
 
-  it("returns no custom pubkeys when the follower graph fetch fails", async () => {
-    graph.getFollowerPubkeysGraph.mockResolvedValue({
-      pubkeys: [HEX_A],
-      fetchFailed: true,
+  it("separates invalid lines, locally absent relationships and unresolved recipients", async () => {
+    graph.checkAudienceMembership.mockResolvedValue({
+      present: [HEX_A],
+      absent: [HEX_B],
+      unknown: [HEX_C],
     });
-
     const result = await resolveAudiencePubkeys({
       audienceType: BroadcastAudienceType.CUSTOM,
-      customLines: [HEX_A, "not-a-pubkey", ""],
+      customLines: [HEX_A, HEX_B, HEX_C, "invalid", HEX_A.toUpperCase()],
       senderPubkeyHex: SENDER,
     });
-
     expect(result).toEqual({
-      pubkeys: [],
+      pubkeys: [HEX_A],
       invalidCustom: 1,
       excludedNonFollowers: 1,
+      unknownCount: 1,
+      evaluatedCount: 3,
       graphFetchFailed: true,
     });
-    expect(graph.getFollowerPubkeysGraph).toHaveBeenCalledWith(SENDER);
-    expect(graph.getFollowedPubkeysGraph).not.toHaveBeenCalled();
+    expect(graph.checkAudienceMembership).toHaveBeenCalledWith(
+      SENDER,
+      [HEX_A, HEX_B, HEX_C],
+      "incoming"
+    );
+    expect(graph.readLocalAudienceRoster).not.toHaveBeenCalled();
   });
 
-  it("keeps custom pubkeys that follow the sender and counts the rest", async () => {
-    graph.getFollowerPubkeysGraph.mockResolvedValue({
-      pubkeys: [HEX_A.toUpperCase(), HEX_C],
-      fetchFailed: false,
-    });
+  it.each([
+    [BroadcastAudienceType.FOLLOWERS, "followers", "incoming"],
+    [BroadcastAudienceType.FOLLOWING, "following", "outgoing"],
+    [BroadcastAudienceType.MUTUALS, "mutuals", "mutual"],
+  ] as const)(
+    "rechecks a complete %s roster with its directed policy",
+    async (audienceType, roster, membership) => {
+      graph.readLocalAudienceRoster.mockResolvedValue({
+        complete: true,
+        pubkeys: [HEX_A],
+      });
+      graph.checkAudienceMembership.mockResolvedValue({
+        present: [HEX_A],
+        absent: [],
+        unknown: [],
+      });
+      const result = await resolveAudiencePubkeys({
+        audienceType,
+        customLines: [],
+        senderPubkeyHex: SENDER,
+      });
+      expect(result).toMatchObject({
+        pubkeys: [HEX_A],
+        graphFetchFailed: false,
+      });
+      expect(graph.readLocalAudienceRoster).toHaveBeenCalledWith(
+        SENDER,
+        roster,
+        "snapshot"
+      );
+      expect(graph.checkAudienceMembership).toHaveBeenCalledWith(
+        SENDER,
+        [HEX_A],
+        membership
+      );
+    }
+  );
 
-    const result = await resolveAudiencePubkeys({
-      audienceType: BroadcastAudienceType.CUSTOM,
-      customLines: [HEX_A, HEX_B, "not-a-pubkey", HEX_A.toUpperCase()],
-      senderPubkeyHex: SENDER,
-    });
-
-    expect(result).toEqual({
-      pubkeys: [HEX_A],
-      invalidCustom: 2,
-      excludedNonFollowers: 1,
-      graphFetchFailed: false,
-    });
-  });
-
-  it("returns followed pubkeys and the graph failure flag", async () => {
-    graph.getFollowedPubkeysGraph.mockResolvedValue({
-      pubkeys: [HEX_A],
-      fetchFailed: false,
-    });
-
-    const ok = await resolveAudiencePubkeys({
-      audienceType: BroadcastAudienceType.FOLLOWING,
-      customLines: [],
-      senderPubkeyHex: SENDER,
-    });
-    expect(ok).toEqual({
-      pubkeys: [HEX_A],
-      invalidCustom: 0,
-      graphFetchFailed: false,
-    });
-    expect(graph.getFollowedPubkeysGraph).toHaveBeenCalledWith(SENDER);
-
-    graph.getFollowedPubkeysGraph.mockResolvedValue({
-      pubkeys: [],
-      fetchFailed: true,
-    });
-    const failed = await resolveAudiencePubkeys({
-      audienceType: BroadcastAudienceType.FOLLOWING,
-      customLines: [],
-      senderPubkeyHex: SENDER,
-    });
-    expect(failed).toEqual({
-      pubkeys: [],
-      invalidCustom: 0,
-      graphFetchFailed: true,
-    });
-  });
-
-  it("returns follower pubkeys for the followers audience", async () => {
-    graph.getFollowerPubkeysGraph.mockResolvedValue({
-      pubkeys: [HEX_B],
-      fetchFailed: true,
-    });
-
-    const result = await resolveAudiencePubkeys({
-      audienceType: BroadcastAudienceType.FOLLOWERS,
-      customLines: [HEX_A],
-      senderPubkeyHex: SENDER,
-    });
-
-    expect(result).toEqual({
-      pubkeys: [HEX_B],
-      invalidCustom: 0,
-      graphFetchFailed: true,
-    });
-    expect(graph.getFollowerPubkeysGraph).toHaveBeenCalledWith(SENDER);
-    expect(graph.getMutualPubkeysGraph).not.toHaveBeenCalled();
-  });
-
-  it("uses the mutual graph for the default audience", async () => {
-    graph.getMutualPubkeysGraph.mockResolvedValue({
-      pubkeys: [HEX_C],
-      fetchFailed: false,
-    });
-
-    const ok = await resolveAudiencePubkeys({
+  it("stops a mutual selection when the roster is partial or changed before rechecking", async () => {
+    const input = {
       audienceType: BroadcastAudienceType.MUTUALS,
       customLines: [],
       senderPubkeyHex: SENDER,
+    };
+    graph.readLocalAudienceRoster.mockResolvedValueOnce({
+      complete: false,
+      pubkeys: [HEX_A],
     });
-    expect(ok).toEqual({
-      pubkeys: [HEX_C],
-      invalidCustom: 0,
-      graphFetchFailed: false,
+    await expect(resolveAudiencePubkeys(input)).resolves.toMatchObject({
+      graphFetchFailed: true,
     });
-    expect(graph.getMutualPubkeysGraph).toHaveBeenCalledWith(SENDER);
+    expect(graph.checkAudienceMembership).not.toHaveBeenCalled();
 
-    graph.getMutualPubkeysGraph.mockResolvedValue({
-      pubkeys: [],
-      fetchFailed: true,
+    graph.readLocalAudienceRoster.mockResolvedValueOnce({
+      complete: true,
+      pubkeys: [HEX_A],
     });
-    const failed = await resolveAudiencePubkeys({
-      audienceType: BroadcastAudienceType.MUTUALS,
-      customLines: [],
-      senderPubkeyHex: SENDER,
+    graph.checkAudienceMembership.mockResolvedValue({
+      present: [],
+      absent: [HEX_A],
+      unknown: [],
     });
-    expect(failed.graphFetchFailed).toBe(true);
-    expect(failed.pubkeys).toEqual([]);
+    await expect(resolveAudiencePubkeys(input)).resolves.toMatchObject({
+      graphFetchFailed: true,
+    });
   });
 });
 

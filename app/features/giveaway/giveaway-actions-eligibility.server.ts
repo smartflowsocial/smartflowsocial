@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import { getUserById } from "~/features/user";
 
 import type { Giveaway } from "./data/giveaway-prisma-types.server";
@@ -78,6 +80,33 @@ export function relatedEventsFromPubkeys(pubkeys: string[]): RelatedEvent[] {
     created_at: 0,
     kind: 7,
   }));
+}
+
+const RELATIONSHIP_POLICY = "local-current-contact-list-v1";
+
+export function giveawayUsesRelationships(g: Giveaway): boolean {
+  const filters = g.filters as GiveawayParticipantFilters | undefined;
+  return (
+    scopeIsFollowGraphAccountPool(g.scopeType) ||
+    filters?.excludeNonFollowers === true
+  );
+}
+
+export function giveawayRelationshipPreview(
+  g: Giveaway,
+  participants: RelatedEvent[]
+) {
+  if (!giveawayUsesRelationships(g)) return {};
+  const pubkeys = [
+    ...new Set(participants.map((event) => event.pubkey)),
+  ].sort();
+  const hash = createHash("sha256")
+    .update(JSON.stringify(pubkeys))
+    .digest("hex");
+  return {
+    relationshipPolicy: RELATIONSHIP_POLICY,
+    relationshipPoolHash: hash,
+  };
 }
 
 export async function getEligibleParticipantsForGiveaway(

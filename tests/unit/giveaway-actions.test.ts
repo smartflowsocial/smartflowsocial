@@ -408,6 +408,22 @@ describe("giveaway-actions", () => {
       expect(result.error).toBe("Giveaway not found");
     });
 
+    it("requires a legacy relationship-based preview to be drawn under the corrected policy before locking", async () => {
+      mockFindGiveawayByIdAndUser.mockResolvedValue({
+        id: giveawayId,
+        userId,
+        status: "PREVIEWED",
+        scopeType: "PERIOD",
+        filters: { excludeNonFollowers: true },
+        winnerSnapshot: [{ pubkey: "pk1" }],
+        lastPreviewMeta: null,
+      });
+      const result = await lockGiveaway(userId, giveawayId);
+      expect(result.success).toBe(false);
+      expect(result.error).toContain("Preview the giveaway again");
+      expect(mockUpdateGiveawayRow).not.toHaveBeenCalled();
+    });
+
     it("updates status to LOCKED when PREVIEWED and has winners (no fee)", async () => {
       mockGetUserPlanType.mockReturnValue("pro");
       mockFindGiveawayByIdAndUser.mockResolvedValue({

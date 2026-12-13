@@ -138,28 +138,18 @@ export async function refreshSavedAudienceEstimate(
     throw new BroadcastActionError("Invalid account pubkey", "USER");
   }
 
-  let size = 0;
-  if (row.audienceType === "CUSTOM") {
-    const { pubkeys, graphFetchFailed } = await resolveAudiencePubkeys({
-      audienceType: "CUSTOM",
-      customLines: row.customNpubLines,
-      senderPubkeyHex: senderHex.toLowerCase(),
-    });
-    if (graphFetchFailed) {
-      throw new BroadcastActionError(
-        "Could not load your follower list to estimate this audience. Try again in a few minutes.",
-        "GRAPH_CACHE"
-      );
-    }
-    size = pubkeys.length;
-  } else {
-    const { pubkeys } = await resolveAudiencePubkeys({
-      audienceType: row.audienceType,
-      customLines: row.customNpubLines,
-      senderPubkeyHex: senderHex.toLowerCase(),
-    });
-    size = pubkeys.length;
+  const { pubkeys, graphFetchFailed } = await resolveAudiencePubkeys({
+    audienceType: row.audienceType,
+    customLines: row.customNpubLines,
+    senderPubkeyHex: senderHex.toLowerCase(),
+  });
+  if (graphFetchFailed) {
+    throw new BroadcastActionError(
+      "The locally indexed audience is incomplete or unavailable. Retry the estimate.",
+      "GRAPH_CACHE"
+    );
   }
+  const size = pubkeys.length;
 
   await prisma.broadcastSavedAudience.update({
     where: { id },
