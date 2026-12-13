@@ -16,6 +16,7 @@ import { AnalyticsCohortPage } from "~/features/analytics/AnalyticsCohortPage";
 import { AnalyticsComparePage } from "~/features/analytics/AnalyticsComparePage";
 import { AnalyticsConversationsPage } from "~/features/analytics/AnalyticsConversationsPage";
 import { AnalyticsEngagementPage } from "~/features/analytics/AnalyticsEngagementPage";
+import { AnalyticsFollowerActivityPage } from "~/features/analytics/AnalyticsFollowerActivityPage";
 import { AnalyticsFollowerTrendsPage } from "~/features/analytics/AnalyticsFollowerTrendsPage";
 import { AnalyticsHistoryPage } from "~/features/analytics/AnalyticsHistoryPage";
 import { AnalyticsMetricGuide } from "~/features/analytics/AnalyticsMetricGuide";
@@ -30,6 +31,7 @@ import { AnalyticsPublishingPage } from "~/features/analytics/AnalyticsPublishin
 import { AnalyticsRelayReportPage } from "~/features/analytics/AnalyticsRelayReportPage";
 import { AnalyticsResurfacedPage } from "~/features/analytics/AnalyticsResurfacedPage";
 import { AnalyticsSeriesPage } from "~/features/analytics/AnalyticsSeriesPage";
+import { AnalyticsShareTimelinePage } from "~/features/analytics/AnalyticsShareTimelinePage";
 import { AnalyticsTrendsPage } from "~/features/analytics/AnalyticsTrendsPage";
 import { loadNoteComparison } from "~/features/analytics/compare-notes.server";
 import { readContentFilters } from "~/features/analytics/content-catalog";
@@ -41,6 +43,7 @@ import { loadConversationActivity } from "~/features/analytics/conversations-act
 import { clearAnalyticsHistory } from "~/features/analytics/data/clear-history.server";
 import { loadAnalyticsHistory } from "~/features/analytics/data/history.server";
 import { loadEngagementCalendar } from "~/features/analytics/engagement-calendar.server";
+import { loadFollowerActivity } from "~/features/analytics/follower-activity.server";
 import { loadFollowerTrends } from "~/features/analytics/follower-trends.server";
 import { loadPostAnalyticsPage } from "~/features/analytics/load-post-analytics.server";
 import { loadMetricDictionary } from "~/features/analytics/metric-dictionary.server";
@@ -51,6 +54,7 @@ import { loadRelayReport } from "~/features/analytics/relay-report.server";
 import { loadResurfacedConversations } from "~/features/analytics/resurfaced-conversations.server";
 import { collectViewerPostAnalytics } from "~/features/analytics/run-sweep.server";
 import { loadSeriesParticipation } from "~/features/analytics/series-participation.server";
+import { loadShareTimeline } from "~/features/analytics/share-timeline.server";
 import {
   recoverWeeklyHistory,
   type WeeklyRecovery,
@@ -94,8 +98,10 @@ export async function loader({ request, url }: LoaderFunctionArgs) {
     cohort: null,
     resurfaced: null,
     series: null,
+    shares: null,
     engagement: null,
     followerTrends: null,
+    followerActivity: null,
     metricGuide: null,
     trends: null,
     history: null,
@@ -148,6 +154,22 @@ export async function loader({ request, url }: LoaderFunctionArgs) {
     },
   };
   const selected = url.searchParams.get("event")?.trim() ?? null;
+  if (view === "shares") {
+    const window = period?.window ?? weeklyWindow(account.timezone, now);
+    return {
+      ...paidViews,
+      shares: {
+        data: await loadShareTimeline(
+          account.pubkey,
+          selected,
+          window.start,
+          window.end
+        ),
+        timezone: window.timezone,
+        label: window.label,
+      },
+    };
+  }
   if (view === "metric-definitions") {
     return {
       ...paidViews,
@@ -172,6 +194,14 @@ export async function loader({ request, url }: LoaderFunctionArgs) {
       scheduleWeeklyAnalytics(userId, account, now),
     ]);
     return { ...paidViews, followerTrends };
+  }
+  if (view === "follower-activity") {
+    return {
+      ...paidViews,
+      followerActivity: {
+        data: await loadFollowerActivity(account.pubkey, range.timezone),
+      },
+    };
   }
   if (view === "conversation-activity") {
     return {
@@ -256,7 +286,8 @@ export async function loader({ request, url }: LoaderFunctionArgs) {
         userId,
         account.timezone,
         url.searchParams,
-        now
+        now,
+        account.pubkey
       ),
     };
   }
@@ -440,12 +471,15 @@ function AnalyticsView({
     return <AnalyticsTrendsPage data={data.trends} recovery={recovery} />;
   if (data.followerTrends)
     return <AnalyticsFollowerTrendsPage data={data.followerTrends} />;
+  if (data.followerActivity)
+    return <AnalyticsFollowerActivityPage data={data.followerActivity.data} />;
   if (data.activity) return <AnalyticsConversationsPage data={data.activity} />;
   if (data.comparison) return <AnalyticsComparePage data={data.comparison} />;
   if (data.cohort) return <AnalyticsCohortPage data={data.cohort} />;
   if (data.resurfaced)
     return <AnalyticsResurfacedPage data={data.resurfaced} />;
   if (data.series) return <AnalyticsSeriesPage data={data.series} />;
+  if (data.shares) return <AnalyticsShareTimelinePage {...data.shares} />;
   if (data.engagement)
     return <AnalyticsEngagementPage data={data.engagement} />;
   if (data.patterns) return <AnalyticsPatternsPage data={data.patterns} />;
@@ -475,6 +509,15 @@ function AnalyticsView({
         >
           ← Weekly review
         </AnalyticsLink>
+        {data.posts.history ? (
+          <AnalyticsLink
+            className="text-link focus-ring ml-4 inline-flex min-h-11 items-center text-sm"
+            to={`/dashboard/analytics?view=shares&event=${data.posts.history.nostrEventId}`}
+            restoreFocusOnBack="content-share-timeline"
+          >
+            Repost and quote timeline
+          </AnalyticsLink>
+        ) : null}
       </div>
       <PostAnalyticsPage data={data.posts} />
     </>
