@@ -102,9 +102,22 @@ export function QueuePerformance({
               <div className="text-text-secondary flex flex-wrap items-center gap-1 text-xs">
                 <CalendarClock size={14} aria-hidden />
                 {queue.active
-                  ? `${queue.scheduled} upcoming · ${queue.nextScheduled ? `next ${date.format(Date.parse(queue.nextScheduled))}` : "no scheduled publication"}`
+                  ? `${number.format(queue.scheduled)} upcoming${queue.held ? ` · ${number.format(queue.held)} held` : ""}`
                   : "Queue inactive"}
               </div>
+              {queue.active && queue.recurringSchedule ? (
+                <p className="text-sm">
+                  {queue.opening
+                    ? `Next open slot · ${date.format(Date.parse(queue.opening))}`
+                    : "No open slot in the next seven days"}
+                </p>
+              ) : null}
+              {queue.active && queue.nextScheduled ? (
+                <p className="text-text-secondary text-xs">
+                  Next scheduled ·{" "}
+                  {date.format(Date.parse(queue.nextScheduled))}
+                </p>
+              ) : null}
               <AnalyticsLink
                 className="text-link focus-ring inline-flex min-h-11 items-center gap-2 text-sm"
                 to={`/dashboard/analytics?${params}`}
