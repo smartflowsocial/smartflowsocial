@@ -22,8 +22,8 @@ import {
   Trophy,
   X,
 } from "lucide-react";
-import { useCallback, useState, useEffect } from "react";
-import type { MouseEvent } from "react";
+import { useCallback, useState, useEffect, useRef } from "react";
+import type { MouseEvent, RefObject } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 
 import {
@@ -409,11 +409,13 @@ function SidebarNavContent({
 interface SidebarHeaderProps {
   isDesktopExpanded: boolean;
   onCloseMobile: () => void;
+  closeButtonRef: RefObject<HTMLButtonElement | null>;
 }
 
 function SidebarHeader({
   isDesktopExpanded,
   onCloseMobile,
+  closeButtonRef,
 }: SidebarHeaderProps) {
   return (
     <div
@@ -450,12 +452,19 @@ function SidebarHeader({
       </Link>
       <div className="lg:hidden">
         <Button
+          ref={closeButtonRef}
+          type="button"
           onClick={onCloseMobile}
           variant="outline"
           size="icon"
           className="h-9 w-9 rounded-lg shadow-none"
+          aria-label="Close navigation"
         >
-          <X className={NAV_ICON_SIZE_CLASS} strokeWidth={NAV_ICON_STROKE} />
+          <X
+            className={NAV_ICON_SIZE_CLASS}
+            strokeWidth={NAV_ICON_STROKE}
+            aria-hidden
+          />
         </Button>
       </div>
     </div>
@@ -464,14 +473,18 @@ function SidebarHeader({
 
 interface PageHeaderBarProps {
   isDesktopExpanded: boolean;
+  mobileSidebarOpen: boolean;
   onDesktopToggle: () => void;
   onMobileToggle: () => void;
+  mobileToggleRef: RefObject<HTMLButtonElement | null>;
 }
 
 function PageHeaderBar({
   isDesktopExpanded,
+  mobileSidebarOpen,
   onDesktopToggle,
   onMobileToggle,
+  mobileToggleRef,
 }: PageHeaderBarProps) {
   return (
     <header
@@ -508,12 +521,15 @@ function PageHeaderBar({
           </div>
           <div className="lg:hidden">
             <Button
+              ref={mobileToggleRef}
               type="button"
               onClick={onMobileToggle}
               variant="outline"
               size="icon"
               className="size-[44px] rounded-lg shadow-none"
               aria-label="Open navigation"
+              aria-controls="page-sidebar"
+              aria-expanded={mobileSidebarOpen}
             >
               <Menu
                 className={NAV_ICON_SIZE_CLASS}
@@ -607,6 +623,23 @@ export default function Header({
   // error #418 which previously fired when the server rendered desktop
   // markup and the client hydrated with mobile markup.
   const isMobile = useIsMobile(1023);
+  const mobileToggleRef = useRef<HTMLButtonElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const closeMobileNavigation = useCallback(() => {
+    setMobileSidebarOpen(false);
+    mobileToggleRef.current?.focus();
+  }, [setMobileSidebarOpen]);
+
+  useEffect(() => {
+    if (!isMobile || !mobileSidebarOpen) return;
+    closeButtonRef.current?.focus();
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.defaultPrevented)
+        closeMobileNavigation();
+    };
+    window.addEventListener("keydown", handleEscape);
+    return () => window.removeEventListener("keydown", handleEscape);
+  }, [closeMobileNavigation, isMobile, mobileSidebarOpen]);
 
   useEffect(() => {
     const timeoutId = setTimeout(() => setMobileSidebarOpen(false), 0);
@@ -635,13 +668,15 @@ export default function Header({
       <nav
         id="page-sidebar"
         aria-label="Main Sidebar Navigation"
+        inert={isMobile ? !mobileSidebarOpen : null}
         className={`dashboard-shell-chrome text-text pt-safe-top safe-pb-2 fixed top-0 bottom-0 left-0 z-50 flex h-full w-full flex-col transition-[width,transform] duration-300 ease-out lg:translate-x-0 ${
           isDesktopExpanded ? "lg:w-64" : "lg:w-12"
         } ${mobileSidebarOpen ? "translate-x-0" : "-translate-x-full"}`}
       >
         <SidebarHeader
           isDesktopExpanded={isDesktopExpanded}
-          onCloseMobile={() => setMobileSidebarOpen(false)}
+          onCloseMobile={closeMobileNavigation}
+          closeButtonRef={closeButtonRef}
         />
         <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-hidden">
           <div
@@ -712,8 +747,10 @@ export default function Header({
       </nav>
       <PageHeaderBar
         isDesktopExpanded={isDesktopExpanded}
+        mobileSidebarOpen={mobileSidebarOpen}
         onDesktopToggle={handleDesktopSidebarToggle}
-        onMobileToggle={() => setMobileSidebarOpen(!mobileSidebarOpen)}
+        onMobileToggle={() => setMobileSidebarOpen(true)}
+        mobileToggleRef={mobileToggleRef}
       />
       {upgradePrompt.feature ? (
         <UpgradePrompt

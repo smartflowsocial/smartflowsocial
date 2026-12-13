@@ -227,7 +227,7 @@ export function AnalyticsNavigation({
                 Review week
               </label>
               <select
-                className="border-border bg-surface focus-ring min-h-11 max-w-full min-w-0 flex-1 basis-[10rem] rounded-lg border px-2 text-sm"
+                className="border-border bg-surface text-text focus-ring min-h-11 max-w-full min-w-0 flex-1 basis-[10rem] rounded-lg border px-2 text-sm dark:[color-scheme:dark]"
                 id="analytics-period"
                 name="period"
                 key={scope.period}

@@ -237,7 +237,7 @@ edge lookups each, and made 80 parent lookups. The preceding query took 9.0 ms a
 hits, including over 60,000 unrelated parent candidates rejected by its index scan. Zap evidence
 took 1.0 ms and 1,011 buffer hits while reading 125 indexed receipts.
 
-Use the combined 5.2 ms median and 6,460 warm buffer hits as the evidence-query baseline per account
+Use the combined 5.1 ms median and 6,460 warm buffer hits as the evidence-query baseline per account
 week. Keep an expansion within twice that fixture cost before raising the 1,000-row cap per family.
 These figures measure local SQL execution. Production checks include connection and request latency,
 projection readiness, and receipt parsing.

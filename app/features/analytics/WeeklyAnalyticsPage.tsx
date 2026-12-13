@@ -236,7 +236,7 @@ function ReviewFeedback({ data }: { data: WeeklyReviewView }) {
             size="sm"
             name="intent"
             value="useful"
-            className="min-h-11"
+            className="bg-surface min-h-11"
           >
             Useful
           </Button>
@@ -246,7 +246,7 @@ function ReviewFeedback({ data }: { data: WeeklyReviewView }) {
             size="sm"
             name="intent"
             value="irrelevant"
-            className="min-h-11"
+            className="bg-surface min-h-11"
           >
             Irrelevant
           </Button>
@@ -258,7 +258,7 @@ function ReviewFeedback({ data }: { data: WeeklyReviewView }) {
         size="sm"
         name="intent"
         value="hide"
-        className="min-h-11"
+        className="bg-surface min-h-11"
       >
         Hide finding
       </Button>
