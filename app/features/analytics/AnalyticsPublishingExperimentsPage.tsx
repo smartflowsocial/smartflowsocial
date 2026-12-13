@@ -43,7 +43,7 @@ function Results({
         covered first-day results
       </p>
       <p className="text-text-secondary text-sm">
-        Original notes in week one and two: {stats.cadence.join(" and ")}
+        Original notes in weeks one and two · {stats.cadence.join(" and ")}
       </p>
       {stats.median === null ? (
         <p className="text-text-secondary text-sm">No comparable median yet.</p>
@@ -312,8 +312,9 @@ export function AnalyticsPublishingExperimentsPage({
         <>
           <p className="text-text-secondary text-sm">
             Compare two weeks of original notes with two later weeks from the
-            same queue and format. The experiment records your plan. Make any
-            schedule changes from your queue settings.
+            same queue and format. The sample uses the queue recorded at
+            publication. The experiment records your plan. Make any schedule
+            changes from your queue settings.
           </p>
           <ExperimentScope data={data} />
           {baseline && input ? (

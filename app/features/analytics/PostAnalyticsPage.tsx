@@ -276,6 +276,27 @@ function PublicBookmarks({
 }
 
 export function PostAnalyticsPage({ data }: { data: PostAnalyticsPageData }) {
+  if (data.archivedWork) {
+    return (
+      <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-6">
+        <AnalyticsLink
+          className="text-link focus-ring inline-flex min-h-11 w-fit items-center text-sm"
+          to={contentUrl(data.filters)}
+        >
+          Back to Content
+        </AnalyticsLink>
+        <PageHeader
+          variant="library"
+          title="Saved post history"
+          subtitle="Recorded measurements for this work"
+        />
+        <WorkActivityHistory
+          data={data.archivedWork.data}
+          eventId={data.archivedWork.eventId}
+        />
+      </div>
+    );
+  }
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-6">
       <PageHeader

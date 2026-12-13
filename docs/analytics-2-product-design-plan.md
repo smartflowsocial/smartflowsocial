@@ -752,7 +752,11 @@ Top Accounts requires a dedicated production service credential before activatio
 
 The paid follower activity view preserves weekly aggregate observations with the original capture
 date, sampling scope and coverage. It can reopen the observation after NostrMash expires the data.
-Exact membership on each past activity date, complete participation cohorts, and recommendation
+For public quotes, the seven-day participation follow-up counts first-day repliers who later
+interact with a different work. Its whole observation window needs verified coverage and small
+groups stay withheld. Across-series comparisons measure which accounts replied to one hashtag during
+the prior 14 days and to a different hashtag this week. Both periods need verified coverage and
+dual-tagged notes are excluded. Exact membership on each past activity date and recommendation
 exposure tracking remain open. Follow-up and reuse outcomes report draft starts, scheduling,
 publication, checkpoint coverage and same-format comparisons against the original. The Publishing
 experiments increment records one timing or cadence change and a covered, immutable baseline before

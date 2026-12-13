@@ -243,6 +243,14 @@ function HistoryMeasurements({
                   {title}
                 </a>
               )}
+              {!row.catalogued ? (
+                <AnalyticsLink
+                  to={`${analyticsPath}?view=content&event=${row.eventId}`}
+                  className={`${linkClass} ml-3`}
+                >
+                  Saved daily history
+                </AnalyticsLink>
+              ) : null}
               <p className="text-sm tabular-nums">
                 {count(totals.reactions ?? null)} reactions ·{" "}
                 {count(totals.replies ?? null)} replies ·{" "}
