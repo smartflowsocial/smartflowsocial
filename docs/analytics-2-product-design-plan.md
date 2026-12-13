@@ -756,19 +756,25 @@ For public quotes, the seven-day participation follow-up counts first-day replie
 interact with a different work. Its whole observation window needs verified coverage and small
 groups stay withheld. Across-series comparisons measure which accounts replied to one hashtag during
 the prior 14 days and to a different hashtag this week. Both periods need verified coverage and
-dual-tagged notes are excluded. Exact membership on each past activity date remains open.
-Recommendation outcomes start with eligible suggestions deduplicated by profile, lineage and local
-week. The report records views, post opens and attributed drafts with separate scheduled, published
-and covered counts. Seasonal suggestions surface qualifying posts from a comparable four-week window
-one year earlier, with saved first-day performance against same-format peers and the usual lineage
-checks. Follow-up and reuse outcomes report draft starts, scheduling, publication, checkpoint
-coverage and same-format comparisons against the original. The Publishing experiments increment
-records one timing or cadence change and a covered, immutable baseline before the creator opens
-queue settings. The paid per-work archive captures daily reactions, direct replies and native
-reposts from the weekly source. Content detail uses the saved coverage to distinguish zero from
-omitted, expired and unconfirmed measurements. The 95% timing target, field mobile percentiles, and
-native screen-reader completion also remain open. The browser viewport checks confirm layout at one
-width. The last production timing audit had usable timestamps for 28 of 71 eligible posts.
+dual-tagged notes are excluded. The 24-hour follow sequence checks signed contact-list evidence for
+public participants after their first direct interaction with a share. It withholds ambiguous
+ordering and small groups. Exact membership on each past activity date remains open. Recommendation
+outcomes start with eligible suggestions deduplicated by profile, lineage and local week. The report
+records views, post opens and attributed drafts with separate scheduled, published and covered
+counts. Seasonal suggestions surface qualifying posts from a comparable four-week window one year
+earlier, with saved first-day performance against same-format peers and the usual lineage checks.
+Follow-up and reuse outcomes report draft starts, scheduling, publication, checkpoint coverage and
+same-format comparisons against the original. The Publishing experiments increment records one
+timing or cadence change and a covered, immutable baseline before the creator opens queue settings.
+The paid per-work archive captures daily reactions, direct replies and native reposts from the
+weekly source. Content detail uses the saved coverage to distinguish zero from omitted, expired and
+unconfirmed measurements. The 95% timing target, field mobile percentiles, and native screen-reader
+completion also remain open. The browser viewport checks confirm layout at one width. The last
+production timing audit had usable timestamps for 28 of 71 eligible posts. All six newest posts in a
+later Memes sample had timing and met the target, with 87–284 seconds from first index visibility to
+saved counts. This check covers one profile. The production overview was also checked with the
+native form and keyboard. Selecting Reposts and pressing Enter on December 5 showed its one recorded
+repost and kept the weekly finding in place.
 
 Release each increment directly to all eligible users. Start collecting work-by-day measurements,
 queue assignments and reuse lineage early because lost history may be impossible to reconstruct.
