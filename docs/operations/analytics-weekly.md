@@ -44,6 +44,11 @@ individually linked responses remain visible and later account activity is withh
 Check queue medians against covered 24-hour post checkpoints. Confirm that a pending reuse removes
 the recommendation from the next Overview load.
 
+Paid Account trends reads saved weekly performance for up to 52 weeks at a time. The metric selector
+covers interactions, reactions, direct replies, reposts and notes published. The chart leaves gaps
+where captures are unavailable. It shows a change only when every week in both periods is covered
+under the same definition and relay scope.
+
 The queue publication migration records the queue ID and label when a note or article receives its
 final published event ID and time. A queue rename, deletion or later edit to a post preserves that
 historical record. Earlier posts can still use their current queue assignment. The performance view
