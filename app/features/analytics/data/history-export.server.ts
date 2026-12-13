@@ -148,6 +148,17 @@ async function* exportHistory(userId: string) {
       }),
     ({ pubkey, eventId, hours }) => ({ userId, pubkey, eventId, hours })
   );
+  yield* records(
+    "follower-activity-snapshot",
+    (id: string | undefined) =>
+      prisma.analyticsFollowerActivityArchive.findMany({
+        ...page,
+        orderBy: { id: "asc" },
+        cursor: id ? { id } : undefined,
+        skip: id ? 1 : 0,
+      }),
+    ({ id }) => id
+  );
 
   yield* records(
     "opportunity-preference",

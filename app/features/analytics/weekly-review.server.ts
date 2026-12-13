@@ -18,6 +18,7 @@ import { pruneMobileVitals } from "./data/analytics-quality.server";
 import { listTrackedContentPreviews } from "./data/content-catalog.server";
 import { saveContentCheckpoints } from "./data/content-checkpoints.server";
 import { loadContentOpportunities } from "./data/content-opportunities.server";
+import { captureFollowerActivitySnapshot } from "./data/follower-activity-archive.server";
 import { readFollowerHistory } from "./data/follower-history.server";
 import { savePublishingWeek } from "./data/publishing-history.server";
 import { readQueuePerformance } from "./data/queue-performance.server";
@@ -162,6 +163,7 @@ async function capturePaidHistory(
   const { pubkey } = account;
   const results = await Promise.allSettled([
     captureFollowerObservation(userId, pubkey),
+    captureFollowerActivitySnapshot(userId, pubkey, window, checkedAt),
     captureEngagementHistory(userId, pubkey, window.timezone, checkedAt),
     savePublishingWeek(userId, pubkey, window, checkedAt),
     Promise.all([

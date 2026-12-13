@@ -94,6 +94,7 @@ model User {
   analyticsWeeklyDismissals AnalyticsWeeklyDismissal[]
   analyticsFindingPreferences AnalyticsFindingPreference[]
   analyticsFollowerObservations AnalyticsFollowerObservation[]
+  analyticsFollowerActivityArchives AnalyticsFollowerActivityArchive[]
   analyticsFollowUps AnalyticsFollowUp[]
   analyticsOpportunityPreferences AnalyticsOpportunityPreference[]
   hashTagPresets HashTagPreset[]
@@ -1986,6 +1987,20 @@ model AnalyticsFollowerObservation {
 
   @@id([userId, day])
   @@index([day])
+}
+
+model AnalyticsFollowerActivityArchive {
+  id         String @id @default(cuid())
+  userId     String
+  pubkey     String
+  timezone   String
+  windowEnd  DateTime
+  observedAt DateTime
+  projection Json
+  user       User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, pubkey, timezone, windowEnd], map: "AnalyticsFollowerActivityArchive_scope_key")
+  @@index([userId, pubkey, id])
 }
 
 model AnalyticsOpportunityPreference {

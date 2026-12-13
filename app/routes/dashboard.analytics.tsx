@@ -45,6 +45,7 @@ import { loadContentPatterns } from "~/features/analytics/content-patterns.serve
 import { loadConversationActivity } from "~/features/analytics/conversations-activity.server";
 import { clearAnalyticsHistory } from "~/features/analytics/data/clear-history.server";
 import { loadFollowUpReport } from "~/features/analytics/data/follow-up-report.server";
+import { loadFollowerActivityArchive } from "~/features/analytics/data/follower-activity-archive.server";
 import { loadAnalyticsHistory } from "~/features/analytics/data/history.server";
 import { changeOpportunityPreference } from "~/features/analytics/data/opportunity-preferences.server";
 import {
@@ -53,7 +54,6 @@ import {
   savePublishingExperiment,
 } from "~/features/analytics/data/publishing-experiments.server";
 import { loadEngagementCalendar } from "~/features/analytics/engagement-calendar.server";
-import { loadFollowerActivity } from "~/features/analytics/follower-activity.server";
 import { loadFollowerTrends } from "~/features/analytics/follower-trends.server";
 import { loadPostAnalyticsPage } from "~/features/analytics/load-post-analytics.server";
 import { loadMetricDictionary } from "~/features/analytics/metric-dictionary.server";
@@ -234,9 +234,13 @@ export async function loader({ request, url }: LoaderFunctionArgs) {
   if (view === "follower-activity") {
     return {
       ...paidViews,
-      followerActivity: {
-        data: await loadFollowerActivity(account.pubkey, range.timezone),
-      },
+      followerActivity: await loadFollowerActivityArchive(
+        userId,
+        account.pubkey,
+        range.timezone,
+        search.get("snapshot"),
+        now
+      ),
     };
   }
   if (view === "conversation-activity") {
@@ -597,7 +601,7 @@ function AnalyticsView({
   if (data.outcomes)
     return <AnalyticsFollowUpReportPage data={data.outcomes} />;
   if (data.followerActivity)
-    return <AnalyticsFollowerActivityPage data={data.followerActivity.data} />;
+    return <AnalyticsFollowerActivityPage {...data.followerActivity} />;
   if (data.activity) return <AnalyticsConversationsPage data={data.activity} />;
   if (data.comparison) return <AnalyticsComparePage data={data.comparison} />;
   if (data.cohort) return <AnalyticsCohortPage data={data.cohort} />;
