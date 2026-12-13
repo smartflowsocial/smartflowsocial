@@ -347,15 +347,12 @@ describe("giveaway-actions", () => {
         .update(JSON.stringify(["pk1", "pk2"]))
         .digest("hex");
       await previewGiveaway(userId, giveawayId);
-      expect(mockUpdateGiveawayRow).toHaveBeenLastCalledWith(
-        giveawayId,
-        expect.objectContaining({
-          lastPreviewMeta: expect.objectContaining({
-            relationshipPolicy,
-            relationshipPoolHash,
-          }),
-        })
-      );
+      const previewCall: unknown[] = mockUpdateGiveawayRow.mock.lastCall ?? [];
+      const [previewedId, previewUpdate] = previewCall;
+      expect(previewedId).toBe(giveawayId);
+      expect(previewUpdate).toMatchObject({
+        lastPreviewMeta: { relationshipPolicy, relationshipPoolHash },
+      });
       mockUpdateGiveawayRow.mockClear();
       mockFindGiveawayByIdAndUser.mockResolvedValue({
         ...row,
@@ -365,16 +362,18 @@ describe("giveaway-actions", () => {
       mockProcessGiveawayParticipants.mockRejectedValueOnce(
         new RelationshipEvidencePending(1, 2)
       );
-      await expect(lockGiveaway(userId, giveawayId)).resolves.toMatchObject({
+      await expect(lockGiveaway(userId, giveawayId)).resolves.toEqual({
         success: false,
-        error: expect.stringContaining("Relationship evidence is pending"),
+        error:
+          "Relationship evidence is pending for 1 of 2 accounts. Retry before finalizing.",
       });
       mockProcessGiveawayParticipants.mockResolvedValueOnce([
         { id: "ev1", pubkey: "pk1", created_at: 1, kind: 7 },
       ]);
-      await expect(lockGiveaway(userId, giveawayId)).resolves.toMatchObject({
+      await expect(lockGiveaway(userId, giveawayId)).resolves.toEqual({
         success: false,
-        error: expect.stringContaining("eligible audience changed"),
+        error:
+          "The locally indexed eligible audience changed. Preview the giveaway again before locking winners.",
       });
       expect(mockUpdateGiveawayRow).not.toHaveBeenCalled();
 
