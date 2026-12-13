@@ -55,6 +55,7 @@ import { loadResurfacedConversations } from "~/features/analytics/resurfaced-con
 import { collectViewerPostAnalytics } from "~/features/analytics/run-sweep.server";
 import { loadSeriesParticipation } from "~/features/analytics/series-participation.server";
 import { loadShareTimeline } from "~/features/analytics/share-timeline.server";
+import { readShareWindow } from "~/features/analytics/share-window";
 import {
   recoverWeeklyHistory,
   type WeeklyRecovery,
@@ -155,6 +156,8 @@ export async function loader({ request, url }: LoaderFunctionArgs) {
   };
   const selected = url.searchParams.get("event")?.trim() ?? null;
   if (view === "shares") {
+    const hours = readShareWindow(search.get("hours"));
+    const comparison = hours === 24 ? search.get("compare") : null;
     const window = period?.window ?? weeklyWindow(account.timezone, now);
     return {
       ...paidViews,
@@ -163,8 +166,13 @@ export async function loader({ request, url }: LoaderFunctionArgs) {
           account.pubkey,
           selected,
           window.start,
-          window.end
+          window.end,
+          hours,
+          comparison
         ),
+        hours,
+        comparison,
+        eventId: selected,
         timezone: window.timezone,
         label: window.label,
       },

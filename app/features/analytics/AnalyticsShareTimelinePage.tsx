@@ -2,20 +2,83 @@ import { Quote, Repeat2 } from "lucide-react";
 
 import { PageHeader } from "~/components/layout/PageHeader";
 import { formatNpubShort } from "~/lib/nostr-conversion";
+import { cn } from "~/lib/utils";
 
 import { AnalyticsLink } from "./AnalyticsNavigation";
 import type { ShareTimelineView } from "./share-timeline.server";
+import { shareWindows, type ShareWindow } from "./share-window";
 
-const count = new Intl.NumberFormat();
+const count = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
+
+function ShareComparison({
+  event,
+  share,
+  comparisons,
+  selected,
+}: {
+  event: string;
+  share: ShareTimelineView["items"][number];
+  comparisons: ShareTimelineView["baseline"];
+  selected: boolean;
+}) {
+  if (!selected) {
+    return (
+      <AnalyticsLink
+        className="text-link focus-ring inline-flex min-h-11 items-center text-sm font-medium"
+        to={`/dashboard/analytics?${new URLSearchParams({ view: "shares", event, compare: share.id })}#share-${share.id}`}
+      >
+        Compare with similar posts
+      </AnalyticsLink>
+    );
+  }
+  if (
+    !comparisons ||
+    comparisons.sample < 10 ||
+    comparisons.median === null ||
+    comparisons.upper === null
+  ) {
+    return (
+      <p className="text-text-secondary text-sm" role="status">
+        At least ten comparable posts with verified coverage are required for a
+        24-hour comparison.
+      </p>
+    );
+  }
+  return (
+    <div
+      className="border-border space-y-1 rounded-lg border p-3"
+      role="status"
+    >
+      <h3 className="font-medium">
+        {share.interactions !== null && share.interactions > comparisons.upper
+          ? "Above the usual range"
+          : "Compared with similar posts"}
+      </h3>
+      <p className="text-text-secondary text-sm">
+        Median {count.format(comparisons.median)} interactions and upper
+        quartile {count.format(comparisons.upper)} across{" "}
+        {count.format(comparisons.sample)} earlier posts. The comparison uses
+        the same format and post age, a similar pace before sharing, and
+        verified coverage.
+      </p>
+    </div>
+  );
+}
 
 export function AnalyticsShareTimelinePage({
   data,
   timezone,
   label,
+  hours,
+  eventId,
+  comparison,
 }: {
   data: ShareTimelineView | null;
   timezone: string;
   label: string;
+  hours: ShareWindow;
+  eventId: string | null;
+  comparison: string | null;
 }) {
   const date = new Intl.DateTimeFormat(undefined, {
     timeZone: timezone,
@@ -39,9 +102,34 @@ export function AnalyticsShareTimelinePage({
         subtitle={`${label} · ${timezone}`}
       />
       <p className="text-text-secondary text-sm">
-        Recorded public shares and activity in the following 24 hours. Follow
-        gains are account-wide observations with unknown referral sources.
+        Follow gains are account-wide observations with unknown referral
+        sources.
       </p>
+      {eventId && (
+        <nav aria-label="Time after sharing" className="flex flex-wrap gap-2">
+          {shareWindows.map((value) => (
+            <AnalyticsLink
+              key={value}
+              to={`/dashboard/analytics?${new URLSearchParams({ view: "shares", event: eventId, hours: String(value) })}`}
+              aria-current={value === hours ? "page" : undefined}
+              className={cn(
+                "focus-ring inline-flex min-h-11 items-center rounded-md border px-3 text-sm font-medium",
+                value === hours
+                  ? "border-brand-strong bg-surface text-brand-text"
+                  : "border-border text-text-secondary hover:text-text"
+              )}
+            >
+              {value === 1 ? "1 hour" : `${value} hours`}
+            </AnalyticsLink>
+          ))}
+        </nav>
+      )}
+      {hours < 24 && (
+        <p className="text-text-secondary text-sm">
+          Early activity in the first {hours === 1 ? "hour" : `${hours} hours`}{" "}
+          after the share.
+        </p>
+      )}
       {data?.outside_retention || data?.limited ? (
         <p className="text-text-secondary text-sm">
           {data.outside_retention
@@ -61,6 +149,7 @@ export function AnalyticsShareTimelinePage({
             return (
               <li
                 key={item.id}
+                id={`share-${item.id}`}
                 className="border-border bg-surface space-y-3 rounded-xl border p-4"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -114,8 +203,18 @@ export function AnalyticsShareTimelinePage({
                   <p className="text-text-secondary text-xs">
                     {item.overlap
                       ? "Another share overlaps this window."
-                      : "The full comparison window is unavailable."}
+                      : "The full observation window is unavailable."}
                   </p>
+                ) : null}
+                {hours === 24 && item.full_window && !item.overlap ? (
+                  <ShareComparison
+                    event={data.id}
+                    share={item}
+                    selected={comparison === item.id}
+                    comparisons={
+                      data.baseline?.share === item.id ? data.baseline : null
+                    }
+                  />
                 ) : null}
                 <a
                   href={`https://nostrmash.com/notes/${item.id}`}
