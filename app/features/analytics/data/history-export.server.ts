@@ -149,6 +149,17 @@ async function* exportHistory(userId: string) {
     ({ id }) => id
   );
   yield* records(
+    "queue-publication",
+    (eventId: string | undefined) =>
+      prisma.analyticsQueuePublication.findMany({
+        ...page,
+        orderBy: { eventId: "asc" },
+        cursor: eventId ? { userId_eventId: { userId, eventId } } : undefined,
+        skip: eventId ? 1 : 0,
+      }),
+    ({ eventId }) => eventId
+  );
+  yield* records(
     "publishing",
     (id: WeekCursor | undefined) =>
       prisma.analyticsPublishingWeek.findMany({

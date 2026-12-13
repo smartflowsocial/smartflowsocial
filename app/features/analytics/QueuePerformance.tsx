@@ -38,8 +38,8 @@ export function QueuePerformance({
         ) : null}
       </div>
       <p className="text-text-secondary text-sm">
-        First 24 hours of original notes, grouped by the queue currently on
-        their publish record. Medians use at least 10 covered posts of a format.
+        First 24 hours of published notes, grouped by their queue at publication
+        where recorded. Medians use at least 10 covered posts of a format.
       </p>
       <ul className="grid gap-3 md:grid-cols-2">
         {(overview ? queues.slice(0, 4) : queues).map((id) => {
@@ -51,6 +51,11 @@ export function QueuePerformance({
             0
           );
           const params = new URLSearchParams({ view: "content", queue: id });
+          const legacy = formats.reduce((total, row) => total + row.legacy, 0);
+          const recycled = formats.reduce(
+            (total, row) => total + row.recycled,
+            0
+          );
           return (
             <li
               className="border-border bg-surface min-w-0 space-y-3 rounded-xl border p-4"
@@ -62,6 +67,15 @@ export function QueuePerformance({
                   {number.format(published)} published
                 </p>
               </div>
+              <p className="text-text-secondary text-xs">
+                {recycled ? `${number.format(recycled)} reused · ` : ""}
+                {queue.historicalName && queue.historicalName !== queue.name
+                  ? `Recorded as ${queue.historicalName} · `
+                  : ""}
+                {legacy
+                  ? `${number.format(legacy)} based on current queue assignment`
+                  : "Queue recorded at publication"}
+              </p>
               {formats
                 .filter((row) => row.published > 0)
                 .map((row) => (

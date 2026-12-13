@@ -44,6 +44,12 @@ individually linked responses remain visible and later account activity is withh
 Check queue medians against covered 24-hour post checkpoints. Confirm that a pending reuse removes
 the recommendation from the next Overview load.
 
+The queue publication migration records the queue ID and label when a note or article receives its
+final published event ID and time. A queue rename, deletion or later edit to a post preserves that
+historical record. Earlier posts can still use their current queue assignment. The performance view
+labels inferred assignments and includes captured reuse counts. Publication facts stay in
+SmartFlowSocial and participate in history export and clearing.
+
 Opening Analytics schedules an account automatically and allows a short first lookup. The worker
 checks due accounts every minute, with at most 16 accounts per pass and four requests at a time. It
 refreshes active free accounts every six hours and paid accounts hourly when data is available.
