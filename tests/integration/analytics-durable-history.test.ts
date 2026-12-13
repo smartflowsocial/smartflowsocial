@@ -5,7 +5,10 @@ import {
   loadContentCheckpoints,
   saveContentCheckpoints,
 } from "~/features/analytics/data/content-checkpoints.server";
-import { saveFollowerObservation } from "~/features/analytics/data/follower-history.server";
+import {
+  saveAudienceObservation,
+  saveFollowerObservation,
+} from "~/features/analytics/data/follower-history.server";
 import { downloadAnalyticsHistory } from "~/features/analytics/data/history-export.server";
 import { loadAnalyticsHistory } from "~/features/analytics/data/history.server";
 import { savePublishingWeek } from "~/features/analytics/data/publishing-history.server";
@@ -113,6 +116,32 @@ describe.skipIf(
       await saveFollowerObservation(owner.id, 123, old);
       await saveFollowerObservation(other.id, 912, old);
       await saveFollowerObservation(other.id, 975, new Date());
+
+      const version = "local-audience-v1";
+      const readyZero = { status: "ready", count: 0 };
+      const qualifiedGap = { status: "pending", generation: 5 };
+      await saveAudienceObservation(
+        owner.id,
+        version,
+        correctionAt,
+        readyZero,
+        qualifiedGap
+      );
+      // A late worker must not rewrite a newer observation from the same UTC day.
+      await saveAudienceObservation(
+        owner.id,
+        version,
+        old,
+        { status: "ready", count: 99 },
+        { status: "unknown" }
+      );
+      await saveAudienceObservation(
+        other.id,
+        version,
+        old,
+        { status: "ready", count: 100 },
+        { status: "unknown" }
+      );
       await savePublishingWeek(owner.id, pubkey, week, old);
       await pruneAnalyticsHistory(new Date("2026-03-01T12:00:00Z"));
       expect(await prisma.analyticsWeeklyReview.count({ where: scope })).toBe(
@@ -204,6 +233,19 @@ describe.skipIf(
       expect(file).toContain('"type":"publishing"');
       expect(file.match(/"type":"correction"/g)).toHaveLength(2);
       expect(file.match(/"type":"followers"/g)).toHaveLength(251);
+      const audienceLines = file
+        .split("\n")
+        .filter((line) => line.includes('"type":"audience"'));
+      expect(audienceLines).toHaveLength(1);
+      expect(JSON.parse(audienceLines[0] ?? "{}") as unknown).toMatchObject({
+        type: "audience",
+        data: {
+          version,
+          checkedAt: correctionAt.toISOString(),
+          observed: readyZero,
+          qualified: qualifiedGap,
+        },
+      });
       const header = JSON.parse(file.split("\n")[0] ?? "{}") as {
         metricDefinitions?: Record<string, unknown>;
       };
@@ -225,6 +267,21 @@ describe.skipIf(
         { ...checkpoint, captured_at: new Date().toISOString() },
       ]);
       await saveFollowerObservation(owner.id, 999, old);
+      await saveAudienceObservation(
+        owner.id,
+        version,
+        old,
+        readyZero,
+        qualifiedGap
+      );
+      expect(
+        await prisma.analyticsAudienceObservation.count({ where: scope })
+      ).toBe(0);
+      expect(
+        await prisma.analyticsAudienceObservation.count({
+          where: { userId: other.id },
+        })
+      ).toBe(1);
       await savePublishingWeek(owner.id, pubkey, week, new Date());
       expect(
         (await downloadAnalyticsHistory(owner.id).text()).trim().split("\n")
