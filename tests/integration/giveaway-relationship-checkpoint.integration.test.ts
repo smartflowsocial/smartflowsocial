@@ -5,6 +5,10 @@ import {
   saveGiveawayRelationshipCheckpoint,
   updateGiveawayIfUnchanged,
 } from "~/features/giveaway/repositories/giveaway-actions-data.server";
+import {
+  claimOutboxEvent,
+  getUnprocessedOutboxEvents,
+} from "~/infra/outbox/outbox.server";
 import { prisma } from "~/lib/prisma.server";
 import { explicitTestDatabaseUrl } from "~/lib/test-database-target";
 
@@ -50,6 +54,7 @@ describe.skipIf(!testUrl || process.env["SKIP_DATABASE_TESTS"] === "true")(
       const saved = await readGiveawayRelationshipCheckpoint(giveaway);
       expect(saved).toEqual({
         checkpoint: { revision: writes[0] ? "first" : "second" },
+        jobStopped: false,
       });
       expect(
         await updateGiveawayIfUnchanged(
@@ -77,6 +82,71 @@ describe.skipIf(!testUrl || process.env["SKIP_DATABASE_TESTS"] === "true")(
           null
         )
       ).toBe(false);
+    });
+
+    it("schedules one existing outbox row and rejects a replaced worker claim", async () => {
+      const giveaway = await createGiveaway();
+      const idempotencyKey = `giveaway-relationship-${giveaway.id}`;
+      try {
+        expect(
+          await saveGiveawayRelationshipCheckpoint(
+            giveaway,
+            "",
+            { revision: "initial" },
+            { schedule: true }
+          )
+        ).toBe(true);
+        const first = await prisma.outboxEvent.findUniqueOrThrow({
+          where: { idempotencyKey },
+        });
+        const jobs = await getUnprocessedOutboxEvents(50, new Date(), {
+          giveawayRelationships: true,
+        });
+        expect(jobs.map(({ id }) => id)).toContain(first.id);
+        const publishing = await getUnprocessedOutboxEvents(50);
+        expect(publishing.map(({ id }) => id)).not.toContain(first.id);
+        const claim = await claimOutboxEvent({ eventId: first.id });
+        if (!claim) throw new Error("Missing test claim");
+        expect(
+          await saveGiveawayRelationshipCheckpoint(
+            giveaway,
+            "initial",
+            { revision: "advanced" },
+            { claim: { eventId: first.id, lockId: claim.lockId } }
+          )
+        ).toBe(true);
+        expect(
+          await saveGiveawayRelationshipCheckpoint(
+            giveaway,
+            "advanced",
+            { revision: "replaced" },
+            { schedule: true }
+          )
+        ).toBe(true);
+        expect(
+          await saveGiveawayRelationshipCheckpoint(
+            giveaway,
+            "replaced",
+            { revision: "obsolete" },
+            { claim: { eventId: first.id, lockId: claim.lockId } }
+          )
+        ).toBe(false);
+        expect(
+          await prisma.outboxEvent.findUniqueOrThrow({
+            where: { idempotencyKey },
+          })
+        ).toMatchObject({
+          id: first.id,
+          processingLockId: null,
+        });
+        expect(
+          await readGiveawayRelationshipCheckpoint(giveaway)
+        ).toMatchObject({
+          checkpoint: { revision: "replaced" },
+        });
+      } finally {
+        await prisma.outboxEvent.deleteMany({ where: { idempotencyKey } });
+      }
     });
 
     it("clears the private checkpoint atomically when the preview locks", async () => {

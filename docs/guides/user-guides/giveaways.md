@@ -518,11 +518,15 @@ NostrMash's locally authoritative signed contact list. Publication age alone doe
 otherwise current list. Missing evidence, a conflicting newer list, and a backend read failure
 remain unresolved and prevent locking winners.
 
-For an eligible candidate set above a single verification step, retrying Preview resumes its
-server-side checkpoint. The draft keeps at most 4,000 directed witnesses, advances through up to 200
-unresolved pairs per attempt, and expires a checkpoint after 30 minutes. Changing the account set
-starts a fresh checkpoint. A changed winner requires a fresh signed-evidence check. Follow-graph
-rosters retain their existing bounded snapshot behavior.
+For a candidate set above 200 accounts, the staged check freezes the participant keys and uses the
+existing worker to verify up to 200 directions per step. The worker advances through missing
+evidence and can resume after a restart. A draft keeps at most 4,000 directed witnesses, with 28
+background steps and a 30-minute expiration. Changing the account set starts a fresh checkpoint. If
+the check runs out of time or attempts, the organizer can narrow the scope and start a new check.
+Follow-graph rosters retain their existing bounded snapshot behavior.
+
+The worker updates evidence only. Preview, redraw and lock still require an explicit action. Refresh
+and retry the action when the evidence is ready.
 
 Lock revalidates the known witness set in one NostrMash statement snapshot. SmartFlowSocial records
 the resulting decision time and candidate-set hash and checks its own preview revision before

@@ -6,6 +6,7 @@ interface StoredFixture {
 }
 
 const repo = vi.hoisted(() => ({
+  findGiveawayForRelationshipWork: vi.fn(),
   readGiveawayRelationshipCheckpoint: vi.fn(),
   saveGiveawayRelationshipCheckpoint:
     vi.fn<
@@ -30,7 +31,10 @@ vi.mock(
   async (original) => ({ ...(await original()), ...wire })
 );
 
-import { verifyGiveawayParticipants } from "~/features/giveaway/giveaway-relationship-checkpoint.server";
+import {
+  advanceGiveawayRelationshipCheckpoint,
+  verifyGiveawayParticipants,
+} from "~/features/giveaway/giveaway-relationship-checkpoint.server";
 import type {
   FollowWitness,
   readFollowWitnessStep,
@@ -53,6 +57,7 @@ describe("giveaway relationship checkpoint", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     persisted = null;
+    repo.findGiveawayForRelationshipWork.mockResolvedValue(giveaway);
     repo.readGiveawayRelationshipCheckpoint.mockImplementation(async () => ({
       checkpoint: persisted === null ? null : structuredClone(persisted),
     }));
@@ -76,6 +81,117 @@ describe("giveaway relationship checkpoint", () => {
       startedAt: performance.now(),
       invalidIndices: [],
     }));
+  });
+
+  it("freezes a large draft and lets bounded worker steps advance without a preview request", async () => {
+    const keys = Array.from({ length: 2050 }, (_, i) => key(i + 1));
+    const claim = { eventId: "work", lockId: "worker-lease" };
+
+    await expect(
+      verifyGiveawayParticipants(giveaway, owner, keys, { background: true })
+    ).rejects.toMatchObject({
+      unknownCount: 2050,
+      issue: { reason: "checkpoint_background" },
+    });
+    expect(repo.saveGiveawayRelationshipCheckpoint).toHaveBeenLastCalledWith(
+      giveaway,
+      "",
+      expect.objectContaining({
+        background: {
+          owner,
+          candidates: keys,
+          workflowRevision: giveaway.updatedAt.toISOString(),
+          stepsRemaining: 28,
+        },
+      }),
+      { schedule: true }
+    );
+    expect(wire.readFollowWitnessStep).not.toHaveBeenCalled();
+
+    for (let step = 0; step < 10; step++) {
+      expect(
+        await advanceGiveawayRelationshipCheckpoint(giveaway.id, claim)
+      ).toBeInstanceOf(Date);
+    }
+    await expect(
+      advanceGiveawayRelationshipCheckpoint(giveaway.id, claim)
+    ).resolves.toBeNull();
+    expect(
+      wire.readFollowWitnessStep.mock.calls.map(([pairs]) => pairs.length)
+    ).toEqual([200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 50]);
+    expect(
+      repo.saveGiveawayRelationshipCheckpoint.mock.calls.at(-1)?.[2]
+    ).toMatchObject({ next: 0, background: { stepsRemaining: 17 } });
+    expect(wire.revalidateFollowWitnesses).not.toHaveBeenCalled();
+
+    const reviewed = await verifyGiveawayParticipants(giveaway, owner, keys, {
+      background: true,
+    });
+    expect(reviewed.followers.size).toBe(2050);
+    expect(wire.revalidateFollowWitnesses).toHaveBeenCalledOnce();
+  });
+
+  it("skips a superseded workflow and terminates persistent missing evidence", async () => {
+    const keys = Array.from({ length: 201 }, (_, i) => key(i + 1));
+    const claim = { eventId: "work", lockId: "worker-lease" };
+    await expect(
+      verifyGiveawayParticipants(giveaway, owner, keys, { background: true })
+    ).rejects.toMatchObject({ issue: { reason: "checkpoint_background" } });
+
+    repo.findGiveawayForRelationshipWork.mockResolvedValueOnce({
+      ...giveaway,
+      updatedAt: new Date("2026-01-02T00:00:00Z"),
+    });
+    await expect(
+      advanceGiveawayRelationshipCheckpoint(giveaway.id, claim)
+    ).resolves.toBeNull();
+    expect(wire.readFollowWitnessStep).not.toHaveBeenCalled();
+
+    wire.readFollowWitnessStep.mockResolvedValue({
+      witnesses: [],
+      issue: undefined,
+    });
+    for (let step = 0; step < 27; step++) {
+      expect(
+        await advanceGiveawayRelationshipCheckpoint(giveaway.id, claim)
+      ).toBeInstanceOf(Date);
+    }
+    await expect(
+      advanceGiveawayRelationshipCheckpoint(giveaway.id, claim)
+    ).resolves.toBeNull();
+    await expect(
+      verifyGiveawayParticipants(giveaway, owner, keys, { background: true })
+    ).rejects.toMatchObject({ issue: { reason: "checkpoint_retry_limit" } });
+    expect(wire.revalidateFollowWitnesses).not.toHaveBeenCalled();
+  });
+
+  it("requeues invalid witnesses against the current draft without running a winner action", async () => {
+    const keys = Array.from({ length: 201 }, (_, i) => key(i + 1));
+    const claim = { eventId: "work", lockId: "worker-lease" };
+    await expect(
+      verifyGiveawayParticipants(giveaway, owner, keys, { background: true })
+    ).rejects.toMatchObject({ issue: { reason: "checkpoint_background" } });
+    await advanceGiveawayRelationshipCheckpoint(giveaway.id, claim);
+    await advanceGiveawayRelationshipCheckpoint(giveaway.id, claim);
+    wire.revalidateFollowWitnesses.mockResolvedValueOnce({
+      asOf: "2026-01-01T12:00:00.000Z",
+      startedAt: performance.now(),
+      invalidIndices: [199],
+    });
+    await expect(
+      verifyGiveawayParticipants(giveaway, owner, keys, { background: true })
+    ).rejects.toMatchObject({ unknownCount: 1 });
+    expect(repo.saveGiveawayRelationshipCheckpoint).toHaveBeenLastCalledWith(
+      giveaway,
+      expect.any(String),
+      expect.objectContaining({ next: 199 }),
+      { schedule: true }
+    );
+    await advanceGiveawayRelationshipCheckpoint(giveaway.id, claim);
+    expect(wire.readFollowWitnessStep).toHaveBeenLastCalledWith(
+      [{ follower_pubkey: keys[199], followed_pubkey: owner }],
+      expect.any(Number)
+    );
   });
 
   it("resumes a large candidate set without rereading the prefix", async () => {

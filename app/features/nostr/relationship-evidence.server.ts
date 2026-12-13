@@ -53,8 +53,10 @@ export type RelationshipIssue =
         | "verification_incomplete"
         | "backend_unavailable"
         | "invalid_owner"
+        | "checkpoint_background"
         | "checkpoint_progress"
         | "checkpoint_expired"
+        | "checkpoint_retry_limit"
         | "checkpoint_conflict";
     };
 
@@ -181,8 +183,15 @@ export class RelationshipEvidencePending extends Error {
         message =
           "This attempt could not verify the full audience within the decision time limit. Narrow the scope or ask your operator to investigate before finalizing.";
         break;
+      case "checkpoint_background":
+        message = `Verified relationship evidence for ${(evaluatedCount ?? 0) - (unknownCount ?? 0)} of ${evaluatedCount ?? 0} accounts. Verification continues in the background. Refresh and retry the preview or lock when it is ready.`;
+        break;
       case "checkpoint_progress":
         message = `Verified relationship evidence for ${(evaluatedCount ?? 0) - (unknownCount ?? 0)} of ${evaluatedCount ?? 0} accounts. Retry to continue from this checkpoint.`;
+        break;
+      case "checkpoint_retry_limit":
+        message =
+          "The background check used its full retry budget and some local relationships remain unknown. Narrow the giveaway scope or wait for the attempt to expire before starting again.";
         break;
       case "checkpoint_expired":
         message =

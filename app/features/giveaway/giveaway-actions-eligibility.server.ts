@@ -222,7 +222,9 @@ export async function getEligibleParticipantsForGiveaway(
   const verifyFollowers =
     filters?.excludeNonFollowers && durableFollowVerificationEnabled()
       ? async (owner: string, candidates: string[]) => {
-          decision = await verifyGiveawayParticipants(g, owner, candidates);
+          decision = await verifyGiveawayParticipants(g, owner, candidates, {
+            background: true,
+          });
           return decision.followers;
         }
       : undefined;

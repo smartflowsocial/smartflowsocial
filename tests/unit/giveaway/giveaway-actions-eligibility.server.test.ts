@@ -445,7 +445,9 @@ describe("getEligibleParticipantsForGiveaway", () => {
       relatedEvents: fetched,
       decision,
     });
-    expect(durable.verify).toHaveBeenCalledWith(row, owner, [candidate]);
+    expect(durable.verify).toHaveBeenCalledWith(row, owner, [candidate], {
+      background: true,
+    });
   });
 
   it("keeps valid root authors and filters a single post down to that note", async () => {
