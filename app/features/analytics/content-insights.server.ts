@@ -10,6 +10,7 @@ import {
   linkAnalyticsDraft,
   listContentAcks,
 } from "./data/content-catalog.server";
+import { opportunityId } from "./data/opportunity-observation.server";
 import { isPostAgeCheckpoint } from "./post-age";
 import { readEventRelaySightings } from "./relay-sightings.server";
 
@@ -120,7 +121,8 @@ export async function createAnalyticsFollowUp(
     draftId,
     event,
     Number(hours),
-    metric
+    metric,
+    opportunityId.safeParse(form.get("opportunity")).data
   );
   return { draftId };
 }

@@ -4,6 +4,8 @@ import { prisma } from "~/lib/prisma.server";
 
 import { CONTENT_PAGE_SIZE, type ContentFilters } from "../content-catalog";
 
+import { lockAnalyticsHistory } from "./history-lock.server";
+
 export function getTrackedContent(userId: string, eventId: string) {
   return prisma.trackedAuthorEvent.findUnique({
     where: { userId_nostrEventId: { userId, nostrEventId: eventId } },
@@ -120,19 +122,35 @@ export function linkAnalyticsDraft(
   draftId: string,
   sourceId: string,
   hours: number,
-  metric: string
+  metric: string,
+  suggestionId?: string
 ) {
-  return prisma.analyticsFollowUp.upsert({
-    where: { draftId },
-    create: {
-      draftId,
-      userId,
-      pubkey,
-      sourceEventId: sourceId,
-      goalHours: hours,
-      goalMetric: metric,
-    },
-    update: {},
+  return prisma.$transaction(async (tx) => {
+    const observation =
+      suggestionId && (await lockAnalyticsHistory(tx, userId))
+        ? await tx.analyticsOpportunityObservation.findFirst({
+            where: {
+              id: suggestionId,
+              userId,
+              pubkey,
+              sourceEventId: sourceId,
+            },
+            select: { id: true },
+          })
+        : null;
+    return tx.analyticsFollowUp.upsert({
+      where: { draftId },
+      create: {
+        draftId,
+        userId,
+        pubkey,
+        sourceEventId: sourceId,
+        goalHours: hours,
+        goalMetric: metric,
+        opportunityId: observation?.id,
+      },
+      update: {},
+    });
   });
 }
 

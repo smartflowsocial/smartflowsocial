@@ -33,6 +33,7 @@ export async function clearAnalyticsHistory(userId: string) {
       await tx.analyticsPublishingWeek.deleteMany({ where });
       await tx.analyticsPublishingExperiment.deleteMany({ where });
       await tx.analyticsOpportunityPreference.deleteMany({ where });
+      await tx.analyticsOpportunityObservation.deleteMany({ where });
       await tx.analyticsHistoryCorrection.deleteMany({ where });
       await tx.postPerformanceObservation.deleteMany({ where });
       await tx.postPerformanceLatest.deleteMany({ where });
