@@ -2,6 +2,8 @@ import { z } from "zod";
 
 import { nostrmashRequest } from "~/features/nostrmash/api.server";
 
+import type { ShareWindow } from "./share-window";
+
 const hex = z.string().regex(/^[0-9a-f]{64}$/);
 const count = z.int().nonnegative();
 const timeline = z.object({
@@ -11,6 +13,15 @@ const timeline = z.object({
   end: count,
   outside_retention: z.boolean(),
   limited: z.boolean(),
+  hours: z.union([z.literal(1), z.literal(6), z.literal(24)]).optional(),
+  baseline: z
+    .object({
+      share: hex,
+      sample: count,
+      median: z.number().nonnegative().nullable(),
+      upper: z.number().nonnegative().nullable(),
+    })
+    .nullish(),
   items: z
     .array(
       z.object({
@@ -36,10 +47,19 @@ export async function loadShareTimeline(
   pubkey: string,
   eventId: string | null,
   start: number,
-  end: number
+  end: number,
+  hours: ShareWindow = 24,
+  comparison?: string | null
 ) {
   if (!eventId || !hex.safeParse(eventId).success) return null;
-  const query = new URLSearchParams({ start: String(start), end: String(end) });
+  const query = new URLSearchParams({
+    start: String(start),
+    end: String(end),
+    hours: String(hours),
+  });
+  if (hours === 24 && comparison && hex.safeParse(comparison).success) {
+    query.set("compare", comparison);
+  }
   const response = await nostrmashRequest(
     `/api/v1/authors/${pubkey}/analytics/shares/${eventId}?${query}`,
     { timeoutMs: 5300 }
@@ -50,7 +70,9 @@ export async function loadShareTimeline(
   return parsed?.pubkey === pubkey &&
     parsed.id === eventId &&
     parsed.start === start &&
-    parsed.end === end
+    parsed.end === end &&
+    (parsed.hours ?? 24) === hours &&
+    (!parsed.baseline || parsed.baseline.share === comparison)
     ? parsed
     : null;
 }
