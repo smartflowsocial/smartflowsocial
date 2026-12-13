@@ -185,6 +185,17 @@ async function* exportHistory(userId: string) {
     ({ pubkey, startAt, endAt }) => ({ userId, pubkey, startAt, endAt })
   );
   yield* records(
+    "publishing-experiment",
+    (id: string | undefined) =>
+      prisma.analyticsPublishingExperiment.findMany({
+        ...page,
+        orderBy: { id: "asc" },
+        cursor: id ? { id } : undefined,
+        skip: id ? 1 : 0,
+      }),
+    ({ id }) => id
+  );
+  yield* records(
     "correction",
     (id: bigint | undefined) =>
       prisma.analyticsHistoryCorrection.findMany({
