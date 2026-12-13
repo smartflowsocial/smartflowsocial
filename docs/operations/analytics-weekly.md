@@ -213,6 +213,19 @@ chart and finding selection across a daylight-saving boundary.
 
 ## Collection telemetry
 
+Open **Admin → Analytics → Creator Analytics quality** for current first-snapshot timing, mobile
+performance, and weekly finding preferences. The report uses stored measurements and does not need
+access to the Prometheus listeners. The collection card includes canonical counts, missing timing,
+and the unresolved inventory alongside its timed-only percentage. Use the inventory to judge whether
+the measured sample represents the eligible posts. Mobile p75 gives a bucket range and sample count
+over the last seven UTC dates. Mobile buckets store counts only and expire after roughly two weeks.
+
+When two qualifying findings differ, **Why this finding?** offers both activities in an order that
+is stable for the creator’s week and varies across accounts. Only the first submitted preference
+counts. The admin report groups responses by ranking rule and display order. These are voluntary
+preferences among creators who opened the comparison. Use the separate exposure and action metrics
+to assess behavior. Preference rows expire after 45 days and are removed with a history reset.
+
 The existing protected Prometheus endpoints expose these collector metrics. Scrape both the app and
 worker to include viewer-triggered reads and background sweeps.
 

@@ -14,6 +14,7 @@ import {
 } from "./collection-metrics.server";
 import { readContentMilestones } from "./content-insights.server";
 import { buildContentPreview } from "./content-preview";
+import { pruneMobileVitals } from "./data/analytics-quality.server";
 import { listTrackedContentPreviews } from "./data/content-catalog.server";
 import { saveContentCheckpoints } from "./data/content-checkpoints.server";
 import { readFollowerHistory } from "./data/follower-history.server";
@@ -32,6 +33,8 @@ import {
   pruneWeeklyAnalyticsHistory,
   restoreWeeklyDismissals,
   saveAnalyticsFocus,
+  savedFindingPreference,
+  saveFindingPreference,
   saveWeeklyReview,
 } from "./data/weekly-review-store.server";
 import { captureEngagementHistory } from "./engagement-calendar.server";
@@ -49,6 +52,11 @@ import {
   parseWeeklyEvidence,
   readWeeklyEvidence,
 } from "./weekly-evidence.server";
+import {
+  previousWeeklyFinding,
+  weeklyFindingComparison,
+  type FindingApproach,
+} from "./weekly-finding";
 import {
   readWeeklyCorrection,
   resolveWeeklyFinding,
@@ -283,10 +291,13 @@ export async function sweepWeeklyAnalytics(now = new Date()) {
 }
 
 export async function pruneAnalyticsHistory(now = new Date()) {
-  return pruneWeeklyAnalyticsHistory(
-    new Date(now.getTime() - RETENTION_MS),
-    new Date(now.getTime() - RETENTION_MS - 8 * REFRESH_MAX_AGE_MS)
-  );
+  await Promise.all([
+    pruneWeeklyAnalyticsHistory(
+      new Date(now.getTime() - RETENTION_MS),
+      new Date(now.getTime() - RETENTION_MS - 8 * REFRESH_MAX_AGE_MS)
+    ),
+    pruneMobileVitals(now),
+  ]);
 }
 
 async function findCurrentWeeklyReview(
@@ -612,6 +623,27 @@ export async function loadWeeklyReview(
       : null,
   ]);
   const { lead, decision } = finding;
+  const comparison =
+    detail || isHistorical || search.has("review")
+      ? null
+      : weeklyFindingComparison(
+          decision,
+          activities,
+          firstFindingApproach(userId, window.start)
+        );
+  const reviewState = lead
+    ? "finding"
+    : data?.conversations.status === "covered" &&
+        data.support.status === "covered" &&
+        !stale
+      ? "quiet"
+      : "pending";
+  const lastFinding =
+    reviewState === "quiet" && !decision.hasHidden && !detail && !isHistorical
+      ? previousWeeklyFinding(
+          past.filter((row) => row.endAt.getTime() >= +now - RETENTION_MS)
+        )
+      : null;
   const root = search.get("thread");
   const filteredReplies = root
     ? allReplies.filter((item) => item.root === root)
@@ -645,6 +677,13 @@ export async function loadWeeklyReview(
       id: row.id,
       label: weeklyWindow(row.timezone, row.endAt).label,
     })),
+    lastFinding: lastFinding
+      ? {
+          id: lastFinding.id,
+          family: lastFinding.family,
+          label: weeklyWindow(lastFinding.timezone, lastFinding.endAt).label,
+        }
+      : null,
     detail,
     lookback,
     participation,
@@ -667,14 +706,15 @@ export async function loadWeeklyReview(
     provenance: data?.provenance ?? null,
     capturedAt: snapshot?.capturedAt.toISOString() ?? null,
     stale,
-    reviewState: lead
-      ? "finding"
-      : data?.conversations.status === "covered" &&
-          data.support.status === "covered" &&
-          !stale
-        ? "quiet"
-        : "pending",
+    reviewState,
     lead: lead ?? null,
+    comparison: comparison
+      ? {
+          choices: comparison,
+          answered: await savedFindingPreference(userId, window.start),
+        }
+      : null,
+    findingRevision: decision.revision,
     recency: decision.recency,
     runnersUp: decision.ranked.slice(1),
     hasHidden: decision.hasHidden,
@@ -886,7 +926,8 @@ export async function updateWeeklyReview(
     intent !== "exposure" &&
     intent !== "evidence" &&
     intent !== "useful" &&
-    intent !== "irrelevant"
+    intent !== "irrelevant" &&
+    intent !== "finding-preference"
   )
     return false;
   const current = await loadWeeklyReview(
@@ -896,6 +937,32 @@ export async function updateWeeklyReview(
   );
   if (form.get("review") !== current.snapshot || current.snapshot === null)
     return false;
+  if (intent === "finding-preference") {
+    const [first, second] = current.comparison?.choices ?? [];
+    const choice = form.get("choice");
+    if (
+      !first ||
+      !second ||
+      form.get("focus") !== current.focus ||
+      form.get("first") !== first.id ||
+      form.get("second") !== second.id ||
+      (choice !== first.id && choice !== second.id)
+    )
+      return false;
+    if (current.comparison?.answered) return true;
+    return saveFindingPreference({
+      userId,
+      window: current.window,
+      reviewId: current.snapshot,
+      decision: {
+        revision: current.findingRevision,
+        focus: current.focus,
+        rule: current.findingRule,
+      },
+      shownFirst: firstFindingApproach(userId, current.window.start),
+      preferred: choice === current.lead?.id ? "goal" : "recency",
+    });
+  }
   if (intent === "hide") {
     const candidate = current.lead?.id;
     if (!candidate || form.get("candidate") !== candidate) return false;
@@ -924,6 +991,14 @@ export async function updateWeeklyReview(
     rule: current.findingRule,
   });
   return true;
+}
+
+function firstFindingApproach(userId: string, start: number): FindingApproach {
+  const order =
+    createHash("sha256")
+      .update(`weekly-finding-order:${userId}:${start}`)
+      .digest()[0] ?? 0;
+  return order % 2 === 0 ? "goal" : "recency";
 }
 
 function hashID(id: string | null) {

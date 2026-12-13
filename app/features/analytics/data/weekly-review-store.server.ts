@@ -1,6 +1,6 @@
 import { prisma } from "~/lib/prisma.server";
 
-import type { FindingDecision } from "../weekly-finding";
+import type { FindingApproach, FindingDecision } from "../weekly-finding";
 import type {
   Focus,
   ReviewWindow,
@@ -282,6 +282,9 @@ export async function pruneWeeklyAnalyticsHistory(
   await prisma.analyticsWeeklyDismissal.deleteMany({
     where: { startAt: { lt: dismissalsBefore } },
   });
+  await prisma.analyticsFindingPreference.deleteMany({
+    where: { recordedAt: { lt: before } },
+  });
 }
 
 export function listPreviousWeeklyReviews(userId: string, start: number) {
@@ -293,7 +296,57 @@ export function listPreviousWeeklyReviews(userId: string, start: number) {
     },
     orderBy: [{ startAt: "desc" }, { checkedAt: "desc" }, { id: "desc" }],
     distinct: ["startAt", "endAt"],
-    select: { id: true, endAt: true, timezone: true },
+    select: {
+      id: true,
+      endAt: true,
+      timezone: true,
+      revision: true,
+      findingDecision: true,
+    },
     take: 6,
+  });
+}
+
+export async function savedFindingPreference(userId: string, start: number) {
+  return Boolean(
+    await prisma.analyticsFindingPreference.findUnique({
+      where: { userId_startAt: { userId, startAt: new Date(start * 1000) } },
+      select: { userId: true },
+    })
+  );
+}
+
+export async function saveFindingPreference(input: {
+  userId: string;
+  window: ReviewWindow;
+  reviewId: string;
+  decision: Pick<FindingDecision, "revision" | "rule" | "focus">;
+  preferred: FindingApproach;
+  shownFirst: FindingApproach;
+}) {
+  const { userId, window, reviewId, decision, preferred, shownFirst } = input;
+  const bounds = reviewBounds(userId, window);
+  return prisma.$transaction(async (tx) => {
+    if (!(await canSaveAnalyticsHistory(tx, userId, bounds.startAt)))
+      return false;
+    const review = await tx.analyticsWeeklyReview.findFirst({
+      where: { ...bounds, isDetailed: true },
+      orderBy: [{ checkedAt: "desc" }, { id: "desc" }],
+      select: { id: true, revision: true },
+    });
+    if (review?.id !== reviewId || review.revision !== decision.revision)
+      return false;
+    await tx.analyticsFindingPreference.createMany({
+      data: {
+        userId,
+        startAt: bounds.startAt,
+        rule: decision.rule,
+        focus: decision.focus,
+        preferred,
+        shownFirst,
+      },
+      skipDuplicates: true,
+    });
+    return true;
   });
 }

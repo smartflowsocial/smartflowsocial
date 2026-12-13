@@ -2,6 +2,7 @@ import type { ActionFunctionArgs } from "react-router";
 import { z } from "zod";
 
 import { recordAnalyticsWebVital } from "~/features/analytics/collection-metrics.server";
+import { recordMobileVital } from "~/features/analytics/data/analytics-quality.server";
 import { getUserId } from "~/features/auth/session.server";
 import { logInfo, logWarning } from "~/lib/error-logger.server";
 import { jsonResponse } from "~/lib/http/json-response";
@@ -29,6 +30,16 @@ async function ingestAnalyticsReport(request: Request, raw: unknown) {
     return jsonResponse({ error: "Authentication required" }, { status: 401 });
   const { name, device, value } = parsed.data;
   recordAnalyticsWebVital(name, device, value);
+  if (device === "mobile") {
+    try {
+      await recordMobileVital(name, value);
+    } catch (error) {
+      logWarning("Analytics mobile metric could not be saved", {
+        metric: name,
+        error: error instanceof Error ? error.name : "UnknownError",
+      });
+    }
+  }
   return new Response(null, { status: 204 });
 }
 

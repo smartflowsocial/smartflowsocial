@@ -294,6 +294,30 @@ export async function collectTrackedSnapshot(
   return counts ? "snapshot" : "miss";
 }
 
+export async function prefetchCanonicalSnapshots(
+  source: PostAnalyticsSource,
+  targets: SnapshotTarget[],
+  concurrency: number
+) {
+  const prefetched = new Map<string, SnapshotRead>();
+  const batch = source.batch;
+  if (!batch) return prefetched;
+  const ids = [...new Set(targets.map((target) => target.nostrEventId))];
+  const groups: string[][] = [];
+  for (let offset = 0; offset < ids.length; offset += batch.size) {
+    groups.push(ids.slice(offset, offset + batch.size));
+  }
+  await mapPool(groups, concurrency, async (group) => {
+    try {
+      const byId = await batch.read(group);
+      for (const [id, row] of byId) prefetched.set(id, row);
+    } catch {
+      // The per-event read still runs for every unavailable batch member.
+    }
+  });
+  return prefetched;
+}
+
 /**
  * Gather counts for tracked posts, with optional author discovery on page load.
  */
@@ -433,19 +457,11 @@ export async function runPostAnalyticsSweep(
     snapshotBudget,
     checkedAt
   );
-  const prefetched = new Map<string, SnapshotRead>();
-  const batch = source.batch;
-  if (batch && targets.length > 1) {
-    const ids = [...new Set(targets.map((target) => target.nostrEventId))];
-    const groups: string[][] = [];
-    for (let offset = 0; offset < ids.length; offset += batch.size) {
-      groups.push(ids.slice(offset, offset + batch.size));
-    }
-    await mapPool(groups, options.concurrency, async (group) => {
-      const byId = await batch.read(group);
-      for (const [id, row] of byId) prefetched.set(id, row);
-    });
-  }
+  const prefetched = await prefetchCanonicalSnapshots(
+    source,
+    targets,
+    options.concurrency
+  );
   await mapPool(targets, options.concurrency, async (target) => {
     try {
       const outcome = await collectTrackedSnapshot(

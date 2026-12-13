@@ -20,6 +20,7 @@ import {
   parseRangePreset,
 } from "~/features/admin/metrics/date-range";
 import { getAdminAnalyticsPageData } from "~/features/admin/repositories/admin-analytics-queries.server";
+import { readAnalyticsQuality } from "~/features/analytics/data/analytics-quality.server";
 import { requireUser } from "~/features/auth/auth.server";
 import { isReferralAdmin } from "~/features/referral/referral-admin.server";
 import { useFormattedDate } from "~/lib/hooks/useFormattedDate";
@@ -36,6 +37,7 @@ export async function loader({ request, url }: LoaderFunctionArgs) {
 
   return {
     analytics: getAdminAnalyticsPageData(preset),
+    creatorQuality: readAnalyticsQuality(),
   };
 }
 
@@ -72,10 +74,86 @@ function mergeThreeSeries(
   }));
 }
 
+type AnalyticsQuality = Awaited<ReturnType<typeof readAnalyticsQuality>>;
+
+function displayVital(value: AnalyticsQuality["mobile"]["LCP"]) {
+  const { p75 } = value;
+  if (!p75) return "No samples";
+  if (p75.upperMs === null) return `${p75.lowerMs} ms or more`;
+  return `${p75.lowerMs} to <${p75.upperMs} ms`;
+}
+
+function CreatorAnalyticsQuality({ quality }: { quality: AnalyticsQuality }) {
+  const { collection, mobile, preferences } = quality;
+  const count = new Intl.NumberFormat();
+  const percent = new Intl.NumberFormat(undefined, {
+    style: "percent",
+    maximumFractionDigits: 1,
+  });
+  const onTime = collection.timed ? collection.onTime / collection.timed : null;
+  return (
+    <div className="space-y-4">
+      <div className="grid gap-3 md:grid-cols-3">
+        <MetricCard
+          title="First canonical snapshot within 15 min"
+          value={onTime === null ? "No timed posts" : percent.format(onTime)}
+          interpretation={`${count.format(collection.onTime)} of ${count.format(collection.timed)} timed posts within target. Goal 95%.`}
+          footnote={`Last 48 hours for currently eligible SmartFlow publications. ${count.format(collection.canonical)} of ${count.format(collection.total)} have canonical snapshots. ${count.format(collection.notChecked)} awaiting a check, ${count.format(collection.indexMiss)} index misses, ${count.format(collection.cached)} cache-only, ${count.format(collection.unavailable)} unavailable. Posts without both index and snapshot times are outside the percentage.`}
+        />
+        {(["LCP", "INP"] as const).map((metric) => {
+          const value = mobile[metric];
+          return (
+            <MetricCard
+              key={metric}
+              title={`Mobile ${metric} p75`}
+              value={displayVital(value)}
+              interpretation={`${count.format(value.samples)} samples over 7 UTC dates. Target under ${value.targetMs} ms.`}
+              footnote="The range is the bucket containing the 75th percentile of signed-in Analytics document loads. INP requires an interaction."
+            />
+          );
+        })}
+      </div>
+      <details className="border-border bg-surface rounded-lg border px-4">
+        <summary className="focus-ring min-h-11 cursor-pointer py-3 text-sm font-medium">
+          Weekly finding preferences
+        </summary>
+        <div className="space-y-2 pb-4 text-sm">
+          <p className="text-text-secondary">
+            Optional responses over the past 30 days when the goal-based and
+            most recent findings differed. One response per account and week.
+          </p>
+          {preferences.length ? (
+            <ul className="divide-border divide-y">
+              {preferences.map(({ rule, shownFirst, preferred, total }) => (
+                <li
+                  className="flex flex-wrap justify-between gap-x-3 py-2"
+                  key={`${rule}:${shownFirst}:${preferred}`}
+                >
+                  <span>
+                    Rule {rule} ·{" "}
+                    {shownFirst === "goal" ? "Goal-based" : "Most recent"} shown
+                    first ·{" "}
+                    {preferred === "goal" ? "Goal-based" : "Most recent"}{" "}
+                    preferred
+                  </span>
+                  <span className="tabular-nums">{count.format(total)}</span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p>No preferences recorded yet.</p>
+          )}
+        </div>
+      </details>
+    </div>
+  );
+}
+
 type AdminAnalyticsLoaderResult =
   | { error: string }
   | {
       analytics: Promise<Awaited<ReturnType<typeof getAdminAnalyticsPageData>>>;
+      creatorQuality: ReturnType<typeof readAnalyticsQuality>;
     };
 
 export default function AdminAnalyticsPage() {
@@ -92,7 +170,12 @@ export default function AdminAnalyticsPage() {
           <DeferredRouteAwaitError retryTo="/dashboard/admin/analytics" />
         }
       >
-        {(loaded) => <AdminAnalyticsPageLoaded data={loaded} />}
+        {(loaded) => (
+          <AdminAnalyticsPageLoaded
+            data={loaded}
+            creatorQuality={raw.creatorQuality}
+          />
+        )}
       </Await>
     </Suspense>
   );
@@ -100,8 +183,10 @@ export default function AdminAnalyticsPage() {
 
 function AdminAnalyticsPageLoaded({
   data: d,
+  creatorQuality,
 }: {
   data: Awaited<ReturnType<typeof getAdminAnalyticsPageData>>;
+  creatorQuality: ReturnType<typeof readAnalyticsQuality>;
 }) {
   const { formatDate, dateLocale } = useFormattedDate();
   const { unit, formatSats } = useAdminCurrency();
@@ -136,6 +221,29 @@ function AdminAnalyticsPageLoaded({
         generatedAt={d.generatedAt}
       />
       <div className={`${ADMIN_PAGE_BODY_CLASS} space-y-10`}>
+        <AdminSection
+          id="creator-analytics-quality"
+          title="Creator Analytics quality"
+        >
+          <Suspense
+            fallback={
+              <p className="text-text-secondary text-sm">
+                Loading quality measurements…
+              </p>
+            }
+          >
+            <Await
+              resolve={creatorQuality}
+              errorElement={
+                <p className="text-text-secondary text-sm">
+                  Quality measurements are unavailable.
+                </p>
+              }
+            >
+              {(quality) => <CreatorAnalyticsQuality quality={quality} />}
+            </Await>
+          </Suspense>
+        </AdminSection>
         <AdminSection
           id="narrative"
           eyebrow="Narrative"
