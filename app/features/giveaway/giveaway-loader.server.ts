@@ -18,7 +18,7 @@ import type { PostData } from "~/features/posts/types";
 import { convertPrismaQueueTypeToQueueType } from "~/features/posts/types";
 import { getGiveawayBlacklist, getUserById } from "~/features/user";
 import { getQueueTypesCached } from "~/features/user/services/user-cache.server";
-import { getUserProfileWithCache } from "~/features/user/services/user-profile-cache.server";
+import { readUserProfileWithCache } from "~/features/user/services/user-profile-cache.server";
 import { logError } from "~/lib/error-logger.server";
 import { convertToHex } from "~/lib/helpers";
 import { nostrAdapter } from "~/lib/nostr-adapter.server";
@@ -66,9 +66,13 @@ export async function getParticipantPubkeysForFollowScope(
 /**
  * Fetches user profile data from Primal API and converts to User type for trust scoring
  */
-export async function fetchUserProfile(pubkey: string): Promise<User | null> {
+export async function fetchUserProfile(
+  pubkey: string,
+  freshResponse?: unknown[]
+): Promise<User | null> {
   try {
-    const profileData = await connectToPrimalCache("user_profile", { pubkey });
+    const profileData =
+      freshResponse ?? (await connectToPrimalCache("user_profile", { pubkey }));
 
     if (!Array.isArray(profileData)) {
       return null;
@@ -227,6 +231,22 @@ export interface GiveawayParticipantFilters {
   minFollowers?: number;
 }
 
+async function passesGiveawayTrustFilter(
+  pubkey: string,
+  freshResponse?: unknown[]
+) {
+  try {
+    const profile = await fetchUserProfile(pubkey, freshResponse);
+    return profile !== null && calculateTrustScore(profile) >= 40;
+  } catch (error) {
+    logError(error instanceof Error ? error : new Error(String(error)), {
+      message: "Failed to fetch trust score",
+      pubkey,
+    });
+    return false;
+  }
+}
+
 /**
  * Filter and process giveaway participants (blacklist, muted, lud16, optional min age/followers).
  * Exported for use in giveaway actions (preview/selection).
@@ -297,6 +317,9 @@ export async function processGiveawayParticipants(
 
   // Filter relatedEvents to only include users with valid lud16 address and totalZapped > 5
   const filteredRelatedEvents: RelatedEvent[] = [];
+  const applyLowTrustFilter =
+    Boolean(user["hidePostsFromLowTrustUsers"]) ||
+    options?.filters?.excludeLowTrust === true;
 
   // Process profiles in batches to limit concurrency and use caching
   const PROFILE_BATCH_SIZE = 10;
@@ -308,6 +331,7 @@ export async function processGiveawayParticipants(
   // Process batches sequentially, but items within batch concurrently
   for (const batch of profileBatches) {
     const batchPromises = batch.map(async (event) => {
+      let freshTrustResponse: unknown[] | undefined;
       try {
         // Skip blacklisted pubkeys
         if (blacklistedSet.has(event.pubkey)) {
@@ -320,7 +344,8 @@ export async function processGiveawayParticipants(
         }
 
         // Fetch user profile data using cached version
-        const userProfileResponse = await getUserProfileWithCache(event.pubkey);
+        const { data: userProfileResponse, freshlyFetched } =
+          await readUserProfileWithCache(event.pubkey);
 
         // Find user profile event (kind 0)
         const userProfile = (userProfileResponse as PrimalEvent[]).find(
@@ -399,10 +424,11 @@ export async function processGiveawayParticipants(
         }
 
         // Only include users with valid lud16 and totalZapped > 5
-        if (lud16 && totalZapped > 5) {
-          return event;
-        }
-        return null;
+        if (!lud16 || !(totalZapped > 5)) return null;
+
+        // A cache hit still requires the separate fresh trust read. On a
+        // miss, the profile and stats fetched here answer both checks.
+        if (freshlyFetched) freshTrustResponse = userProfileResponse;
       } catch (error) {
         // Individual failures don't block others
         logError(error instanceof Error ? error : new Error(String(error)), {
@@ -411,6 +437,14 @@ export async function processGiveawayParticipants(
         });
         return null;
       }
+
+      if (
+        applyLowTrustFilter &&
+        !(await passesGiveawayTrustFilter(event.pubkey, freshTrustResponse))
+      ) {
+        return null;
+      }
+      return event;
     });
 
     const batchResults = await Promise.allSettled(batchPromises);
@@ -421,57 +455,7 @@ export async function processGiveawayParticipants(
     });
   }
 
-  // Filter by trust score when user setting or giveaway filter requests it
   let result: RelatedEvent[] = filteredRelatedEvents;
-  const userHideLowTrust = user["hidePostsFromLowTrustUsers"];
-  const applyLowTrustFilter =
-    Boolean(userHideLowTrust) || options?.filters?.excludeLowTrust === true;
-  if (applyLowTrustFilter) {
-    const TRUST_SCORE_BATCH_SIZE = 10;
-    const trustScoreBatches: RelatedEvent[][] = [];
-    for (
-      let i = 0;
-      i < filteredRelatedEvents.length;
-      i += TRUST_SCORE_BATCH_SIZE
-    ) {
-      trustScoreBatches.push(
-        filteredRelatedEvents.slice(i, i + TRUST_SCORE_BATCH_SIZE)
-      );
-    }
-
-    const allTrustScoreResults: Array<{
-      event: RelatedEvent;
-      trustScore: number;
-    }> = [];
-
-    for (const batch of trustScoreBatches) {
-      const batchPromises = batch.map(async (event) => {
-        try {
-          const userProfile = await fetchUserProfile(event.pubkey);
-          if (userProfile) {
-            const trustScore = calculateTrustScore(userProfile);
-            return { event, trustScore };
-          }
-          return { event, trustScore: 0 };
-        } catch (error) {
-          logError(error instanceof Error ? error : new Error(String(error)), {
-            message: "Failed to fetch trust score",
-            pubkey: event.pubkey,
-          });
-          return { event, trustScore: 0 };
-        }
-      });
-
-      const batchResults = await Promise.allSettled(batchPromises);
-      batchResults.forEach((r) => {
-        if (r.status === "fulfilled") allTrustScoreResults.push(r.value);
-      });
-    }
-
-    result = allTrustScoreResults
-      .filter(({ trustScore }) => trustScore >= 40)
-      .map(({ event }) => event);
-  }
 
   if (options?.filters?.excludeNonFollowers === true && result.length > 0) {
     const owner = (
