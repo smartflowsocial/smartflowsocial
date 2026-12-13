@@ -115,6 +115,18 @@ describe.skipIf(!testUrl || process.env["SKIP_DATABASE_TESTS"] === "true")(
             { claim: { eventId: first.id, lockId: claim.lockId } }
           )
         ).toBe(true);
+        await prisma.outboxEvent.update({
+          where: { id: first.id },
+          data: { processingLockExpiresAt: new Date(0) },
+        });
+        expect(
+          await saveGiveawayRelationshipCheckpoint(
+            giveaway,
+            "advanced",
+            { revision: "expired" },
+            { claim: { eventId: first.id, lockId: claim.lockId } }
+          )
+        ).toBe(false);
         expect(
           await saveGiveawayRelationshipCheckpoint(
             giveaway,

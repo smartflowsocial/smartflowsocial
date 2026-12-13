@@ -112,11 +112,12 @@ export async function saveGiveawayRelationshipCheckpoint(
       if (options.claim) {
         const { eventId, lockId } = options.claim;
         // Match the foreground row lock order. Abort the checkpoint write
-        // if a restarted attempt replaced this worker's claim.
+        // if a restarted attempt replaced this worker's claim. Prisma stores
+        // lease timestamps in UTC without a time zone.
         const claim = await tx.$queryRaw<Array<{ id: string }>>`
           SELECT id FROM "OutboxEvent"
           WHERE id = ${eventId} AND "processingLockId" = ${lockId}
-            AND "processingLockExpiresAt" > clock_timestamp()
+            AND "processingLockExpiresAt" > (clock_timestamp() AT TIME ZONE 'UTC')
             AND "processedAt" IS NULL AND "deadLetteredAt" IS NULL
           FOR UPDATE
         `;
