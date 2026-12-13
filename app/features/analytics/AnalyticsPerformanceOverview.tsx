@@ -1,5 +1,6 @@
 import { ArrowRight, BarChart3, Radio } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useState, useSyncExternalStore, type ReactNode } from "react";
+import { Form, useSearchParams } from "react-router";
 
 import { cn } from "~/lib/utils";
 
@@ -22,9 +23,25 @@ import type { Focus, ReviewWindow } from "./weekly-review";
 type Value = number | null;
 const number = new Intl.NumberFormat();
 const show = (value: Value) => (value === null ? "—" : number.format(value));
+const metricOptions = Object.keys(names) as Metric[];
+const chartScopeFields = ["period", "review", "lookback", "from", "to"];
+const subscribeToHydration = () => () => {};
 
 function isPerformanceMetric(metric: Metric): metric is PerformanceMetric {
   return metric !== "sats";
+}
+
+const singularMetric: Record<Metric, string> = {
+  posts: "post",
+  interactions: "interaction",
+  reactions: "reaction",
+  replies: "direct reply",
+  reposts: "repost",
+  sats: "sat",
+};
+
+function showMetric(value: Value, metric: Metric) {
+  return `${show(value)} ${value === 1 ? singularMetric[metric] : names[metric].toLowerCase()}`;
 }
 
 function metricDescription(metric: Metric) {
@@ -59,8 +76,17 @@ export function AnalyticsPerformanceOverview({
   repeatAccounts?: { active: number; regular: number | null } | null;
   goal?: Focus;
 }) {
+  const [search] = useSearchParams();
   const [picked, setPicked] = useState<Metric | null>(null);
-  const [selected, setSelected] = useState<number | null>(null);
+  const [selected, setSelected] = useState<number | null>();
+  const hydrated = useSyncExternalStore(
+    subscribeToHydration,
+    () => true,
+    () => false
+  );
+  const openedDay = window.days.findIndex(
+    (day) => String(day.startsAt) === search.get("chartDay")
+  );
   const totals = data
     ? (Object.fromEntries(
         performanceMetrics.map((metric) => [
@@ -88,6 +114,7 @@ export function AnalyticsPerformanceOverview({
   });
   const metric =
     picked ??
+    metricOptions.find((option) => option === search.get("chartMetric")) ??
     finding?.metric ??
     (goal === "support" && support.sats !== null ? "sats" : null) ??
     (goal === "conversations" && metrics.replies !== null ? "replies" : null) ??
@@ -112,7 +139,10 @@ export function AnalyticsPerformanceOverview({
       : null;
   const peak = Math.max(0, ...(values ?? []).map((value) => value ?? 0));
   const max = Math.max(peak, ...(previous ?? []).map((value) => value ?? 0), 1);
-  const currentDay = selected ?? values?.indexOf(peak) ?? -1;
+  const currentDay =
+    (selected === undefined && openedDay >= 0 ? openedDay : selected) ??
+    values?.indexOf(peak) ??
+    -1;
   const today = window.days[currentDay];
   const displayedMetric =
     paid && metric !== "posts" && metric !== "sats" ? metric : "interactions";
@@ -142,7 +172,6 @@ export function AnalyticsPerformanceOverview({
     0;
   const displayRank =
     data?.days.every((day) => day.coverage === "covered") ?? false;
-  const options = Object.keys(names) as Metric[];
 
   return (
     <div className="@container space-y-5">
@@ -219,103 +248,133 @@ export function AnalyticsPerformanceOverview({
           className="border-border bg-surface min-w-0 space-y-3 rounded-2xl border p-4 sm:p-5"
           aria-labelledby="analytics-engagement-heading"
         >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 id="analytics-engagement-heading" className="text-h3">
-              Engagement over time
-            </h2>
-            <label>
-              <span className="sr-only">Engagement metric</span>
-              <select
-                className="border-border bg-surface focus-ring min-h-11 max-w-full rounded-lg border px-2 text-sm"
-                value={metric}
-                onChange={(event) => {
-                  const next = options.find(
-                    (option) => option === event.target.value
-                  );
-                  if (next) setPicked(next);
-                  setSelected(null);
-                }}
-              >
-                {options.map((key) => (
-                  <option key={key} value={key}>
-                    {names[key]}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-          <p className="text-text-secondary text-xs">
-            {metricDescription(metric)}
-          </p>
-          <div className="grid grid-cols-7 gap-1">
-            {window.days.map((day, i) => {
-              const count = values?.[i] ?? null;
-              const last = previous?.[i] ?? null;
-              const active = i === currentDay;
-              return (
-                <button
-                  key={day.startsAt}
-                  type="button"
-                  aria-pressed={active}
-                  className={cn(
-                    "focus-ring hover:bg-surface-hover flex min-h-11 min-w-0 flex-col items-center gap-1 rounded-lg px-0.5 pb-2 text-xs",
-                    active && "bg-brand/10"
-                  )}
-                  aria-label={`${date.format(day.startsAt * 1000)}, ${count === null ? "no measurement" : show(count) + " " + names[metric].toLowerCase()}`}
-                  onClick={() => setSelected(i)}
-                >
-                  <span
-                    className="border-border flex h-24 w-full items-end justify-center gap-0.5 border-b"
-                    aria-hidden
-                  >
-                    {last !== null ? (
-                      <span
-                        className="border-text-secondary/60 w-1/4 max-w-3 rounded-t border-2 border-dashed"
-                        style={{ height: `${Math.max(3, (last / max) * 95)}%` }}
-                      />
-                    ) : null}
-                    {count === null ? (
-                      <span className="text-text-secondary pb-1">—</span>
-                    ) : (
-                      <span
-                        className={cn(
-                          "bg-brand-strong w-1/2 max-w-7 rounded-t",
-                          metric === "sats" && "bg-amber-600 dark:bg-amber-400"
-                        )}
-                        style={{
-                          height: `${Math.max(3, (count / max) * 95)}%`,
-                        }}
-                      />
-                    )}
-                  </span>
-                  <span
-                    className={cn(
-                      "text-text-secondary",
-                      active && "text-brand-text font-semibold underline"
-                    )}
-                  >
-                    {day.label}
-                  </span>
-                </button>
+          <Form
+            method="get"
+            action="/dashboard/analytics#analytics-engagement-heading"
+            className="space-y-3"
+            preventScrollReset
+          >
+            {chartScopeFields.map((name) => {
+              const value = search.get(name);
+              return value === null ? null : (
+                <input key={name} type="hidden" name={name} value={value} />
               );
             })}
-          </div>
-          <div
-            className="flex flex-wrap justify-between gap-x-3 gap-y-1 text-sm"
-            aria-live="polite"
-          >
-            <p className="font-medium tabular-nums">
-              {today ? date.format(today.startsAt * 1000) : "This week"} ·{" "}
-              {show(values?.[currentDay] ?? null)} {names[metric].toLowerCase()}
-            </p>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 id="analytics-engagement-heading" className="text-h3">
+                Engagement over time
+              </h2>
+              <label>
+                <span className="sr-only">Engagement metric</span>
+                <select
+                  className="border-border bg-surface focus-ring min-h-11 max-w-full rounded-lg border px-2 text-sm"
+                  name="chartMetric"
+                  value={metric}
+                  onChange={(event) => {
+                    const next = metricOptions.find(
+                      (option) => option === event.target.value
+                    );
+                    if (next) setPicked(next);
+                    setSelected(null);
+                  }}
+                >
+                  {metricOptions.map((key) => (
+                    <option key={key} value={key}>
+                      {names[key]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {!hydrated ? (
+                <button
+                  className="border-border focus-ring min-h-11 rounded-lg border px-3 text-sm"
+                  type="submit"
+                >
+                  Apply metric
+                </button>
+              ) : null}
+            </div>
             <p className="text-text-secondary text-xs">
-              {previous
-                ? "Dashed bars show the previous week"
-                : covered
-                  ? "Coverage confirmed for measured relays"
-                  : `${availableDays} of 7 days with values · coverage unconfirmed`}
+              {metricDescription(metric)}
             </p>
-          </div>
+            <div className="grid grid-cols-7 gap-1">
+              {window.days.map((day, i) => {
+                const count = values?.[i] ?? null;
+                const last = previous?.[i] ?? null;
+                const active = i === currentDay;
+                return (
+                  <button
+                    key={day.startsAt}
+                    type="submit"
+                    name="chartDay"
+                    value={day.startsAt}
+                    aria-pressed={active}
+                    className={cn(
+                      "focus-ring hover:bg-surface-hover flex min-h-11 min-w-0 flex-col items-center gap-1 rounded-lg px-0.5 pb-2 text-xs",
+                      active && "bg-brand/10"
+                    )}
+                    aria-label={`${date.format(day.startsAt * 1000)}, ${count === null ? "no measurement" : showMetric(count, metric)}`}
+                    onClick={(event) => {
+                      event.preventDefault();
+                      setSelected(i);
+                    }}
+                  >
+                    <span
+                      className="border-border flex h-24 w-full items-end justify-center gap-0.5 border-b"
+                      aria-hidden
+                    >
+                      {last !== null ? (
+                        <span
+                          className="border-text-secondary/60 w-1/4 max-w-3 rounded-t border-2 border-dashed"
+                          style={{
+                            height: `${Math.max(3, (last / max) * 95)}%`,
+                          }}
+                        />
+                      ) : null}
+                      {count === null ? (
+                        <span className="text-text-secondary pb-1">—</span>
+                      ) : (
+                        <span
+                          className={cn(
+                            "bg-brand-strong w-1/2 max-w-7 rounded-t",
+                            metric === "sats" &&
+                              "bg-amber-600 dark:bg-amber-400"
+                          )}
+                          style={{
+                            height: `${Math.max(3, (count / max) * 95)}%`,
+                          }}
+                        />
+                      )}
+                    </span>
+                    <span
+                      className={cn(
+                        "text-text-secondary",
+                        active && "text-brand-text font-semibold underline"
+                      )}
+                    >
+                      {day.label}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            <div
+              className="flex flex-wrap justify-between gap-x-3 gap-y-1 text-sm"
+              aria-live="polite"
+            >
+              <p className="font-medium tabular-nums">
+                {today ? date.format(today.startsAt * 1000) : "This week"} ·{" "}
+                {showMetric(values?.[currentDay] ?? null, metric)}
+              </p>
+              <p className="text-text-secondary text-xs">
+                {previous
+                  ? "Dashed bars show the previous week"
+                  : covered
+                    ? "Coverage confirmed for measured relays"
+                    : `${availableDays} of 7 days with values · coverage unconfirmed`}
+              </p>
+            </div>
+          </Form>
           <details className="border-border border-t pt-2">
             <summary className="text-link focus-ring min-h-11 w-fit cursor-pointer py-3 text-sm">
               Daily values
@@ -366,6 +425,15 @@ export function AnalyticsPerformanceOverview({
             <p className="text-text-secondary text-sm">
               By {names[displayedMetric].toLowerCase()} received this week
             </p>
+            {paid ? (
+              <AnalyticsLink
+                to="/dashboard/analytics?view=content-performance"
+                className="text-link focus-ring inline-flex min-h-11 items-center gap-1 text-sm font-medium"
+              >
+                Explore performance patterns{" "}
+                <ArrowRight size={14} aria-hidden />
+              </AnalyticsLink>
+            ) : null}
           </div>
           <ul className={cn("grid gap-3", paid && "@min-[42rem]:grid-cols-3")}>
             {leaders.map((work) => {

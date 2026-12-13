@@ -33,12 +33,17 @@ import {
   saveContentCheckpoints,
 } from "./data/content-checkpoints.server";
 import { loadContentOpportunities } from "./data/content-opportunities.server";
+import { loadDecliningReuses } from "./data/declining-reuses.server";
 import {
   listPerformanceLatest,
   listPerformanceObservations,
   notesBackfillComplete,
 } from "./data/post-analytics-store.server";
 import { originalNoteQueue } from "./data/queue-cohort.server";
+import {
+  loadWorkActivityHistory,
+  type WorkActivityHistory,
+} from "./data/work-activity.server";
 import { summarizeFollowUp } from "./follow-up-outcomes";
 import type { Milestone } from "./milestones";
 import { latestAgeCheckpoints } from "./post-age";
@@ -91,9 +96,11 @@ export interface PostAnalyticsPageData {
   ideas: Awaited<ReturnType<typeof loadContentIdeas>>;
   risingTopics: Awaited<ReturnType<typeof loadRisingContentTopics>>;
   archiveIdeas: Awaited<ReturnType<typeof loadContentOpportunities>>;
+  resting: Awaited<ReturnType<typeof loadDecliningReuses>>;
   timezone: string;
   showIdeas: boolean;
   selectionMissing: boolean;
+  archivedWork?: { eventId: string; data: WorkActivityHistory };
   history: {
     nostrEventId: string;
     latest: AnalyticsNoteView;
@@ -103,6 +110,7 @@ export interface PostAnalyticsPageData {
     firstCanonicalSnapshotAt: string | null;
     reactions: Awaited<ReturnType<typeof readContentReactionBreakdown>>;
     publicBookmarks?: Awaited<ReturnType<typeof readAnalyticsPublicBookmarks>>;
+    workActivity?: WorkActivityHistory | null;
     milestones: Milestone[];
     postAge: Awaited<ReturnType<typeof readContentPostAge>>;
     canRecycle: boolean;
@@ -223,6 +231,7 @@ export async function loadPostAnalyticsPage(args: {
     ideas,
     risingTopics,
     archiveIdeas,
+    resting,
   ] = await Promise.all([
     listContentPage(
       args.userId,
@@ -238,8 +247,14 @@ export async function loadPostAnalyticsPage(args: {
     args.ideasPubkey ? loadContentIdeas(args.userId, args.ideasPubkey) : null,
     args.ideasPubkey ? loadRisingContentTopics(args.ideasPubkey) : null,
     args.ideasPubkey
-      ? loadContentOpportunities(args.userId, args.ideasPubkey, new Date())
+      ? loadContentOpportunities(
+          args.userId,
+          args.ideasPubkey,
+          new Date(),
+          args.timezone ?? null
+        )
       : [],
+    args.ideasPubkey ? loadDecliningReuses(args.userId, args.ideasPubkey) : [],
   ]);
   const notes = page.slice(0, CONTENT_PAGE_SIZE);
   const previews = args.pubkey
@@ -263,30 +278,40 @@ export async function loadPostAnalyticsPage(args: {
   let history: PostAnalyticsPageData["history"] = null;
   if (selected) {
     const latest = noteView(selected, latestById.get(selected.nostrEventId));
-    const [points, distribution, age, linked, reactions, publicBookmarks] =
-      await Promise.all([
-        listPerformanceObservations(args.userId, selected.nostrEventId),
-        readContentDistribution(args.userId, selected.nostrEventId),
-        loadAgeHistory(
-          args.userId,
-          args.pubkey,
-          selected,
-          args.collectionActive
-        ),
-        listAnalyticsFollowUps(args.userId, selected.nostrEventId),
-        args.collectionActive && latest.status !== "missing"
-          ? readContentReactionBreakdown(
-              selected.nostrEventId,
-              latest.countSource === "NOSTRMASH" &&
-                latest.counts?.reactions === 0
-            )
-          : null,
-        args.collectionActive &&
-        (selected.kind === 1 || selected.kind === 30023) &&
-        latest.status !== "missing"
-          ? readAnalyticsPublicBookmarks(selected.nostrEventId)
-          : null,
-      ]);
+    const [
+      points,
+      distribution,
+      age,
+      linked,
+      reactions,
+      publicBookmarks,
+      workActivity,
+    ] = await Promise.all([
+      listPerformanceObservations(args.userId, selected.nostrEventId),
+      readContentDistribution(args.userId, selected.nostrEventId),
+      loadAgeHistory(args.userId, args.pubkey, selected, args.collectionActive),
+      listAnalyticsFollowUps(args.userId, selected.nostrEventId),
+      args.collectionActive && latest.status !== "missing"
+        ? readContentReactionBreakdown(
+            selected.nostrEventId,
+            latest.countSource === "NOSTRMASH" && latest.counts?.reactions === 0
+          )
+        : null,
+      args.collectionActive &&
+      (selected.kind === 1 || selected.kind === 30023) &&
+      latest.status !== "missing"
+        ? readAnalyticsPublicBookmarks(selected.nostrEventId)
+        : null,
+      args.pubkey && (selected.kind === 1 || selected.kind === 30023)
+        ? loadWorkActivityHistory(
+            { userId: args.userId, pubkey: args.pubkey },
+            selected.nostrEventId,
+            args.timezone ?? null,
+            filters,
+            new Date()
+          )
+        : null,
+    ]);
     const linkedIds = linked.flatMap((post) =>
       post.currentState === "PUBLISHED" && post.nostrEventId
         ? [post.nostrEventId]
@@ -316,6 +341,7 @@ export async function loadPostAnalyticsPage(args: {
       ),
       reactions,
       publicBookmarks,
+      workActivity,
       ...age,
       canRecycle: selected.post?.isRecyclable === true,
       canCompareQueue:
@@ -338,6 +364,17 @@ export async function loadPostAnalyticsPage(args: {
     };
   }
 
+  const missingId = !selected && args.selectedEventId;
+  const archived =
+    args.pubkey && missingId && /^[0-9a-f]{64}$/.test(missingId)
+      ? await loadWorkActivityHistory(
+          { userId: args.userId, pubkey: args.pubkey },
+          missingId,
+          args.timezone ?? null,
+          filters,
+          new Date()
+        )
+      : null;
   return {
     collectionActive: args.collectionActive,
     notesIndexChecked: noteViews.length > 0 || notesChecked,
@@ -348,12 +385,20 @@ export async function loadPostAnalyticsPage(args: {
     dateError: range?.error ?? null,
     queues,
     hasMore: page.length > CONTENT_PAGE_SIZE,
-    ideas,
+    ideas:
+      ideas?.filter(
+        (idea) => !resting.some((row) => row.events.includes(idea.event_id))
+      ) ?? null,
     risingTopics,
     archiveIdeas,
+    resting: resting.slice(0, 5),
     timezone: args.timezone ?? "UTC",
     showIdeas: Boolean(args.ideasPubkey),
     selectionMissing: Boolean(args.selectedEventId && !selected),
+    archivedWork:
+      archived?.knownWork && missingId
+        ? { eventId: missingId, data: archived }
+        : undefined,
     history,
   };
 }

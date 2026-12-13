@@ -14,10 +14,12 @@ import {
 } from "~/features/analytics/analytics-range.server";
 import { AnalyticsCohortPage } from "~/features/analytics/AnalyticsCohortPage";
 import { AnalyticsComparePage } from "~/features/analytics/AnalyticsComparePage";
+import { AnalyticsContentPerformancePage } from "~/features/analytics/AnalyticsContentPerformancePage";
 import { AnalyticsConversationsPage } from "~/features/analytics/AnalyticsConversationsPage";
 import { AnalyticsEngagementPage } from "~/features/analytics/AnalyticsEngagementPage";
 import { AnalyticsFollowerActivityPage } from "~/features/analytics/AnalyticsFollowerActivityPage";
 import { AnalyticsFollowerTrendsPage } from "~/features/analytics/AnalyticsFollowerTrendsPage";
+import { AnalyticsFollowUpReportPage } from "~/features/analytics/AnalyticsFollowUpReportPage";
 import { AnalyticsHistoryPage } from "~/features/analytics/AnalyticsHistoryPage";
 import { AnalyticsMetricGuide } from "~/features/analytics/AnalyticsMetricGuide";
 import {
@@ -43,7 +45,11 @@ import { createAnalyticsFollowUp } from "~/features/analytics/content-insights.s
 import { loadContentPatterns } from "~/features/analytics/content-patterns.server";
 import { loadConversationActivity } from "~/features/analytics/conversations-activity.server";
 import { clearAnalyticsHistory } from "~/features/analytics/data/clear-history.server";
+import { loadContentPerformancePatterns } from "~/features/analytics/data/content-performance-patterns.server";
+import { loadFollowUpReport } from "~/features/analytics/data/follow-up-report.server";
+import { loadFollowerActivityArchive } from "~/features/analytics/data/follower-activity-archive.server";
 import { loadAnalyticsHistory } from "~/features/analytics/data/history.server";
+import { recordOpportunityInteraction } from "~/features/analytics/data/opportunity-observation.server";
 import { changeOpportunityPreference } from "~/features/analytics/data/opportunity-preferences.server";
 import {
   cancelPublishingExperiment,
@@ -51,7 +57,6 @@ import {
   savePublishingExperiment,
 } from "~/features/analytics/data/publishing-experiments.server";
 import { loadEngagementCalendar } from "~/features/analytics/engagement-calendar.server";
-import { loadFollowerActivity } from "~/features/analytics/follower-activity.server";
 import { loadFollowerTrends } from "~/features/analytics/follower-trends.server";
 import { loadPostAnalyticsPage } from "~/features/analytics/load-post-analytics.server";
 import { loadMetricDictionary } from "~/features/analytics/metric-dictionary.server";
@@ -62,7 +67,10 @@ import { loadRelayReport } from "~/features/analytics/relay-report.server";
 import { loadResurfacedConversations } from "~/features/analytics/resurfaced-conversations.server";
 import { collectViewerPostAnalytics } from "~/features/analytics/run-sweep.server";
 import { loadSeriesParticipation } from "~/features/analytics/series-participation.server";
-import { loadShareTimeline } from "~/features/analytics/share-timeline.server";
+import {
+  loadQuoteParticipation,
+  loadShareTimeline,
+} from "~/features/analytics/share-timeline.server";
 import { readShareWindow } from "~/features/analytics/share-window";
 import {
   loadTopAccounts,
@@ -121,10 +129,12 @@ export async function loader({ request, url }: LoaderFunctionArgs) {
     trends: null,
     history: null,
     patterns: null,
+    contentPerformance: null,
     polls: null,
     publishing: null,
     publishingHistory: null,
     experiments: null,
+    outcomes: null,
     relayReport: null,
     basic: null,
     weekly: null,
@@ -183,18 +193,28 @@ export async function loader({ request, url }: LoaderFunctionArgs) {
   if (view === "shares") {
     const hours = readShareWindow(search.get("hours"));
     const comparison = search.get("compare");
+    const quote = search.get("cohort");
+    const follow = hours === 24 ? search.get("follow") : null;
     const window = period?.window ?? weeklyWindow(account.timezone, now);
+    const [data, participation] = await Promise.all([
+      loadShareTimeline(
+        account.pubkey,
+        selected,
+        window.start,
+        window.end,
+        hours,
+        comparison,
+        follow
+      ),
+      loadQuoteParticipation(account.pubkey, selected, quote),
+    ]);
     return {
       ...paidViews,
       shares: {
-        data: await loadShareTimeline(
-          account.pubkey,
-          selected,
-          window.start,
-          window.end,
-          hours,
-          comparison
-        ),
+        data,
+        participation,
+        quote,
+        follow,
         hours,
         comparison,
         eventId: selected,
@@ -231,9 +251,13 @@ export async function loader({ request, url }: LoaderFunctionArgs) {
   if (view === "follower-activity") {
     return {
       ...paidViews,
-      followerActivity: {
-        data: await loadFollowerActivity(account.pubkey, range.timezone),
-      },
+      followerActivity: await loadFollowerActivityArchive(
+        userId,
+        account.pubkey,
+        range.timezone,
+        search.get("snapshot"),
+        now
+      ),
     };
   }
   if (view === "conversation-activity") {
@@ -300,6 +324,18 @@ export async function loader({ request, url }: LoaderFunctionArgs) {
       ),
     };
   }
+  if (view === "content-performance") {
+    return {
+      ...paidViews,
+      contentPerformance: await loadContentPerformancePatterns(
+        userId,
+        account.pubkey,
+        account.timezone,
+        search,
+        now
+      ),
+    };
+  }
   if (view === "patterns") {
     return {
       ...paidViews,
@@ -338,6 +374,17 @@ export async function loader({ request, url }: LoaderFunctionArgs) {
       return {
         ...paidViews,
         experiments: await loadPublishingExperiments(
+          userId,
+          account.pubkey,
+          range.timezone,
+          search,
+          now
+        ),
+      };
+    case "outcomes":
+      return {
+        ...paidViews,
+        outcomes: await loadFollowUpReport(
           userId,
           account.pubkey,
           range.timezone,
@@ -405,6 +452,15 @@ export const action = withCSRFProtection(
       throw new Response("Paid Analytics required", { status: 403 });
     const form = await request.formData();
     const intent = form.get("intent");
+    if (intent === "opportunity-viewed" || intent === "opportunity-opened") {
+      const recorded = await recordOpportunityInteraction(
+        userId,
+        account.pubkey,
+        form,
+        new Date()
+      );
+      return new Response(null, { status: recorded ? 204 : 400 });
+    }
     if (intent === "save-experiment" || intent === "cancel-experiment") {
       const base = "/dashboard/analytics?view=experiments";
       const now = new Date();
@@ -461,7 +517,7 @@ export const action = withCSRFProtection(
       form.get("intent") === "analytics-follow-up" ||
       form.get("intent") === "analytics-recycle"
     ) {
-      const draft = await createAnalyticsFollowUp(userId, form);
+      const draft = await createAnalyticsFollowUp(userId, account.pubkey, form);
       if (!draft) throw new Response("Content unavailable", { status: 404 });
       return redirect(
         `/dashboard/compose?type=post&mode=edit_draft&id=${encodeURIComponent(draft.draftId)}`
@@ -580,8 +636,10 @@ function AnalyticsView({
     return <AnalyticsFollowerTrendsPage data={data.followerTrends} />;
   if (data.topAccounts)
     return <AnalyticsTopAccountsPage {...data.topAccounts} />;
+  if (data.outcomes)
+    return <AnalyticsFollowUpReportPage data={data.outcomes} />;
   if (data.followerActivity)
-    return <AnalyticsFollowerActivityPage data={data.followerActivity.data} />;
+    return <AnalyticsFollowerActivityPage {...data.followerActivity} />;
   if (data.activity) return <AnalyticsConversationsPage data={data.activity} />;
   if (data.comparison) return <AnalyticsComparePage data={data.comparison} />;
   if (data.cohort) return <AnalyticsCohortPage data={data.cohort} />;
@@ -591,6 +649,8 @@ function AnalyticsView({
   if (data.shares) return <AnalyticsShareTimelinePage {...data.shares} />;
   if (data.engagement)
     return <AnalyticsEngagementPage data={data.engagement} />;
+  if (data.contentPerformance)
+    return <AnalyticsContentPerformancePage data={data.contentPerformance} />;
   if (data.patterns) return <AnalyticsPatternsPage data={data.patterns} />;
   if (data.polls)
     return (

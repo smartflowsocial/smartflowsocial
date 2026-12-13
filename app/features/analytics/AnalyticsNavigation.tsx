@@ -31,6 +31,7 @@ const AnalyticsScopeContext = createContext<
 const weeklyViews = new Set(["", "audience", "conversations", "support"]);
 const dateViews = new Set([
   "content",
+  "content-performance",
   "recycle",
   "publishing",
   "engagement",
@@ -56,6 +57,7 @@ const parentView: Readonly<Record<string, string | undefined>> = {
   "follower-activity": "audience",
   accounts: "audience",
   compare: "content",
+  "content-performance": "content",
   shares: "content",
   cohort: "content",
   recycle: "content",
@@ -64,6 +66,7 @@ const parentView: Readonly<Record<string, string | undefined>> = {
   engagement: "content",
   "publishing-history": "publishing",
   experiments: "publishing",
+  outcomes: "history",
   "relay-report": "publishing",
 };
 

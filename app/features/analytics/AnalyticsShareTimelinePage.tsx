@@ -5,7 +5,11 @@ import { formatNpubShort } from "~/lib/nostr-conversion";
 import { cn } from "~/lib/utils";
 
 import { AnalyticsLink } from "./AnalyticsNavigation";
-import type { ShareTimelineView } from "./share-timeline.server";
+import type {
+  QuoteParticipationView,
+  ShareFollowSequence,
+  ShareTimelineView,
+} from "./share-timeline.server";
 import { shareWindows, type ShareWindow } from "./share-window";
 
 const count = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
@@ -58,7 +62,9 @@ function ShareComparison({
       role="status"
     >
       <h3 className="font-medium">
-        {share.interactions !== null && share.interactions > comparisons.upper
+        {share.interactions !== null &&
+        share.interactions > comparisons.upper &&
+        share.interactions - comparisons.median >= 10
           ? "Above the usual range"
           : "Compared with similar posts"}
       </h3>
@@ -73,6 +79,129 @@ function ShareComparison({
   );
 }
 
+const participationStatus = {
+  expired: "This quote is outside the source’s retained history.",
+  pending:
+    "The first-day reply intake and full seven-day follow-up window are still open.",
+  unconfirmed: "The source could not verify coverage for the whole window.",
+  limited: "This quote exceeded the measurement limit for a complete group.",
+  suppressed: "The group is too small to display.",
+  split_withheld: "Too few accounts in one outcome group to display the split.",
+};
+
+function QuoteFollowUp({
+  event,
+  quote,
+  selected,
+  data,
+  hours,
+}: {
+  event: string;
+  quote: string;
+  selected: boolean;
+  data: QuoteParticipationView;
+  hours: ShareWindow;
+}) {
+  if (!selected)
+    return (
+      <AnalyticsLink
+        className="text-link focus-ring inline-flex min-h-11 items-center text-sm font-medium"
+        to={`/dashboard/analytics?${new URLSearchParams({ view: "shares", event, hours: String(hours), cohort: quote })}#share-${quote}`}
+      >
+        See participation after the quote
+      </AnalyticsLink>
+    );
+  return (
+    <section
+      className="border-border space-y-1 rounded-lg border p-3"
+      aria-label="Participation after the quote"
+    >
+      <h3 className="font-medium">Participation after the quote</h3>
+      {data?.status === "covered" &&
+      data.eligible !== null &&
+      data.engaged_again !== null ? (
+        <p className="text-sm">
+          {count.format(data.engaged_again)} of{" "}
+          {countWithUnit(data.eligible, "replier")} interacted with another post
+          by this creator within seven days of their first reply.
+        </p>
+      ) : (
+        <p className="text-text-secondary text-sm" role="status">
+          {data && data.status !== "covered"
+            ? participationStatus[data.status]
+            : "Participation evidence is unavailable."}
+          {data?.status === "split_withheld" && data.eligible !== null
+            ? ` ${countWithUnit(data.eligible, "eligible replier")} in the first day.`
+            : ""}
+        </p>
+      )}
+      <p className="text-text-secondary text-xs">
+        Starts with distinct accounts that publicly replied to the quote in its
+        first 24 hours. The result describes observed activity on other posts.
+      </p>
+    </section>
+  );
+}
+
+const followStatus = {
+  expired: "This share is outside the source’s retained history.",
+  pending: "The 24-hour observation is still settling.",
+  overlap: "Another share overlaps this window.",
+  unconfirmed: "The source could not verify coverage for the full 24 hours.",
+  limited: "This share exceeded the measurement limit for a complete group.",
+  suppressed: "The group is too small to display.",
+  ordering_unconfirmed:
+    "Some contact-list observations cannot establish the order of the interaction and the follow.",
+  split_withheld: "Too few accounts in one outcome group to display the split.",
+};
+
+function ShareFollowEvidence({
+  event,
+  share,
+  selected,
+  data,
+}: {
+  event: string;
+  share: string;
+  selected: boolean;
+  data: ShareFollowSequence | null;
+}) {
+  if (!selected) {
+    return (
+      <AnalyticsLink
+        className="text-link focus-ring inline-flex min-h-11 items-center text-sm font-medium"
+        to={`/dashboard/analytics?${new URLSearchParams({ view: "shares", event, follow: share })}#share-${share}`}
+      >
+        Check follows after interacting
+      </AnalyticsLink>
+    );
+  }
+  return (
+    <section
+      className="border-border space-y-1 rounded-lg border p-3"
+      aria-label="Follows after interacting"
+    >
+      <h3 className="font-medium">Follows after interacting</h3>
+      <p className="text-text-secondary text-sm" role="status">
+        {data?.status === "covered" &&
+        data.followed_after !== null &&
+        data.eligible !== null
+          ? data.eligible === 0
+            ? "No qualifying public interactions were recorded."
+            : `${count.format(data.followed_after)} of ${countWithUnit(data.eligible, "public participant")} had a follow recorded after interacting.`
+          : data && data.status !== "covered"
+            ? followStatus[data.status]
+            : "Follow sequence evidence is unavailable."}
+      </p>
+      <p className="text-text-secondary text-xs">
+        Uses public replies, reactions, reposts and quotes on this share in the
+        first 24 hours. Signed contact-list changes establish the order when
+        available. The source of a follow remains unknown.
+      </p>
+    </section>
+  );
+}
+
 export function AnalyticsShareTimelinePage({
   data,
   timezone,
@@ -80,6 +209,9 @@ export function AnalyticsShareTimelinePage({
   hours,
   eventId,
   comparison,
+  participation,
+  quote,
+  follow,
 }: {
   data: ShareTimelineView | null;
   timezone: string;
@@ -87,6 +219,9 @@ export function AnalyticsShareTimelinePage({
   hours: ShareWindow;
   eventId: string | null;
   comparison: string | null;
+  participation: QuoteParticipationView;
+  quote: string | null;
+  follow: string | null;
 }) {
   const date = new Intl.DateTimeFormat(undefined, {
     timeZone: timezone,
@@ -222,6 +357,23 @@ export function AnalyticsShareTimelinePage({
                     comparisons={
                       data.baseline?.share === item.id ? data.baseline : null
                     }
+                  />
+                ) : null}
+                {hours === 24 && (!item.overlap || follow === item.id) ? (
+                  <ShareFollowEvidence
+                    event={data.id}
+                    share={item.id}
+                    selected={follow === item.id}
+                    data={data.followSequence}
+                  />
+                ) : null}
+                {item.kind === "quote" ? (
+                  <QuoteFollowUp
+                    event={data.id}
+                    quote={item.id}
+                    selected={quote === item.id}
+                    data={participation}
+                    hours={hours}
                   />
                 ) : null}
                 <a

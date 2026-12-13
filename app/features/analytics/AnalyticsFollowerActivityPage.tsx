@@ -1,8 +1,11 @@
+import { Form } from "react-router";
+
 import { PageHeader } from "~/components/layout/PageHeader";
+import { Button } from "~/components/ui/button";
 import { cn } from "~/lib/utils";
 
-import { AnalyticsLink } from "./AnalyticsNavigation";
-import type { FollowerActivityView } from "./follower-activity.server";
+import { AnalyticsLink, analyticsPath } from "./AnalyticsNavigation";
+import type { FollowerActivityArchiveView } from "./data/follower-activity-archive.server";
 
 const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
 const weekdays = [
@@ -17,11 +20,56 @@ const weekdays = [
 const hours = Array.from({ length: 8 }, (_unused, i) => i * 3);
 const stamp = (hour: number) => `${String(hour).padStart(2, "0")}:00`;
 
+function ObservationPicker({
+  request,
+  recent,
+  older,
+}: Pick<FollowerActivityArchiveView, "request" | "recent" | "older">) {
+  return (
+    <Form method="get" className="flex flex-wrap items-end gap-3">
+      <input type="hidden" name="view" value="follower-activity" />
+      <label className="text-sm">
+        Observation
+        <select
+          name="snapshot"
+          defaultValue={request}
+          className="border-border bg-surface focus-ring block min-h-11 max-w-full rounded-lg border px-3"
+        >
+          <option value="">Latest observation</option>
+          <option value="live">Check current activity</option>
+          {recent.map((snapshot) => (
+            <option key={snapshot.id} value={snapshot.id}>
+              {new Intl.DateTimeFormat(undefined, {
+                dateStyle: "medium",
+                timeZone: snapshot.timezone,
+              }).format(snapshot.observedAt)}{" "}
+              · {snapshot.timezone}
+            </option>
+          ))}
+        </select>
+      </label>
+      <Button type="submit" variant="outline" className="min-h-11">
+        Show observation
+      </Button>
+      {older ? (
+        <AnalyticsLink
+          to={`${analyticsPath}?view=follower-activity&snapshot=${encodeURIComponent(older)}`}
+          className="text-link focus-ring inline-flex min-h-11 items-center text-sm"
+        >
+          Older observation
+        </AnalyticsLink>
+      ) : null}
+    </Form>
+  );
+}
+
 export function AnalyticsFollowerActivityPage({
   data,
-}: {
-  data: FollowerActivityView | null;
-}) {
+  saved,
+  request,
+  recent,
+  older,
+}: FollowerActivityArchiveView) {
   const date = data
     ? new Intl.DateTimeFormat(undefined, {
         timeZone: data.timezone,
@@ -59,14 +107,25 @@ export function AnalyticsFollowerActivityPage({
             : undefined
         }
       />
+      <ObservationPicker request={request} recent={recent} older={older} />
+      {data && date ? (
+        <p className="text-text-secondary text-sm">
+          {saved ? "Saved measurement" : "Live measurement"} ·{" "}
+          {date.format(new Date(data.measured_at))}
+        </p>
+      ) : null}
       <p className="text-text-secondary text-sm">
         {postingOnly
-          ? "Public note activity from accounts that NostrMash currently indexes as your followers."
-          : "Public posts, replies, reactions and shares from accounts that NostrMash currently indexes as your followers."}{" "}
+          ? "Public note activity from accounts NostrMash indexed as your followers at the time of this measurement."
+          : "Public posts, replies, reactions and shares from accounts NostrMash indexed as your followers at the time of this measurement."}{" "}
         Each account counts once per three-hour window.
       </p>
       {!data ? (
-        <p className="text-sm">Follower activity is currently unavailable.</p>
+        <p className="text-sm">
+          {request && request !== "live"
+            ? "This saved measurement is unavailable."
+            : "Follower activity is currently unavailable."}
+        </p>
       ) : data.limited && !sampled ? (
         <p className="text-sm">
           This follower set exceeds the current measurement limit.

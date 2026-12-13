@@ -69,6 +69,32 @@ beforeEach(() => {
 });
 
 describe("creator series participation", () => {
+  it("locks the comparison to its requested earlier hashtag and withholds exposed small groups", async () => {
+    const across = {
+      prior_topic: "nostr",
+      status: "covered",
+      accounts: 12,
+      prior_accounts: 11,
+      returning: 5,
+    };
+    mock({ ...fixture, across_series: across });
+    expect(
+      (await load({ topic: "memes", prior_topic: "#Nostr" })).across
+    ).toEqual(across);
+    expect(requestScope().get("prior_topic")).toBe("nostr");
+    mock({
+      ...fixture,
+      across_series: { ...across, prior_topic: "elsewhere" },
+    });
+    expect(
+      (await load({ topic: "memes", prior_topic: "nostr" })).across
+    ).toBeNull();
+    mock({ ...fixture, across_series: { ...across, returning: 8 } });
+    const small = await load({ topic: "memes", prior_topic: "nostr" });
+    expect(small.across).toBeNull();
+    expect(small.series?.accounts).toBe(12);
+  });
+
   it("uses the creator’s exact local week through a daylight saving transition", async () => {
     const data = await load();
     expect(data.series).toEqual(fixture);
