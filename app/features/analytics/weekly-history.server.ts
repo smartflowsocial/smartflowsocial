@@ -10,6 +10,7 @@ import {
   parseWeeklyEvidence,
   readWeeklyEvidence,
 } from "./weekly-evidence.server";
+import { recoverMissingPerformance } from "./weekly-performance.server";
 import type { ReviewWindow, WeeklyEvidence } from "./weekly-review";
 import { earlierWeeklyWindows } from "./weekly-window.server";
 
@@ -37,6 +38,7 @@ interface Recovery {
   checked: number;
   recovered: number;
   failed: number;
+  performanceRecovered?: number;
 }
 
 function recovery(status: Recovery["status"]): Recovery {
@@ -56,7 +58,20 @@ export async function recoverWeeklyHistory(
   if (manual) {
     const currentRead = await readWeeklyEvidence(pubkey, current, 2300);
     sourceFloor = currentRead.evidence?.provenance?.coverage.retained_from;
-    if (sourceFloor === undefined) return recovery("unavailable");
+    if (sourceFloor === undefined) {
+      const oldest = weeklyHistoryFloor(now, null);
+      const windows = earlierWeeklyWindows(current, RETAINED_WEEKS).filter(
+        (window) => window.start >= oldest
+      );
+      const performanceRecovered = await recoverMissingPerformance(
+        userId,
+        pubkey,
+        windows
+      );
+      return performanceRecovered
+        ? { ...recovery("done"), performanceRecovered }
+        : recovery("unavailable");
+    }
   }
   const floor = weeklyHistoryFloor(now, sourceFloor ?? null);
   const eligible = earlierWeeklyWindows(current, RETAINED_WEEKS)
@@ -82,11 +97,14 @@ export async function recoverWeeklyHistory(
     )
     .sort((a, b) => +(a.checkedAt ?? 0) - +(b.checkedAt ?? 0))
     .slice(0, manual ? RETAINED_WEEKS : 1);
-  if (candidates.length === 0) return recovery("done");
+  if (!manual && candidates.length === 0) return recovery("done");
   if (!manual && !(await claimWeeklyHistoryCheck(userId, now)))
     return recovery("busy");
 
   const result = recovery("done");
+  const performance = manual
+    ? recoverMissingPerformance(userId, pubkey, eligible)
+    : null;
   for (const candidate of candidates) {
     try {
       const { evidence } = await readWeeklyEvidence(
@@ -125,6 +143,8 @@ export async function recoverWeeklyHistory(
       });
     }
   }
+  const performanceRecovered = await performance;
+  if (performanceRecovered) result.performanceRecovered = performanceRecovered;
   return result;
 }
 
