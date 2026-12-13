@@ -3,6 +3,7 @@ import type { BroadcastAudienceType } from "@prisma/client";
 import {
   checkAudienceMembership,
   readLocalAudienceRoster,
+  type RelationshipIssue,
 } from "~/features/nostr/relationship-evidence.server";
 import { nostrAdapter } from "~/lib/nostr-adapter.server";
 
@@ -48,6 +49,7 @@ export async function resolveAudiencePubkeys(input: {
   unknownCount: number;
   evaluatedCount: number;
   graphFetchFailed: boolean;
+  issue?: RelationshipIssue;
 }> {
   const owner = input.senderPubkeyHex.toLowerCase();
   if (input.audienceType === "CUSTOM") {
@@ -59,7 +61,8 @@ export async function resolveAudiencePubkeys(input: {
       excludedNonFollowers: membership.absent.length,
       unknownCount: membership.unknown.length,
       evaluatedCount: valid.filter((key) => key !== owner).length,
-      graphFetchFailed: membership.unknown.length > 0,
+      graphFetchFailed: membership.unknown.length > 0 || !!membership.issue,
+      ...(membership.issue ? { issue: membership.issue } : {}),
     };
   }
   const direction =
@@ -76,6 +79,18 @@ export async function resolveAudiencePubkeys(input: {
       unknownCount: 0,
       evaluatedCount: 0,
       graphFetchFailed: true,
+      ...(roster.issue ? { issue: roster.issue } : {}),
+    };
+  }
+  // Verified mutual snapshots validate both directions against one local state.
+  // Refreshes and sends both fetch a new snapshot; preview results are not reused.
+  if (roster.evidence === "verified_relationships") {
+    return {
+      pubkeys: roster.pubkeys,
+      invalidCustom: 0,
+      unknownCount: 0,
+      evaluatedCount: roster.pubkeys.length,
+      graphFetchFailed: false,
     };
   }
   const membership = await checkAudienceMembership(
@@ -85,14 +100,17 @@ export async function resolveAudiencePubkeys(input: {
       ? "outgoing"
       : direction === "followers"
         ? "incoming"
-        : "mutual"
+        : "mutual",
+    ...(roster.sourceEventId ? [roster.sourceEventId] : [])
   );
   return {
     pubkeys: membership.present,
     invalidCustom: 0,
     unknownCount: membership.unknown.length,
     evaluatedCount: roster.pubkeys.length,
-    graphFetchFailed: membership.present.length !== roster.pubkeys.length,
+    graphFetchFailed:
+      membership.present.length !== roster.pubkeys.length || !!membership.issue,
+    ...(membership.issue ? { issue: membership.issue } : {}),
   };
 }
 

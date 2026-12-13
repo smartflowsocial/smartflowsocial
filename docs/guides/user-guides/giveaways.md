@@ -259,6 +259,15 @@ instead of a single global winner count. For example:
 
 ---
 
+## Relationship eligibility
+
+The followers-only filter checks whether each participant follows the organizer in NostrMash’s
+locally indexed graph. An old current contact list still counts as evidence. If the result is
+unresolved, the giveaway needs a new check before winners can be locked. An engagement-based
+followers-only filter supports up to 2,000 distinct candidates per decision. Followers and Following
+scopes can check up to 1,000 accounts in one roster. For an oversize or time-limited decision,
+choose a narrower scope.
+
 ## Giveaway Filters
 
 ### Filter by Engagement Type

@@ -1,6 +1,7 @@
 import { type BroadcastAudienceType } from "@prisma/client";
 
 import { resolveAudiencePubkeys } from "~/features/broadcast/broadcast-resolve.server";
+import { RelationshipEvidencePending } from "~/features/nostr/relationship-evidence.server";
 import { getUserById } from "~/features/user";
 import { prisma } from "~/lib/prisma.server";
 
@@ -138,14 +139,16 @@ export async function refreshSavedAudienceEstimate(
     throw new BroadcastActionError("Invalid account pubkey", "USER");
   }
 
-  const { pubkeys, graphFetchFailed } = await resolveAudiencePubkeys({
-    audienceType: row.audienceType,
-    customLines: row.customNpubLines,
-    senderPubkeyHex: senderHex.toLowerCase(),
-  });
+  const { pubkeys, graphFetchFailed, issue, unknownCount, evaluatedCount } =
+    await resolveAudiencePubkeys({
+      audienceType: row.audienceType,
+      customLines: row.customNpubLines,
+      senderPubkeyHex: senderHex.toLowerCase(),
+    });
   if (graphFetchFailed) {
     throw new BroadcastActionError(
-      "The locally indexed audience is incomplete or unavailable. Retry the estimate.",
+      new RelationshipEvidencePending(unknownCount, evaluatedCount, issue)
+        .message,
       "GRAPH_CACHE"
     );
   }

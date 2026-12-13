@@ -46,16 +46,19 @@ export async function getParticipantPubkeysForFollowScope(
   if (scope.type !== "FOLLOWING" && scope.type !== "FOLLOWERS") return [];
   const direction = scope.type === "FOLLOWING" ? "following" : "followers";
   const roster = await readLocalAudienceRoster(hex, direction, "snapshot");
-  if (!roster.complete) throw new RelationshipEvidencePending();
+  if (!roster.complete)
+    throw new RelationshipEvidencePending(undefined, undefined, roster.issue);
   const checked = await checkAudienceMembership(
     hex,
     roster.pubkeys,
-    direction === "following" ? "outgoing" : "incoming"
+    direction === "following" ? "outgoing" : "incoming",
+    ...(roster.sourceEventId ? [roster.sourceEventId] : [])
   );
-  if (checked.present.length !== roster.pubkeys.length)
+  if (checked.present.length !== roster.pubkeys.length || checked.issue)
     throw new RelationshipEvidencePending(
       checked.unknown.length,
-      roster.pubkeys.length
+      roster.pubkeys.length,
+      checked.issue
     );
   return checked.present;
 }
@@ -475,12 +478,13 @@ export async function processGiveawayParticipants(
       result.map((event) => event.pubkey),
       "incoming"
     );
-    if (membership.unknown.length > 0) {
+    if (membership.unknown.length > 0 || membership.issue) {
       throw new RelationshipEvidencePending(
         membership.unknown.length,
         membership.present.length +
           membership.absent.length +
-          membership.unknown.length
+          membership.unknown.length,
+        membership.issue
       );
     }
     const followers = new Set(membership.present);

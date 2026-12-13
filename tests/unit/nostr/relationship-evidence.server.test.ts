@@ -17,6 +17,7 @@ vi.mock("~/lib/error-logger.server", () => ({ logWarning: warning }));
 import {
   checkAudienceMembership,
   readLocalAudienceRoster,
+  RelationshipEvidencePending,
 } from "~/features/nostr/relationship-evidence.server";
 
 const owner = "a".repeat(64);
@@ -144,9 +145,14 @@ describe("local relationship reads", () => {
       unknown: [],
     });
     expect(request).toHaveBeenCalledTimes(11);
-    request.mockResolvedValueOnce(null);
+    request.mockResolvedValueOnce(null).mockResolvedValueOnce(null);
     outcome = await checkAudienceMembership(owner, [incoming], "incoming");
-    expect(outcome).toEqual({ present: [], absent: [], unknown: [incoming] });
+    expect(outcome).toEqual({
+      present: [],
+      absent: [],
+      unknown: [incoming],
+      issue: { reason: "backend_unavailable" },
+    });
   });
 
   it("distinguishes preview pagination from a complete local decision snapshot", async () => {
@@ -225,6 +231,7 @@ describe("local relationship reads", () => {
       complete: true,
       coverage: "locally_indexed",
       consistency: "snapshot",
+      sourceEventId: id,
     });
     expect(request.mock.calls[0]?.[0]).toBe(
       `/api/v1/replaceable?pubkey=${owner}&kind=3&identifier=`
@@ -251,27 +258,29 @@ describe("local relationship reads", () => {
   });
 
   it("does not turn a missing owner list into an empty mutual estimate", async () => {
-    request.mockResolvedValueOnce(null);
+    request.mockResolvedValueOnce(null).mockResolvedValueOnce(null);
     await expect(
       readLocalAudienceRoster(owner, "mutuals", "preview")
     ).resolves.toMatchObject({ complete: false, pubkeys: [] });
-    expect(request).toHaveBeenCalledTimes(1);
+    expect(request).toHaveBeenCalledTimes(2);
 
-    request.mockImplementationOnce(async (_path, init) =>
-      respond(requestPairs(init.body), () => "absent")
-    );
     request.mockResolvedValueOnce({
       status: 200,
       body: {
         coverage: "locally_indexed",
         consistency: "snapshot",
         complete: true,
+        evidence: "verified_relationships",
         pubkeys: [reciprocal],
       },
     });
     await expect(
       readLocalAudienceRoster(owner, "mutuals", "snapshot")
-    ).resolves.toMatchObject({ complete: true, pubkeys: [reciprocal] });
+    ).resolves.toMatchObject({
+      complete: true,
+      pubkeys: [reciprocal],
+      evidence: "verified_relationships",
+    });
     expect(request.mock.calls[2]?.[0]).toContain(
       "mutual-follows?snapshot=true"
     );
@@ -335,23 +344,232 @@ describe("local relationship reads", () => {
     ).resolves.toMatchObject({ complete: false, pubkeys: [] });
     await expect(
       checkAudienceMembership("invalid", [incoming], "incoming")
-    ).resolves.toEqual({ present: [], absent: [], unknown: [incoming] });
+    ).resolves.toEqual({
+      present: [],
+      absent: [],
+      unknown: [incoming],
+      issue: { reason: "invalid_owner" },
+    });
     expect(request).not.toHaveBeenCalled();
   });
+});
 
-  it("marks unchecked candidates at the decision cap as unresolved", async () => {
-    const keys = Array.from({ length: 2001 }, (_, i) =>
+describe("bounded relationship decisions", () => {
+  beforeEach(() => {
+    request.mockReset();
+    warning.mockReset();
+  });
+
+  function candidates(count: number) {
+    return Array.from({ length: count }, (_, i) =>
       (i + 2).toString(16).padStart(64, "0")
     );
+  }
+
+  it.each([
+    ["incoming", 2000],
+    ["mutual", 1000],
+  ] as const)(
+    "does not waste a request on unsupported %s candidate sets",
+    async (direction, limit) => {
+      const keys = candidates(limit + 1);
+      const result = await checkAudienceMembership(owner, keys, direction);
+      expect(result).toEqual({
+        present: [],
+        absent: [],
+        unknown: keys,
+        issue: { reason: "candidate_limit", limit },
+      });
+      expect(
+        new RelationshipEvidencePending(0, 0, result.issue).message
+      ).toContain(`at most ${limit} distinct candidates`);
+      expect(request).not.toHaveBeenCalled();
+    }
+  );
+
+  it("counts unique candidates and verifies the entire supported bound", async () => {
+    const keys = candidates(1000);
     request.mockImplementation(async (_path, init) =>
-      respond(requestPairs(init.body), () => "absent")
+      respond(requestPairs(init.body), () => "present")
     );
-    const outcome = await checkAudienceMembership(owner, keys, "incoming");
-    expect(outcome).toEqual({
-      present: [],
-      absent: keys.slice(0, 2000),
-      unknown: keys.slice(2000),
-    });
+    await expect(
+      checkAudienceMembership(owner, [...keys, ...keys, owner], "mutual")
+    ).resolves.toEqual({ present: keys, absent: [], unknown: [] });
     expect(request).toHaveBeenCalledTimes(40);
+    expect(
+      request.mock.calls.flatMap(([, init]) => requestPairs(init.body))
+    ).toHaveLength(2000);
+  });
+
+  it("continues later batches when an early request fails, without authorizing unknowns", async () => {
+    const keys = candidates(501);
+    let active = 0;
+    let peak = 0;
+    request.mockImplementation(async (_path, init) => {
+      active += 1;
+      peak = Math.max(peak, active);
+      const pairs = requestPairs(init.body);
+      await Promise.resolve();
+      active -= 1;
+      if (pairs[0]?.follower_pubkey === keys[0]) return { status: 503 };
+      return respond(pairs, () => "present");
+    });
+    await expect(
+      checkAudienceMembership(owner, keys, "incoming")
+    ).resolves.toEqual({
+      present: keys.slice(50),
+      absent: [],
+      unknown: keys.slice(0, 50),
+      issue: { reason: "backend_unavailable" },
+    });
+    expect(peak).toBe(4);
+  });
+
+  it("retries only failed chunks after completing new work", async () => {
+    const keys = candidates(101);
+    request.mockImplementationOnce(async () => ({ status: 503 }));
+    request.mockImplementation(async (_path, init) =>
+      respond(requestPairs(init.body), () => "present")
+    );
+    await expect(
+      checkAudienceMembership(owner, keys, "incoming")
+    ).resolves.toEqual({
+      present: keys,
+      absent: [],
+      unknown: [],
+    });
+    const checked = request.mock.calls.map(
+      ([, init]) => requestPairs(init.body).length
+    );
+    expect(checked).toEqual([50, 50, 1, 50]);
+    expect(requestPairs(request.mock.calls[0]?.[1].body)).toEqual(
+      requestPairs(request.mock.calls[3]?.[1].body)
+    );
+  });
+
+  it("ends repeated deadline exhaustion explicitly instead of promising an identical retry", async () => {
+    const keys = candidates(1000);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+    try {
+      request.mockImplementation(async (_path, init) => {
+        await new Promise((resolve) => setTimeout(resolve, init.timeoutMs));
+        return null;
+      });
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const verification = checkAudienceMembership(owner, keys, "incoming");
+        await vi.advanceTimersByTimeAsync(8000);
+        const result = await verification;
+        expect(result).toMatchObject({
+          present: [],
+          unknown: keys,
+          issue: { reason: "verification_incomplete" },
+        });
+        expect(
+          new RelationshipEvidencePending(0, 0, result.issue).message
+        ).toContain("Narrow the scope");
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([404, 405, 501])(
+    "reports missing native membership (HTTP %s) as unsupported",
+    async (status) => {
+      request.mockResolvedValue({ status, body: null });
+      await expect(
+        checkAudienceMembership(owner, [incoming], "incoming")
+      ).resolves.toEqual({
+        present: [],
+        absent: [],
+        unknown: [incoming],
+        issue: { reason: "unsupported_backend" },
+      });
+    }
+  );
+
+  it("requires a fresh owner winner that matches the enumerated list, even if all old members are retained", async () => {
+    request.mockImplementation(async (_path, init) =>
+      respond(requestPairs(init.body), () => "present")
+    );
+    await expect(
+      checkAudienceMembership(owner, [outgoing], "outgoing", "2".repeat(64))
+    ).resolves.toEqual({ present: [], absent: [], unknown: [outgoing] });
+  });
+
+  it("rejects a target's mixed owner winners across independently read chunks", async () => {
+    const keys = candidates(51);
+    request.mockImplementation(async (_path, init) => {
+      const pairs = requestPairs(init.body);
+      const answer = respond(pairs, () => "present");
+      if (pairs.length === 1)
+        answer.body.items[0]!.source_event_id = "2".repeat(64);
+      return answer;
+    });
+    await expect(
+      checkAudienceMembership(owner, keys, "outgoing")
+    ).resolves.toEqual({ present: [], absent: [], unknown: keys });
+  });
+
+  it("identifies local snapshot caps and separates them from pending evidence", async () => {
+    const page = {
+      coverage: "locally_indexed",
+      consistency: "snapshot",
+      complete: false,
+      evidence: "verified_relationships",
+      pubkeys: [reciprocal],
+    };
+    request.mockResolvedValueOnce({
+      status: 200,
+      body: { ...page, incomplete_reason: "roster_limit" },
+    });
+    request.mockResolvedValueOnce({
+      status: 200,
+      body: { ...page, incomplete_reason: "relationship_evidence_pending" },
+    });
+    await expect(
+      readLocalAudienceRoster(owner, "mutuals", "snapshot")
+    ).resolves.toMatchObject({
+      complete: false,
+      issue: { reason: "roster_limit", limit: 1000 },
+    });
+    const pending = await readLocalAudienceRoster(owner, "mutuals", "snapshot");
+    expect(pending.complete).toBe(false);
+    expect(pending.issue).toBeUndefined();
+  });
+
+  it("reports rolling follower evidence as projected scope and refuses an unversioned mutual snapshot", async () => {
+    request.mockResolvedValueOnce({
+      status: 200,
+      body: {
+        coverage: "locally_indexed",
+        consistency: "snapshot",
+        complete: true,
+        evidence: "projected_edges",
+        items: [{ follower_pubkey: incoming }],
+      },
+    });
+    await expect(
+      readLocalAudienceRoster(owner, "followers", "snapshot")
+    ).resolves.toMatchObject({
+      complete: true,
+      evidence: "projected_edges",
+      pubkeys: [incoming],
+    });
+    request.mockResolvedValueOnce({
+      status: 200,
+      body: {
+        coverage: "locally_indexed",
+        consistency: "snapshot",
+        complete: true,
+        pubkeys: [incoming],
+      },
+    });
+    await expect(
+      readLocalAudienceRoster(owner, "mutuals", "snapshot")
+    ).resolves.toMatchObject({
+      complete: false,
+      issue: { reason: "unsupported_backend" },
+    });
   });
 });

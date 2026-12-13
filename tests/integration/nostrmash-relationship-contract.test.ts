@@ -66,6 +66,7 @@ describe.runIf(!!localURL && new URL(localURL).hostname === "127.0.0.1")(
         complete: true,
         consistency: "snapshot",
         coverage: "locally_indexed",
+        evidence: "verified_relationships",
       });
       await expect(
         resolveAudiencePubkeys({

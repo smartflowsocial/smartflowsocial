@@ -62,6 +62,34 @@ NostrMash statistics frames are unsigned. They set `synthetic: true`, an empty `
 `sig`. Callers that need a signed Nostr event must ignore those frames. `isSyntheticCacheEvent`
 recognizes them.
 
+## Relationship eligibility
+
+Broadcasts, giveaways and contests that require a follow use the native NostrMash membership API.
+The Primal-compatible cache still serves profile and browse views. It does not provide relationship
+decision evidence. A valid local winner has no publication-age cutoff. Missing lists, an accepted
+replacement awaiting projection, incomplete projections and unavailable reads leave the decision
+unresolved. Coverage is limited to the local graph.
+
+An explicit decision supports at most 2,000 distinct one-way candidates or 1,000 mutual candidates
+after deduplication. The client sends at most 50 pairs per request, runs at most four requests
+concurrently and gives the membership attempt eight seconds. These are service limits and apply
+alongside plan limits on final recipients. Roster decisions use a snapshot limited to 1,000
+accounts. The followers snapshot enumerates projected candidates, and each candidate needs separate
+membership evidence. The mutual snapshot verifies both directions in a single local snapshot.
+Rolling preview pages can be partial.
+
+If a limit is exceeded, narrow the scope or choose an explicit recipient list. Retrying an oversize
+request does not verify its remainder. Time-budget exhaustion ends the attempt without a decision.
+Retry temporary backend failures and pending evidence after the backend recovers or the graph
+catches up. For unsupported routes or credentials, check the deployed API contract and
+authorization. Draft resolution and the final lock or send each read current evidence. Historical
+results remain under their original rules.
+
+Before customer rollout, observe the existing aggregate membership logs by direction, attempted
+accounts, unknown accounts and reason. Verify completed decisions at the upper supported sizes and
+measure deadline exhaustion, upstream request latency, throttling and unknown rates. These logs omit
+candidate identities.
+
 ## Configuration
 
 | Variable                | Default                                          | Role                                                                          |

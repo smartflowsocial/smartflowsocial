@@ -406,7 +406,12 @@ describe("expandSavedAudienceEligiblePubkeys", () => {
     );
     await expect(
       expandSavedAudienceEligiblePubkeys("user-1", "aud-1")
-    ).resolves.toEqual({ pubkeys: [], fetchFailed: true });
+    ).resolves.toEqual({
+      pubkeys: [],
+      fetchFailed: true,
+      verificationMessage:
+        "Relationship evidence is pending for 1 of 1 accounts. Retry before finalizing.",
+    });
 
     prismaMock.broadcastSavedAudience.findFirst.mockResolvedValueOnce({
       id: "aud-1",

@@ -156,6 +156,7 @@ export async function readCampaignRecipientSelection(
     graphFetchFailed,
     evaluatedCount,
     unknownCount,
+    issue,
     excludedNonFollowers = 0,
   } = await resolveAudiencePubkeys({
     audienceType: campaign.audienceType,
@@ -165,7 +166,8 @@ export async function readCampaignRecipientSelection(
 
   if (graphFetchFailed) {
     throw new BroadcastActionError(
-      new RelationshipEvidencePending(unknownCount, evaluatedCount).message,
+      new RelationshipEvidencePending(unknownCount, evaluatedCount, issue)
+        .message,
       "GRAPH_CACHE"
     );
   }

@@ -1,5 +1,8 @@
 import { connectToPrimalCache } from "~/features/cache/primalCache.server";
-import { readLocalAudienceRoster } from "~/features/nostr/relationship-evidence.server";
+import {
+  readLocalAudienceRoster,
+  RelationshipEvidencePending,
+} from "~/features/nostr/relationship-evidence.server";
 import { getUserById } from "~/features/user";
 import { logError } from "~/lib/error-logger.server";
 import { nostrAdapter } from "~/lib/nostr-adapter.server";
@@ -135,6 +138,7 @@ export async function expandSavedAudienceEligiblePubkeys(
   pubkeys: string[];
   fetchFailed: boolean;
   notFound?: boolean;
+  verificationMessage?: string;
 }> {
   const row = await prisma.broadcastSavedAudience.findFirst({
     where: { id: savedAudienceId, userId },
@@ -153,27 +157,25 @@ export async function expandSavedAudienceEligiblePubkeys(
     return { pubkeys: [], fetchFailed: true };
   }
 
-  if (row.audienceType === "CUSTOM") {
-    const r = await resolveAudiencePubkeys({
-      audienceType: "CUSTOM",
-      customLines: row.customNpubLines,
-      senderPubkeyHex: hex,
-    });
-    return {
-      pubkeys: r.pubkeys,
-      fetchFailed: !!r.graphFetchFailed,
-    };
-  }
-  if (row.audienceType === "MUTUALS") {
-    const r = await resolveAudiencePubkeys({
-      audienceType: "MUTUALS",
-      customLines: [],
-      senderPubkeyHex: hex,
-    });
-    return {
-      pubkeys: r.pubkeys,
-      fetchFailed: !!r.graphFetchFailed,
-    };
-  }
-  return { pubkeys: [], fetchFailed: false };
+  if (row.audienceType !== "CUSTOM" && row.audienceType !== "MUTUALS")
+    return { pubkeys: [], fetchFailed: false };
+
+  const roster = await resolveAudiencePubkeys({
+    audienceType: row.audienceType,
+    customLines: row.audienceType === "CUSTOM" ? row.customNpubLines : [],
+    senderPubkeyHex: hex,
+  });
+  return {
+    pubkeys: roster.pubkeys,
+    fetchFailed: roster.graphFetchFailed,
+    ...(roster.graphFetchFailed
+      ? {
+          verificationMessage: new RelationshipEvidencePending(
+            roster.unknownCount,
+            roster.evaluatedCount,
+            roster.issue
+          ).message,
+        }
+      : {}),
+  };
 }
