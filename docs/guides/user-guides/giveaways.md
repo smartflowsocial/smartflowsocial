@@ -509,3 +509,23 @@ A blacklist allows you to exclude specific accounts from giveaway participation.
 ---
 
 **Next:** [Multi-Account Guide](./multi-account.md) → Manage multiple accounts
+
+### Locally verified follower eligibility
+
+The staged resumable check applies to explicit participants in post, queue and period giveaways when
+an operator enables the relationship witness integration. It verifies participant → organizer using
+NostrMash's locally authoritative signed contact list. Publication age alone does not disqualify an
+otherwise current list. Missing evidence, a conflicting newer list, and a backend read failure
+remain unresolved and prevent locking winners.
+
+For an eligible candidate set above a single verification step, retrying Preview resumes its
+server-side checkpoint. The draft keeps at most 4,000 directed witnesses, advances through up to 200
+unresolved pairs per attempt, and expires a checkpoint after 30 minutes. Changing the account set
+starts a fresh checkpoint. A changed winner requires a fresh signed-evidence check. Follow-graph
+rosters retain their existing bounded snapshot behavior.
+
+Lock revalidates the known witness set in one NostrMash statement snapshot. SmartFlowSocial records
+the resulting decision time and candidate-set hash and checks its own preview revision before
+writing. The two services do not share a transaction. The token must remain server-side and must not
+be reused as a backend admin credential. Before enabling the token, apply the separate nullable
+checkpoint-column migration and verify provider capacity and the customer-facing rollout.

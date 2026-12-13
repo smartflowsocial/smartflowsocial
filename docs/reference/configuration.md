@@ -1022,6 +1022,11 @@ Read in `app/lib/env.server.ts` and not given their own section above.
 
 ---
 
+The optional server-only `NOSTRMASH_RELATIONSHIP_WITNESS_TOKEN` enables resumable relationship
+verification for explicit giveaway participants. Leave it unset until NostrMash witness
+revalidation, the SmartFlowSocial checkpoint migration, and the customer eligibility rollout have
+been approved.
+
 ## External Services
 
 ### Nostr publisher

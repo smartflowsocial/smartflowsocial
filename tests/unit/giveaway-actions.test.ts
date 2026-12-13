@@ -85,6 +85,13 @@ vi.mock(
   () => ({
     createGiveaway: (...args: unknown[]) => mockCreateGiveawayRow(...args),
     updateGiveaway: (...args: unknown[]) => mockUpdateGiveawayRow(...args),
+    updateGiveawayIfUnchanged: async (
+      giveaway: { id: string },
+      data: unknown
+    ) => {
+      await mockUpdateGiveawayRow(giveaway.id, data);
+      return true;
+    },
     findGiveawayByIdAndUser: (...args: unknown[]) =>
       mockFindGiveawayByIdAndUser(...args),
     deleteGiveawayById: (...args: unknown[]) => mockDeleteGiveawayById(...args),

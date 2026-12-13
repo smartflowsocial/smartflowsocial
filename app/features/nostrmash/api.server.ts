@@ -146,7 +146,12 @@ function authHeaders(): Record<string, string> {
 
 export async function nostrmashRequest(
   path: string,
-  init: { method?: string; body?: string; timeoutMs: number }
+  init: {
+    method?: string;
+    body?: string;
+    timeoutMs: number;
+    serviceToken?: string;
+  }
 ): Promise<{ status: number; body: unknown } | null> {
   const base = nostrmashBaseUrl();
   if (!base.startsWith("http://") && !base.startsWith("https://")) return null;
@@ -155,8 +160,14 @@ export async function nostrmashRequest(
       method: init.method ?? "GET",
       body: init.body,
       signal: AbortSignal.timeout(init.timeoutMs),
+      ...(init.serviceToken ? { redirect: "error" as const } : {}),
       headers: {
-        ...authHeaders(),
+        ...(init.serviceToken
+          ? {
+              Accept: "application/json",
+              Authorization: `Bearer ${init.serviceToken}`,
+            }
+          : authHeaders()),
         ...(init.body ? { "Content-Type": "application/json" } : {}),
       },
     });
