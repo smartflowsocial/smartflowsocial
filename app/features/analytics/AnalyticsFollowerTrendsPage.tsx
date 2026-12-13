@@ -156,7 +156,7 @@ export function AnalyticsFollowerTrendsPage({
                 </dd>
               </div>
               <div>
-                <dt className="text-muted text-sm">Observed change</dt>
+                <dt className="text-muted text-sm">Change in indexed count</dt>
                 {change === null ? (
                   <dd className="text-muted text-sm">
                     Needs two observed days
@@ -223,9 +223,9 @@ export function AnalyticsFollowerTrendsPage({
         )}
       </section>
       <p className="text-muted text-sm">
-        NostrMash counts the accounts in its follower index at each check.
-        Changes can reflect follow activity or changes in what the index
-        observes.
+        Each observation records the size of the locally indexed audience.
+        Changes can reflect follow activity or changes in NostrMash’s graph
+        coverage.
       </p>
       <AnalyticsLink
         to={`${analyticsPath}?view=history&category=audience`}
