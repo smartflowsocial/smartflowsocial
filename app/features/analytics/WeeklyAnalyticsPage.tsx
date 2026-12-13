@@ -1160,6 +1160,46 @@ function WeeklyCorrection({ data }: { data: WeeklyReviewView }) {
   );
 }
 
+function WeeklyReviewTiming({
+  data,
+}: {
+  data: Pick<WeeklyReviewView, "firstReviewTiming" | "window" | "provenance">;
+}) {
+  if (!data.firstReviewTiming) return null;
+  const { nextWeekEndsAt, nextCheckAt } = data.firstReviewTiming;
+  const retainedFrom = data.provenance?.coverage.retained_from;
+  return (
+    <dl className="text-text-secondary grid gap-x-4 gap-y-2 py-2 text-sm sm:grid-cols-2">
+      <div>
+        <dt className="text-text font-medium">Next check</dt>
+        <dd>
+          {nextCheckAt ? (
+            <time dateTime={nextCheckAt}>
+              {formatTime(data, new Date(nextCheckAt))}
+            </time>
+          ) : (
+            "Waiting to be checked"
+          )}
+        </dd>
+      </div>
+      <div>
+        <dt className="text-text font-medium">Next full week closes</dt>
+        <dd>
+          <time dateTime={nextWeekEndsAt}>
+            {formatTime(data, new Date(nextWeekEndsAt))}
+          </time>
+        </dd>
+      </div>
+      {retainedFrom !== undefined ? (
+        <div>
+          <dt className="text-text font-medium">Raw evidence retained from</dt>
+          <dd>{formatTime(data, new Date(retainedFrom * 1000))}</dd>
+        </div>
+      ) : null}
+    </dl>
+  );
+}
+
 function WeeklyReviewStatus({ data }: { data: WeeklyReviewView }) {
   return (
     <section
@@ -1185,6 +1225,7 @@ function WeeklyReviewStatus({ data }: { data: WeeklyReviewView }) {
             : "Open Conversations or Support to inspect the week."}
       </p>
       <ReviewSource data={data} />
+      <WeeklyReviewTiming data={data} />
       {data.lastFinding ? (
         <Link
           className="text-link focus-ring mt-2 inline-flex min-h-11 w-fit flex-wrap items-center gap-x-1.5 text-sm wrap-anywhere"
@@ -1359,6 +1400,7 @@ export function BasicAnalyticsPage({ data }: { data: BasicAnalyticsView }) {
         <BasicMetric data={data} section="conversations" />
         <BasicMetric data={data} section="support" />
       </div>
+      <WeeklyReviewTiming data={data} />
       <ReviewSource data={data} />
       <WeeklyCoverageDetails
         totals={data.totals}

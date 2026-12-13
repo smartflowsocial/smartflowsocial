@@ -478,7 +478,7 @@ function PageHeaderBar({
       id="page-header"
       className={`dashboard-shell-chrome h-header pt-safe-top fixed top-0 right-0 left-0 z-30 flex flex-none items-center transition-[padding] duration-300 ${isDesktopExpanded ? "lg:pl-64" : "lg:pl-12"}`}
     >
-      <div className="safe-x-4 flex w-full min-w-0 items-center justify-between px-4 sm:px-6 lg:px-8">
+      <div className="safe-x-4 flex w-full min-w-0 items-center justify-between px-4 max-sm:[padding-right:max(16px,env(safe-area-inset-right))] max-sm:[padding-left:max(16px,env(safe-area-inset-left))] sm:px-6 lg:px-8">
         <div className="flex shrink-0 items-center">
           <div className="hidden lg:block">
             <Button
@@ -512,7 +512,7 @@ function PageHeaderBar({
               onClick={onMobileToggle}
               variant="outline"
               size="icon"
-              className="h-9 w-9 rounded-lg shadow-none"
+              className="size-[44px] rounded-lg shadow-none"
               aria-label="Open navigation"
             >
               <Menu
@@ -523,10 +523,10 @@ function PageHeaderBar({
             </Button>
           </div>
         </div>
-        <div className="flex min-w-0 flex-1 items-center justify-center px-2.5 sm:px-4 lg:px-6">
+        <div className="flex min-w-0 flex-1 items-center justify-center px-[8px] sm:px-4 lg:px-6">
           <GlobalSearchBar className="w-full max-w-xl min-w-0" />
         </div>
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex shrink-0 items-center gap-[8px] max-sm:[&>button]:size-[44px] max-sm:[&>button]:min-h-[44px]">
           <ThemeToggle />
           <UserMenu />
         </div>
