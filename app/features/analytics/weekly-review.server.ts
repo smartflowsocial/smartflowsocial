@@ -78,6 +78,7 @@ import {
 import {
   collectRecentPerformance,
   collectWeeklyPerformance,
+  loadPerformanceHistory,
   loadWeeklyPerformance,
   pruneBasicPerformance,
 } from "./weekly-performance.server";
@@ -847,7 +848,7 @@ export async function loadAnalyticsTrends(
   const current = anchor?.window ?? latestWindow;
   const isHistorical = current.start < latestWindow.start;
   const windows = [current, ...earlierWeeklyWindows(current, length * 2 - 1)];
-  const [reviews, archives] = await Promise.all([
+  const [reviews, archives, performanceHistory] = await Promise.all([
     Promise.all(
       windows.map(async (window, index) => {
         const saved =
@@ -870,6 +871,7 @@ export async function loadAnalyticsTrends(
       windows.at(-1)?.start ?? current.start,
       current.end
     ),
+    loadPerformanceHistory(userId, account, windows, length),
   ]);
   const comparison = reviews.slice(0, comparisonLength);
   const [latest, ...previous] = comparison;
@@ -969,6 +971,7 @@ export async function loadAnalyticsTrends(
     rangeLabel: rangeLabel(0),
     precedingLabel: rangeLabel(length),
     weeks,
+    performanceHistory,
     metrics: {
       replies: compareWeeklyTrend(weeks, preceding, "replies"),
       sats: compareWeeklyTrend(weeks, preceding, "sats"),

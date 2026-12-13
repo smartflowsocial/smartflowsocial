@@ -3,7 +3,13 @@ import { prisma } from "~/lib/prisma.server";
 
 import { readContentPreviews } from "./content-preview.server";
 import { canSaveAnalyticsHistory } from "./data/history-lock.server";
-import { comparablePerformance, performanceSchema } from "./weekly-performance";
+import {
+  comparablePerformance,
+  performanceMetrics,
+  performanceSchema,
+  performanceValue,
+  type PerformanceMetric,
+} from "./weekly-performance";
 import type { ReviewWindow } from "./weekly-review";
 import { weeklyWindow } from "./weekly-window.server";
 
@@ -187,4 +193,82 @@ export function pruneBasicPerformance(floor: Date) {
 
 export type WeeklyPerformanceView = Awaited<
   ReturnType<typeof loadWeeklyPerformance>
+>;
+
+export async function loadPerformanceHistory(
+  userId: string,
+  account: AccountScope,
+  windows: ReviewWindow[],
+  length: number
+) {
+  if (!account.paid || !windows[0]) return null;
+  const saved = await prisma.analyticsPerformanceWeek.findMany({
+    where: {
+      userId,
+      pubkey: account.pubkey,
+      detailed: true,
+      startAt: {
+        gte: new Date((windows.at(-1)?.start ?? windows[0].start) * 1000),
+      },
+      endAt: { lte: new Date(windows[0].end * 1000) },
+    },
+    select: { startAt: true, endAt: true, timezone: true, projection: true },
+  });
+  if (!saved.length) return null;
+  const lookup = new Map(
+    saved.map((row) => [`${+row.startAt}/${+row.endAt}`, row])
+  );
+  const series = windows.map((window) => {
+    const record = lookup.get(`${window.start * 1000}/${window.end * 1000}`);
+    const observation =
+      record?.timezone === window.timezone
+        ? parsePerformance(record.projection, account.pubkey, window)
+        : null;
+    return { label: window.label, start: window.start, observation };
+  });
+  const comparable = series.every(({ observation }, index) => {
+    const next = series[index + 1]?.observation;
+    return (
+      observation &&
+      (index === series.length - 1 ||
+        (next && comparablePerformance(observation, next)))
+    );
+  });
+  const metrics = Object.fromEntries(
+    performanceMetrics.map((metric) => {
+      const data = series.map(({ label, start, observation }) => ({
+        label,
+        start,
+        ...performanceValue(observation?.days ?? [], metric),
+      }));
+      const current = data.slice(0, length).reverse();
+      const previous = data.slice(length);
+      const total = (weeks: typeof data) => {
+        const collected = weeks.flatMap((week) => week.value ?? []);
+        return collected.length
+          ? collected.reduce((sum, value) => sum + value, 0)
+          : null;
+      };
+      const currentTotal = total(current);
+      const formerTotal = total(previous);
+      return [
+        metric,
+        {
+          current,
+          currentTotal,
+          formerTotal,
+          formerMeasured: previous.filter((week) => week.value !== null).length,
+          change:
+            comparable && currentTotal !== null && formerTotal !== null
+              ? currentTotal - formerTotal
+              : null,
+        },
+      ] as const;
+    })
+  );
+  return metrics as Record<PerformanceMetric, (typeof metrics)[string]>;
+}
+
+export type PerformanceHistory = Awaited<
+  ReturnType<typeof loadPerformanceHistory>
 >;

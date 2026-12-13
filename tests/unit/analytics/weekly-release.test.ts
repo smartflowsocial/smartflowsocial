@@ -52,6 +52,7 @@ vi.mock("~/features/analytics/engagement-calendar.server", () => ({
 vi.mock("~/features/analytics/weekly-performance.server", () => ({
   collectRecentPerformance: vi.fn().mockResolvedValue(undefined),
   collectWeeklyPerformance: vi.fn().mockResolvedValue(undefined),
+  loadPerformanceHistory: vi.fn().mockResolvedValue(null),
   loadWeeklyPerformance: vi.fn().mockResolvedValue(null),
   pruneBasicPerformance: vi.fn(),
 }));
