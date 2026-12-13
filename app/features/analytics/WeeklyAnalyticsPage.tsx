@@ -108,19 +108,21 @@ function ReviewChart({
 }) {
   const maximum = Math.max(...buckets, 1);
   return (
-    <figure className="bg-surface-raised border-border min-w-0 rounded-xl border p-3 sm:p-5">
+    <figure className="bg-surface-raised border-border @container min-w-0 rounded-xl border p-3 wrap-anywhere sm:p-5">
       <figcaption className="text-sm font-medium">{title}</figcaption>
-      <dl className="mt-3 grid grid-cols-7 gap-1">
+      <dl className="mt-3 grid gap-2 @min-[14rem]:grid-cols-7 @min-[14rem]:gap-1">
         {days.map((day, index) => {
           const value = buckets[index] ?? 0;
           const unknown = observed && value === 0;
           return (
             <div
-              className="flex min-w-0 flex-col items-center"
+              className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-2 @min-[14rem]:flex-col @min-[14rem]:items-center"
               key={day.startsAt}
             >
-              <dt className="text-muted order-3 text-xs">{day.label}</dt>
-              <dd className="order-1 text-xs tabular-nums">
+              <dt className="text-muted text-xs @min-[14rem]:order-3">
+                {day.label}
+              </dt>
+              <dd className="text-xs tabular-nums @min-[14rem]:order-1">
                 <span aria-hidden="true">
                   {unknown
                     ? "—"
@@ -137,7 +139,7 @@ function ReviewChart({
                 </span>
               </dd>
               <dd
-                className="order-2 flex h-16 w-full items-end px-1 pb-1 sm:h-24 sm:px-2"
+                className="order-2 hidden h-16 w-full items-end px-1 pb-1 sm:h-24 sm:px-2 @min-[14rem]:flex"
                 aria-hidden="true"
               >
                 <div
@@ -205,7 +207,7 @@ function FocusControl({ data }: { data: WeeklyReviewView }) {
           value={value}
           variant={data.focus === value ? "default" : "outline"}
           aria-pressed={data.focus === value}
-          className="min-h-11"
+          className="h-auto min-h-11 max-w-full shrink text-start wrap-anywhere whitespace-normal"
         >
           {name}
         </Button>
@@ -360,19 +362,24 @@ function LeadInsight({
     : `${measure(lead.accounts, "account")} replied in one conversation.`;
   return (
     <section
-      className="border-border bg-surface grid gap-4 rounded-2xl border p-4 sm:p-6 lg:grid-cols-[1.15fr_1fr] lg:gap-8"
+      className="border-border bg-surface grid gap-4 rounded-2xl border p-4 wrap-anywhere sm:p-6 lg:grid-cols-[1.15fr_1fr] lg:gap-8"
       aria-labelledby="weekly-finding"
     >
       <div className="min-w-0 space-y-3">
         <div className="text-brand-text flex items-center gap-2 text-sm font-medium">
           {support ? (
-            <Zap size={16} aria-hidden />
+            <Zap className="shrink-0" size={16} aria-hidden />
           ) : (
-            <MessageCircle size={16} aria-hidden />
+            <MessageCircle className="shrink-0" size={16} aria-hidden />
           )}
-          {support ? "Support" : "Conversations"}
+          <span className="min-w-0 wrap-anywhere">
+            {support ? "Support" : "Conversations"}
+          </span>
         </div>
-        <h2 id="weekly-finding" className="text-h2 max-w-[25ch] text-balance">
+        <h2
+          id="weekly-finding"
+          className="text-h2 max-w-[25ch] text-balance wrap-anywhere"
+        >
           {heading}
         </h2>
         <p className="text-muted line-clamp-2 text-sm wrap-anywhere">
@@ -381,15 +388,17 @@ function LeadInsight({
             : `${measure(lead.events, replyNoun, repliesNoun)} over ${measure(lead.activeDays, "day")} · ${preview.caption || preview.label}`}
         </p>
         <AnalyticsLink
-          className="bg-action-primary text-action-primary-foreground focus-ring inline-flex min-h-11 items-center gap-2 rounded-lg px-4 text-sm font-medium"
+          className="bg-action-primary text-action-primary-foreground focus-ring inline-flex min-h-11 max-w-full items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium"
           to={sectionUrl(data, lead.family, 1, support ? undefined : lead.id)}
           viewTransition
           restoreFocusOnBack="weekly-finding"
         >
-          {support
-            ? `Inspect ${measure(lead.events, "receipt")}`
-            : `Read ${measure(lead.events, "reply", "replies")}`}
-          <ArrowDownRight aria-hidden size={16} />
+          <span className="min-w-0 wrap-anywhere">
+            {support
+              ? `Inspect ${measure(lead.events, "receipt")}`
+              : `Read ${measure(lead.events, "reply", "replies")}`}
+          </span>
+          <ArrowDownRight className="shrink-0" aria-hidden size={16} />
         </AnalyticsLink>
         <ReviewSource data={data} />
         <details className="text-muted text-sm">
