@@ -31,7 +31,7 @@ export async function readQueuePerformance(
       WHERE f."userId"=${userId} AND f.kind=1 AND f."queueId" IS NOT NULL
         AND f."publishedAt">=${start} AND f."publishedAt"<${end}
     ), legacy AS (
-      SELECT DISTINCT ON (p."queueTypeId",p."nostrEventId")
+      SELECT DISTINCT ON (p."nostrEventId")
         p."nostrEventId" AS "eventId",p."queueTypeId" AS queue,q.name,true AS inferred,
         EXISTS (SELECT 1 FROM "PostReuse" reuse WHERE reuse."copyId"=p.id) AS recycled,
         p."publishedAt"
@@ -45,7 +45,7 @@ export async function readQueuePerformance(
         AND (u."analyticsHistoryClearedAt" IS NULL OR p."publishedAt">=u."analyticsHistoryClearedAt")
         AND NOT EXISTS (SELECT 1 FROM "AnalyticsQueuePublication" f
           WHERE f."userId"=p."userId" AND f."eventId"=p."nostrEventId")
-      ORDER BY p."queueTypeId",p."nostrEventId",p.id
+      ORDER BY p."nostrEventId",p."publishedAt" DESC,p.id
     ), eligible AS (
       SELECT p.*,a.covered,a.counts,a.format
       FROM (SELECT * FROM publications UNION ALL SELECT * FROM legacy) p
