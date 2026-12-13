@@ -318,3 +318,28 @@ values and dates. A future producer of versioned observed or qualified audience 
 own identified series and cutover date. Report comparisons only within one definition, and record
 trust requalification separately from observed follow transitions. No historical recalculation is
 needed for Phase 1 availability.
+
+### Versioned local audience observations
+
+`ANALYTICS_VERSIONED_AUDIENCE_ENABLED=true` is a staging capture flag. It makes one bounded request
+to the native `/api/v1/profiles/{pubkey}/audience` route during an existing paid analytics history
+check. Apply the additive audience observation migration before deployment. Keep the flag off in
+production until the backend route, capacity and customer data policy are approved. The staging
+series has no customer UI or ranking impact.
+
+The history export adds a separate audience record with provider version `local-audience-v1`, an
+observation check time, and independent observed and qualified evidence states. A ready count may be
+zero. Pending, stale, unknown and unavailable values retain their own status and have no numeric
+count. The capture keeps provider observation/computation timestamps, policy and generation when
+supplied. A native route failure creates an explicit unavailable record in the versioned series.
+Existing legacy counts continue under their own definition.
+
+Each account has at most one row per version and UTC day, using the latest check. The new relation
+stores evidence for that daily check, without individual follower identities. Its primary key
+supports export, account history clearing and deletion. It is included in user export and
+clear-history and cascades on account deletion. Before broader activation, measure daily row growth
+and document its retention budget. Disabling capture leaves stored evidence exportable.
+
+Counts and daily differences describe the locally indexed graph. These observations contain no
+relationship transition, coverage expansion or trust requalification classification. Do not mix the
+two series or derive gains and losses from their differences.

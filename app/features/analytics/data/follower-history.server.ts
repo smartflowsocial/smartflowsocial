@@ -1,3 +1,5 @@
+import type { Prisma } from "@prisma/client";
+
 import { prisma } from "~/lib/prisma.server";
 
 import { canSaveAnalyticsHistory } from "./history-lock.server";
@@ -24,6 +26,28 @@ export async function saveFollowerObservation(
     await tx.analyticsFollowerObservation.updateMany({
       where: { userId, day, checkedAt: { lt: checkedAt } },
       data: { count, checkedAt },
+    });
+  });
+}
+
+export async function saveAudienceObservation(
+  userId: string,
+  version: string,
+  checkedAt: Date,
+  observed: Prisma.InputJsonObject,
+  qualified: Prisma.InputJsonObject
+) {
+  const day = observationDay(checkedAt);
+  await prisma.$transaction(async (tx) => {
+    if (!(await canSaveAnalyticsHistory(tx, userId, checkedAt))) return;
+    await tx.analyticsAudienceObservation.upsert({
+      where: { userId_version_day: { userId, version, day } },
+      create: { userId, version, day, checkedAt, observed, qualified },
+      update: {},
+    });
+    await tx.analyticsAudienceObservation.updateMany({
+      where: { userId, version, day, checkedAt: { lt: checkedAt } },
+      data: { checkedAt, observed, qualified },
     });
   });
 }

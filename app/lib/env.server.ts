@@ -49,6 +49,8 @@ interface EnvConfig {
   NOSTRMASH_BASE_URL?: string;
   /** Sent as Bearer token only when the deployment requires one. */
   NOSTRMASH_API_TOKEN?: string;
+  /** Capture the additive local-audience-v1 history. Disabled by default. */
+  ANALYTICS_VERSIONED_AUDIENCE_ENABLED?: string;
   /**
    * How often (minutes) the worker snapshots paid-profile post analytics.
    * Defaults to 60. Set to "0" to disable. GET/POST `/cron/post-analytics`
@@ -323,6 +325,7 @@ function addOptionalConfig(config: EnvConfig): void {
     "NOSTRMASH_WS_URL",
     "NOSTR_READ_TIMEOUT_MS",
     "NOSTRMASH_API_TOKEN",
+    "ANALYTICS_VERSIONED_AUDIENCE_ENABLED",
     "POST_ANALYTICS_INTERVAL_MINUTES",
     "POST_ANALYTICS_BATCH_SIZE",
     "POST_ANALYTICS_CONCURRENCY",
