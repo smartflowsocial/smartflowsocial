@@ -752,10 +752,12 @@ Top Accounts requires a dedicated production service credential before activatio
 
 Historical follower membership, complete participation cohorts, and expanded recommendation outcome
 reporting remain open. The Publishing experiments increment records one timing or cadence change and
-a covered, immutable baseline before the creator opens queue settings. The 95% timing target, field
-mobile percentiles, and native screen-reader completion also remain open. The browser viewport
-checks confirm layout at one width. The last production timing audit had usable timestamps for 28 of
-71 eligible posts.
+a covered, immutable baseline before the creator opens queue settings. The paid per-work archive
+captures daily reactions, direct replies and native reposts from the weekly source. Content detail
+uses the saved coverage to distinguish zero from omitted, expired and unconfirmed measurements. The
+95% timing target, field mobile percentiles, and native screen-reader completion also remain open.
+The browser viewport checks confirm layout at one width. The last production timing audit had usable
+timestamps for 28 of 71 eligible posts.
 
 Release each increment directly to all eligible users. Start collecting work-by-day measurements,
 queue assignments and reuse lineage early because lost history may be impossible to reconstruct.

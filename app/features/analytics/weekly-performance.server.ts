@@ -5,6 +5,10 @@ import { prisma } from "~/lib/prisma.server";
 import { readContentPreviews } from "./content-preview.server";
 import { canSaveAnalyticsHistory } from "./data/history-lock.server";
 import {
+  hasWorkActivityWeek,
+  saveWorkActivityDays,
+} from "./data/work-activity.server";
+import {
   comparablePerformance,
   performanceMetrics,
   performanceSchema,
@@ -13,6 +17,7 @@ import {
 } from "./weekly-performance";
 import type { ReviewWindow } from "./weekly-review";
 import { weeklyWindow } from "./weekly-window.server";
+import { readWorkActivityDays } from "./work-activity";
 
 interface AccountScope {
   pubkey: string;
@@ -88,9 +93,11 @@ export async function collectWeeklyPerformance(
   userId: string,
   account: AccountScope,
   window: ReviewWindow,
-  timeoutMs: number
+  timeoutMs: number,
+  includeWorkDays = false
 ) {
   const query = new URLSearchParams({ limit: account.paid ? "6" : "1" });
+  if (account.paid && includeWorkDays) query.set("work_days", "true");
   for (const bound of [...window.days.map((day) => day.startsAt), window.end])
     query.append("boundary", String(bound));
   const response = await nostrmashRequest(
@@ -105,8 +112,21 @@ export async function collectWeeklyPerformance(
   if (!measured || measured.days.every((day) => day.coverage === "unavailable"))
     return;
   const key = scope(userId, account, window);
+  const days =
+    account.paid && includeWorkDays
+      ? readWorkActivityDays(response?.body, measured.days)
+      : [];
   await prisma.$transaction(async (tx) => {
     if (!(await canSaveAnalyticsHistory(tx, userId, key.startAt))) return;
+    const checkedAt = new Date(measured.measured_at);
+    await saveWorkActivityDays(
+      tx,
+      { userId, pubkey: account.pubkey },
+      window.timezone,
+      measured.relays ?? [],
+      checkedAt,
+      days
+    );
     const where = { userId_pubkey_startAt_endAt_detailed: key };
     const existing = await tx.analyticsPerformanceWeek.findUnique({ where });
     const saved = parsePerformance(
@@ -114,7 +134,6 @@ export async function collectWeeklyPerformance(
       account.pubkey,
       window
     );
-    const checkedAt = new Date(measured.measured_at);
     if (
       (existing && existing.checkedAt >= checkedAt) ||
       saved?.days.some(
@@ -141,9 +160,21 @@ export async function recoverMissingPerformance(
   const saved = await Promise.all(
     windows.map(async (window) => {
       try {
-        if (await readPerformance(userId, account, window)) return false;
-        await collectWeeklyPerformance(userId, account, window, 2300);
-        return Boolean(await readPerformance(userId, account, window));
+        const key = scope(userId, account, window);
+        const existing = await readPerformance(userId, account, window);
+        if (
+          existing &&
+          (await hasWorkActivityWeek(
+            { userId, pubkey },
+            key.startAt,
+            key.endAt
+          ))
+        )
+          return false;
+        await collectWeeklyPerformance(userId, account, window, 3500, true);
+        return (
+          !existing && Boolean(await readPerformance(userId, account, window))
+        );
       } catch (error) {
         logWarning("Paid engagement history recovery failed", {
           userId,
@@ -162,12 +193,20 @@ export async function collectRecentPerformance(
   account: AccountScope,
   window: ReviewWindow
 ) {
-  await collectWeeklyPerformance(userId, account, window, 5800);
+  await collectWeeklyPerformance(userId, account, window, 5800, account.paid);
   if (!account.paid) return;
   const earlier = weeklyWindow(window.timezone, new Date(window.start * 1000));
   const saved = await readPerformance(userId, account, earlier);
-  if (!saved?.days.every((day) => day.coverage === "covered")) {
-    await collectWeeklyPerformance(userId, account, earlier, 5800);
+  const key = scope(userId, account, earlier);
+  if (
+    !saved?.days.every((day) => day.coverage === "covered") ||
+    !(await hasWorkActivityWeek(
+      { userId, pubkey: account.pubkey },
+      key.startAt,
+      key.endAt
+    ))
+  ) {
+    await collectWeeklyPerformance(userId, account, earlier, 5800, true);
   }
 }
 

@@ -90,6 +90,40 @@ async function* exportHistory(userId: string) {
       lookback,
     })
   );
+  yield* records(
+    "work-activity-day",
+    (id: WeekCursor | undefined) =>
+      prisma.analyticsWorkActivityDay.findMany({
+        ...page,
+        omit: { userId: true, digest: true },
+        orderBy: [{ pubkey: "asc" }, { startAt: "asc" }, { endAt: "asc" }],
+        cursor: id ? { userId_pubkey_startAt_endAt: id } : undefined,
+        skip: id ? 1 : 0,
+      }),
+    ({ pubkey, startAt, endAt }) => ({ userId, pubkey, startAt, endAt })
+  );
+  yield* records(
+    "work-activity",
+    (id: (WeekCursor & { eventId: string }) | undefined) =>
+      prisma.analyticsWorkActivity.findMany({
+        ...page,
+        orderBy: [
+          { pubkey: "asc" },
+          { startAt: "asc" },
+          { endAt: "asc" },
+          { eventId: "asc" },
+        ],
+        cursor: id ? { userId_pubkey_startAt_endAt_eventId: id } : undefined,
+        skip: id ? 1 : 0,
+      }),
+    ({ pubkey, startAt, endAt, eventId }) => ({
+      userId,
+      pubkey,
+      startAt,
+      endAt,
+      eventId,
+    })
+  );
 
   yield* records(
     "followers",
