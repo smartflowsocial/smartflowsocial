@@ -6,6 +6,7 @@ import {
   saveContentCheckpoints,
 } from "~/features/analytics/data/content-checkpoints.server";
 import {
+  readAudienceObservations,
   saveAudienceObservation,
   saveFollowerObservation,
 } from "~/features/analytics/data/follower-history.server";
@@ -233,6 +234,18 @@ describe.skipIf(
       expect(file).toContain('"type":"publishing"');
       expect(file.match(/"type":"correction"/g)).toHaveLength(2);
       expect(file.match(/"type":"followers"/g)).toHaveLength(251);
+      expect(await readAudienceObservations(owner.id, old, badCheckAt)).toEqual(
+        [
+          {
+            checkedAt: correctionAt,
+            observed: readyZero,
+            qualified: qualifiedGap,
+          },
+        ]
+      );
+      expect(
+        await readAudienceObservations(owner.id, old, correctionAt)
+      ).toEqual([]);
       const audienceLines = file
         .split("\n")
         .filter((line) => line.includes('"type":"audience"'));

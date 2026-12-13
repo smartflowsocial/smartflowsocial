@@ -338,7 +338,8 @@ Each account has at most one row per version and UTC day, using the latest check
 stores evidence for that daily check, without individual follower identities. Its primary key
 supports export, account history clearing and deletion. It is included in user export and
 clear-history and cascades on account deletion. Before broader activation, measure daily row growth
-and document its retention budget. Disabling capture leaves stored evidence exportable.
+and document its retention budget. Disabling the flag stops capture and hides the versioned table.
+Stored evidence remains exportable.
 
 Counts and daily differences describe the locally indexed graph. These observations contain no
 relationship transition, coverage expansion or trust requalification classification. Do not mix the
