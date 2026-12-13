@@ -88,6 +88,7 @@ model User {
   analyticsPublishingWeeks AnalyticsPublishingWeek[]
   analyticsHistoryCorrections AnalyticsHistoryCorrection[]
   analyticsWeeklyDismissals AnalyticsWeeklyDismissal[]
+  analyticsFindingPreferences AnalyticsFindingPreference[]
   analyticsFollowerObservations AnalyticsFollowerObservation[]
   analyticsFollowUps AnalyticsFollowUp[]
   hashTagPresets HashTagPreset[]
@@ -1857,6 +1858,29 @@ model AnalyticsWeeklyDismissal {
 
   @@id([userId, startAt, candidate])
   @@index([startAt])
+}
+
+model AnalyticsFindingPreference {
+  userId     String
+  startAt    DateTime
+  recordedAt DateTime @default(now())
+  rule       Int
+  focus      String
+  preferred  String
+  shownFirst String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, startAt])
+  @@index([recordedAt])
+}
+
+model AnalyticsMobileVitalBucket {
+  day     DateTime @db.Date
+  metric  String
+  lowerMs Int
+  samples Int
+
+  @@id([day, metric, lowerMs])
 }
 
 model AnalyticsFollowerObservation {

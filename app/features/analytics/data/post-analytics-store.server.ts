@@ -40,7 +40,7 @@ async function saveFirstCanonicalTiming(
 ) {
   const completedAt = new Date();
   if (indexedAt > completedAt) return;
-  const oldest = new Date(+completedAt - 48 * 3600_000);
+  const oldest = recentPublicationStart(completedAt);
   const [timing] = await tx.$queryRaw<Array<{ publishedAt: Date }>>`
     WITH publication AS (
       SELECT "publishedAt" FROM "Post"
@@ -74,13 +74,27 @@ export async function collectRecentPublicationInventory(
   userIds: string[],
   now: Date
 ) {
-  if (!userIds.length) {
-    recordCollectionInventory([]);
-    return;
-  }
-  const oldest = new Date(+now - 48 * 3600_000);
-  const rows = await prisma.$queryRaw<
-    Array<{ state: CollectionInventoryState; total: number; oldestAge: number }>
+  recordCollectionInventory(await readRecentPublicationInventory(userIds, now));
+}
+
+export function recentPublicationStart(now: Date) {
+  return new Date(+now - 48 * 3600_000);
+}
+
+export async function readRecentPublicationInventory(
+  userIds: string[],
+  now: Date
+) {
+  if (!userIds.length) return [];
+  const oldest = recentPublicationStart(now);
+  return prisma.$queryRaw<
+    Array<{
+      state: CollectionInventoryState;
+      total: number;
+      oldestAge: number;
+      timed: number;
+      onTime: number;
+    }>
   >`
     WITH eligible AS (
       SELECT "userId", "nostrEventId", "publishedAt" FROM "Post"
@@ -102,7 +116,13 @@ export async function collectRecentPublicationInventory(
       WHEN t."lastSnapshotAttemptAt" IS NULL THEN 'not_checked'
       ELSE 'unavailable'
     END AS state, COUNT(*)::int AS total,
-    EXTRACT(EPOCH FROM (${now}::timestamp - MIN(p."publishedAt")))::float8 AS "oldestAge"
+    EXTRACT(EPOCH FROM (${now}::timestamp - MIN(p."publishedAt")))::float8 AS "oldestAge",
+    COUNT(*) FILTER (
+      WHERE t."firstCanonicalSnapshotAt" >= t."firstIndexedAt"
+    )::int AS timed,
+    COUNT(*) FILTER (
+      WHERE t."firstCanonicalSnapshotAt" BETWEEN t."firstIndexedAt" AND t."firstIndexedAt" + interval '15 minutes'
+    )::int AS "onTime"
     FROM publications p
     LEFT JOIN "TrackedAuthorEvent" t
       ON t."userId" = p."userId" AND t."nostrEventId" = p."nostrEventId"
@@ -110,7 +130,6 @@ export async function collectRecentPublicationInventory(
       ON l."userId" = p."userId" AND l."nostrEventId" = p."nostrEventId"
     GROUP BY 1
   `;
-  recordCollectionInventory(rows);
 }
 
 interface RecentPublication {

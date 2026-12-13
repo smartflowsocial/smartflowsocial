@@ -15,6 +15,7 @@ import { probePostParity } from "./post-parity.server";
 import {
   collectTrackedSnapshot,
   collectUserPostAnalytics,
+  prefetchCanonicalSnapshots,
   runPostAnalyticsSweep,
   type CanonicalSnapshotSample,
   type SweepResult,
@@ -159,6 +160,11 @@ export async function runRecentPostAnalyticsSweep(now = new Date()) {
   const directory = createAnalyticsDirectory(isSubscriptionActiveForGating);
   const source = createPostAnalyticsSource({ timeoutMs: 2000 });
   const concurrency = Math.min(4, postAnalyticsConcurrency());
+  const prefetched = await prefetchCanonicalSnapshots(
+    source,
+    targets,
+    concurrency
+  );
   let failures = 0;
   for (let offset = 0; offset < targets.length; offset += concurrency) {
     const results = await Promise.allSettled(
@@ -170,7 +176,9 @@ export async function runRecentPostAnalyticsSweep(now = new Date()) {
             directory,
             { userId, nostrEventId, postId },
             now,
-            checkedBefore
+            checkedBefore,
+            undefined,
+            prefetched.get(nostrEventId)
           )
         )
     );

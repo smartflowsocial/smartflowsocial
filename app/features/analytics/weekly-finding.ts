@@ -20,6 +20,46 @@ const storedDecision = z.object({
 
 export type FindingDecision = z.infer<typeof storedDecision>;
 
+export type FindingApproach = "goal" | "recency";
+
+export function weeklyFindingComparison(
+  decision: FindingDecision,
+  activities: Activity[],
+  shownFirst: FindingApproach
+) {
+  const [goal] = decision.ranked;
+  const { recency } = decision;
+  if (!goal || !recency || recency === goal) return null;
+  const first = activities.find((item) => item.id === goal);
+  const recent = activities.find((item) => item.id === recency);
+  if (!first || !recent) return null;
+  return shownFirst === "goal" ? [first, recent] : [recent, first];
+}
+
+export function previousWeeklyFinding(
+  rows: Array<{
+    id: string;
+    endAt: Date;
+    timezone: string;
+    revision: string;
+    findingDecision: unknown;
+  }>
+) {
+  for (const row of rows) {
+    const saved = storedDecision.safeParse(row.findingDecision).data;
+    const lead = saved?.ranked[0];
+    if (lead && saved.revision === row.revision) {
+      return {
+        id: row.id,
+        endAt: row.endAt,
+        timezone: row.timezone,
+        family: lead === "support" ? "support" : "conversations",
+      } as const;
+    }
+  }
+  return null;
+}
+
 function selectionReason(
   focus: Focus,
   lead: Activity | undefined,
