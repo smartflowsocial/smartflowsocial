@@ -425,6 +425,15 @@ export function AnalyticsPerformanceOverview({
             <p className="text-text-secondary text-sm">
               By {names[displayedMetric].toLowerCase()} received this week
             </p>
+            {paid ? (
+              <AnalyticsLink
+                to="/dashboard/analytics?view=content-performance"
+                className="text-link focus-ring inline-flex min-h-11 items-center gap-1 text-sm font-medium"
+              >
+                Explore performance patterns{" "}
+                <ArrowRight size={14} aria-hidden />
+              </AnalyticsLink>
+            ) : null}
           </div>
           <ul className={cn("grid gap-3", paid && "@min-[42rem]:grid-cols-3")}>
             {leaders.map((work) => {

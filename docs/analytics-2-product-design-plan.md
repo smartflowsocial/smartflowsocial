@@ -732,8 +732,10 @@ viral post by showing medians, the middle half and sensitivity to the largest re
 Overview is live with basic weekly totals on free plans and paid metric switching, ranked content,
 same-week post comparisons and queue analysis. Paid history reads up to 52 saved weeks and preserves
 gaps. Publication-time queue membership, content suggestion preferences, and same-age follow-up
-outcomes are deployed. The 1-, 6- and 24-hour share timelines are live with a comparable 24-hour
-baseline when at least ten qualifying posts have verified coverage.
+outcomes are deployed. Content performance adds Breakout and Below usual against saved, covered
+first-day checkpoints. Evergreen and Resurfacing use saved activity, matched relay coverage and
+exact local day boundaries. The 1-, 6- and 24-hour share timelines are live with a comparable
+24-hour baseline when at least ten qualifying posts have verified coverage.
 
 The signed-in Memes dashboard recorded 50 notes and 533 interactions for November 30–December 6 in
 Europe/Riga, matching NostrMash’s 431 reactions, 100 direct replies and 2 native reposts. It

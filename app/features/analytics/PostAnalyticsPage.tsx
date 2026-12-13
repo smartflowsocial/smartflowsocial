@@ -314,6 +314,12 @@ export function PostAnalyticsPage({ data }: { data: PostAnalyticsPageData }) {
           </AnalyticsLink>
           <AnalyticsLink
             className="text-link focus-ring inline-flex min-h-11 w-fit items-center text-sm font-medium"
+            to="/dashboard/analytics?view=content-performance"
+          >
+            Content performance patterns
+          </AnalyticsLink>
+          <AnalyticsLink
+            className="text-link focus-ring inline-flex min-h-11 w-fit items-center text-sm font-medium"
             to="/dashboard/analytics?view=polls"
           >
             Poll results
