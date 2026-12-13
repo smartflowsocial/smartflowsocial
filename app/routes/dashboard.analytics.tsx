@@ -42,6 +42,7 @@ import { loadContentPatterns } from "~/features/analytics/content-patterns.serve
 import { loadConversationActivity } from "~/features/analytics/conversations-activity.server";
 import { clearAnalyticsHistory } from "~/features/analytics/data/clear-history.server";
 import { loadAnalyticsHistory } from "~/features/analytics/data/history.server";
+import { changeOpportunityPreference } from "~/features/analytics/data/opportunity-preferences.server";
 import { loadEngagementCalendar } from "~/features/analytics/engagement-calendar.server";
 import { loadFollowerActivity } from "~/features/analytics/follower-activity.server";
 import { loadFollowerTrends } from "~/features/analytics/follower-trends.server";
@@ -360,6 +361,23 @@ export const action = withCSRFProtection(
     if (!account?.paid)
       throw new Response("Paid Analytics required", { status: 403 });
     const form = await request.formData();
+    const intent = form.get("intent");
+    if (
+      intent === "snooze-opportunity" ||
+      intent === "dismiss-opportunity" ||
+      intent === "restore-opportunity"
+    ) {
+      const changed = await changeOpportunityPreference(
+        userId,
+        account.pubkey,
+        form,
+        new Date()
+      );
+      return Response.json(
+        { opportunity: changed },
+        { status: changed ? 200 : 409 }
+      );
+    }
     if (form.get("intent") === "recover-history") {
       const now = new Date();
       return {
