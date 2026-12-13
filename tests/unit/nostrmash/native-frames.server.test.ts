@@ -132,9 +132,15 @@ describe("native primal frame branches", () => {
       "EOSE",
       expect.stringMatching(/^nm[0-9a-f]{8}$/u),
     ]);
-    expect(readCall("/summary").path).toContain(
-      encodeURIComponent(PUBKEY.toUpperCase())
+    const request = new URL(
+      readCall("/summary").path,
+      "https://fixture.invalid"
     );
+    expect(request.pathname).toBe(
+      `/api/v1/users/${encodeURIComponent(PUBKEY.toUpperCase())}/summary`
+    );
+    expect(request.searchParams.get("include_recent_notes")).toBe("false");
+    expect(request.searchParams.get("include_rising_profiles")).toBe("false");
   });
 
   it("keeps a profile when metadata ids are the wrong type", async () => {
