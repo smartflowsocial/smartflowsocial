@@ -234,26 +234,15 @@ NostrMash and the public Primal caches. An operator can replace either with thei
 socket list. Direct relay reads remain a separate path, used for mention fallback and for
 publishing. They are not a full replacement for indexed profiles, threads, and notifications.
 
-### Giveaway and broadcast relationship decisions
+### Relationship decision verification and rollout
 
-The native relationship API returns three outcomes for a directed pair. A valid current local
-contact list can establish presence or local absence, including when the signed list is old or
-empty. Missing lists, a known conflicting winner, pending projections and failed or budget-exhausted
-reads leave eligibility unresolved. Local absence is limited to the currently indexed graph.
-Evidence does not establish a recent relay observation.
-
-The suggested release policy is the current authoritative local list, with no age cutoff based on
-publication time. Check participant → organizer for giveaway follow requirements and recipient →
-sender for custom broadcasts. Mutual broadcasts need both directions. Decide membership against
-bounded batches and use the explicit snapshot completeness flag for enumerated giveaway pools and
-broadcast selections. Recipient pickers can display the rolling local view with a partial indicator.
-
-A preview or preparation with unresolved eligibility pauses and asks the organizer to retry. Locking
-a giveaway rechecks the relevant participant pool against its preview fingerprint. Finalizing a
-broadcast rechecks the intended selected recipients before accepting the signed batch and handing
-off to scheduled delivery. Refresh the preview or recipient resolution when the set changes.
-Existing completed campaigns and locked giveaway snapshots still use their stored decisions.
-Operators can cancel an unresolved draft with the existing controls.
+Check participant → organizer for giveaways and contests, and recipient → sender for custom
+broadcasts. Mutual broadcasts need both directions. Locking a giveaway rechecks the participant pool
+against its preview fingerprint. Finalizing a broadcast rechecks the selected recipients before
+accepting the signed batch and handing off to scheduled delivery. Refresh the preview or recipient
+resolution when the set changes. Existing completed campaigns, frozen contests and locked giveaway
+snapshots use their stored decisions. Operators can cancel an unresolved draft with existing
+controls.
 
 Monitor the aggregate reason counts and evaluated denominator from the relationship-read logs. For a
 privacy-preserving initial check use a public fixture cohort with both followed and unfollowed
@@ -265,7 +254,7 @@ representative SmartFlowSocial unknown rate. Record valid, missing, conflicting 
 before approving the customer-facing cutover.
 
 Deploy and verify the backend's additive native relationship route and snapshot behavior before
-enabling these consumer decisions. A missing backend contract leaves the affected decisions pending.
+enabling these consumer decisions. A missing backend contract leaves these decisions unsupported.
 For a rollback keep affected finalization paused or use a client with equivalent directed checks and
 explicit unknown handling. Legacy compatibility pages are suitable for display only. They do not
 prove complete eligibility.
