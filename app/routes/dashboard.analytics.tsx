@@ -191,6 +191,7 @@ export async function loader({ request, url }: LoaderFunctionArgs) {
     const hours = readShareWindow(search.get("hours"));
     const comparison = search.get("compare");
     const quote = search.get("cohort");
+    const follow = hours === 24 ? search.get("follow") : null;
     const window = period?.window ?? weeklyWindow(account.timezone, now);
     const [data, participation] = await Promise.all([
       loadShareTimeline(
@@ -199,7 +200,8 @@ export async function loader({ request, url }: LoaderFunctionArgs) {
         window.start,
         window.end,
         hours,
-        comparison
+        comparison,
+        follow
       ),
       loadQuoteParticipation(account.pubkey, selected, quote),
     ]);
@@ -209,6 +211,7 @@ export async function loader({ request, url }: LoaderFunctionArgs) {
         data,
         participation,
         quote,
+        follow,
         hours,
         comparison,
         eventId: selected,

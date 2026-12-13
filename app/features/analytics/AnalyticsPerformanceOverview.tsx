@@ -31,6 +31,19 @@ function isPerformanceMetric(metric: Metric): metric is PerformanceMetric {
   return metric !== "sats";
 }
 
+const singularMetric: Record<Metric, string> = {
+  posts: "post",
+  interactions: "interaction",
+  reactions: "reaction",
+  replies: "direct reply",
+  reposts: "repost",
+  sats: "sat",
+};
+
+function showMetric(value: Value, metric: Metric) {
+  return `${show(value)} ${value === 1 ? singularMetric[metric] : names[metric].toLowerCase()}`;
+}
+
 function metricDescription(metric: Metric) {
   if (metric === "posts")
     return "Original notes and quote notes published during the week. Articles are counted separately in Content.";
@@ -300,7 +313,7 @@ export function AnalyticsPerformanceOverview({
                       "focus-ring hover:bg-surface-hover flex min-h-11 min-w-0 flex-col items-center gap-1 rounded-lg px-0.5 pb-2 text-xs",
                       active && "bg-brand/10"
                     )}
-                    aria-label={`${date.format(day.startsAt * 1000)}, ${count === null ? "no measurement" : show(count) + " " + names[metric].toLowerCase()}`}
+                    aria-label={`${date.format(day.startsAt * 1000)}, ${count === null ? "no measurement" : showMetric(count, metric)}`}
                     onClick={(event) => {
                       event.preventDefault();
                       setSelected(i);
@@ -351,8 +364,7 @@ export function AnalyticsPerformanceOverview({
             >
               <p className="font-medium tabular-nums">
                 {today ? date.format(today.startsAt * 1000) : "This week"} ·{" "}
-                {show(values?.[currentDay] ?? null)}{" "}
-                {names[metric].toLowerCase()}
+                {showMetric(values?.[currentDay] ?? null, metric)}
               </p>
               <p className="text-text-secondary text-xs">
                 {previous
