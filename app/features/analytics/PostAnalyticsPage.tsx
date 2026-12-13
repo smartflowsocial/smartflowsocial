@@ -314,6 +314,12 @@ export function PostAnalyticsPage({ data }: { data: PostAnalyticsPageData }) {
           </AnalyticsLink>
           <AnalyticsLink
             className="text-link focus-ring inline-flex min-h-11 w-fit items-center text-sm font-medium"
+            to="/dashboard/analytics?view=content-performance"
+          >
+            Content performance patterns
+          </AnalyticsLink>
+          <AnalyticsLink
+            className="text-link focus-ring inline-flex min-h-11 w-fit items-center text-sm font-medium"
             to="/dashboard/analytics?view=polls"
           >
             Poll results
@@ -340,6 +346,7 @@ export function PostAnalyticsPage({ data }: { data: PostAnalyticsPageData }) {
             items={data.archiveIdeas}
             timezone={data.timezone}
           />
+          <RestingContent data={data} />
           <RecycleIdeas data={data} />
         </>
       ) : null}
@@ -693,6 +700,62 @@ function ContentPagination({ data }: { data: PostAnalyticsPageData }) {
         </AnalyticsLink>
       ) : null}
     </nav>
+  );
+}
+
+function RestingContent({ data }: { data: PostAnalyticsPageData }) {
+  if (!data.resting.length) return null;
+  const date = new Intl.DateTimeFormat(undefined, {
+    dateStyle: "medium",
+    timeZone: data.timezone,
+  });
+  const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
+  return (
+    <section
+      className="border-border bg-surface space-y-3 rounded-xl border p-4"
+      aria-labelledby="analytics-rest-content"
+    >
+      <h2 className="text-h3" id="analytics-rest-content">
+        Rest this content
+      </h2>
+      <p className="text-text-secondary text-sm">
+        These posts received fewer first-day reposts in two successive reuses.
+        The latest reuse also fell below the lower quartile for similar posts.
+      </p>
+      <ul className="grid gap-3 md:grid-cols-2">
+        {data.resting.map((work) => (
+          <li
+            key={work.events[0]}
+            className="border-border rounded-lg border p-3"
+          >
+            <ol className="space-y-1">
+              {work.editions.map((edition) => (
+                <li
+                  key={edition.event}
+                  className="flex flex-wrap items-center justify-between gap-x-2"
+                >
+                  <AnalyticsLink
+                    className="text-link focus-ring inline-flex min-h-11 items-center gap-1 text-sm font-medium"
+                    to={`${contentUrl(data.filters, { event: edition.event })}&compareMetric=reposts&compareAge=24`}
+                    restoreFocusOnBack={`reuse-edition-${edition.event}`}
+                  >
+                    {date.format(Date.parse(edition.date))}
+                  </AnalyticsLink>
+                  <span className="text-sm tabular-nums">
+                    {number.format(edition.reposts)}{" "}
+                    {edition.reposts === 1 ? "repost" : "reposts"}
+                  </span>
+                </li>
+              ))}
+            </ol>
+            <p className="text-text-secondary mt-2 text-sm">
+              Lower quartile {number.format(work.lower)} reposts across{" "}
+              {number.format(work.peers)} covered same-format posts.
+            </p>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
