@@ -49,12 +49,25 @@ vi.mock("~/features/analytics/data/analytics-quality.server", () => ({
 vi.mock("~/features/analytics/engagement-calendar.server", () => ({
   captureEngagementHistory: vi.fn(),
 }));
+vi.mock("~/features/analytics/weekly-performance.server", () => ({
+  collectRecentPerformance: vi.fn().mockResolvedValue(undefined),
+  collectWeeklyPerformance: vi.fn().mockResolvedValue(undefined),
+  loadPerformanceHistory: vi.fn().mockResolvedValue(null),
+  loadWeeklyPerformance: vi.fn().mockResolvedValue(null),
+  pruneBasicPerformance: vi.fn(),
+}));
 vi.mock("~/features/analytics/data/content-catalog.server", () => ({
   listTrackedContentPreviews: vi.fn(),
 }));
 vi.mock("~/features/analytics/data/follower-history.server", () => ({
   pruneFollowerHistory: vi.fn(),
   readFollowerHistory: vi.fn().mockResolvedValue([]),
+}));
+vi.mock("~/features/analytics/data/queue-performance.server", () => ({
+  readQueuePerformance: vi.fn().mockResolvedValue([]),
+}));
+vi.mock("~/features/analytics/data/content-opportunities.server", () => ({
+  loadContentOpportunities: vi.fn().mockResolvedValue([]),
 }));
 vi.mock(
   import("~/features/analytics/data/weekly-archive.server"),

@@ -1160,13 +1160,18 @@ function FollowUps({
   history: NonNullable<PostAnalyticsPageData["history"]>;
 }) {
   if (history.followUps.length === 0) return null;
+  const measure = new Intl.NumberFormat();
+  const difference = new Intl.NumberFormat(undefined, {
+    signDisplay: "exceptZero",
+  });
+  const date = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
   return (
     <section className="border-border space-y-3 rounded-lg border p-4">
       <h3 className="font-medium">Linked follow-ups</h3>
       <ul className="divide-border divide-y text-sm">
         {history.followUps.map((item) => (
           <li key={item.id} className="space-y-1 py-2">
-            {item.eventId ? (
+            {item.state === "PUBLISHED" && item.eventId ? (
               <AnalyticsLink
                 className="text-link focus-ring"
                 to={`/dashboard/analytics?view=content&event=${item.eventId}`}
@@ -1185,9 +1190,22 @@ function FollowUps({
             )}
             <p className="text-muted">
               {item.result === null
-                ? `Goal: ${item.goalMetric} in the first ${item.goalHours} hours`
-                : `${item.result} ${item.goalMetric} in the first ${item.goalHours} hours`}
+                ? `${item.goalMetric} in the first ${item.goalHours} hours · ${item.eventId ? "measurement pending" : "selected metric"}`
+                : `${measure.format(item.result)} ${item.goalMetric} in the first ${item.goalHours} hours · ${item.covered ? "covered" : "recorded"}`}
             </p>
+            {item.sourceResult !== null && item.result !== null ? (
+              <p className="text-muted tabular-nums">
+                Original at the same age · {measure.format(item.sourceResult)}{" "}
+                {item.goalMetric}
+                {" · "}
+                {difference.format(item.result - item.sourceResult)} change
+              </p>
+            ) : null}
+            {item.measuredAt ? (
+              <time className="text-muted text-xs" dateTime={item.measuredAt}>
+                Checked {date.format(Date.parse(item.measuredAt))}
+              </time>
+            ) : null}
           </li>
         ))}
       </ul>

@@ -24,6 +24,37 @@ server, including on CSV downloads and follow-up actions.
 
 ## Collection and troubleshooting
 
+The Overview collector reads NostrMash's `performance-week` projection at eight exact local-midnight
+boundaries. It saves the response by owner, active profile, interval and plan scope. Paid captures
+also check the preceding week when its coverage remains incomplete. Weekly replies and account
+support remain available through the existing weekly contract during source outages. The client
+labels recorded totals and only compares confirmed weeks with matching metric definitions and relay
+scope.
+
+Deploy the NostrMash endpoints `performance-week`, `follower-activity` and `shares/{id}` before
+promoting the SFS release that uses them. Apply the `analytics_performance_weeks` migration through
+the normal SFS deployment. For a signed-in smoke check, select Reposts on Overview and reconcile its
+seven values and ranked works with the source response. Check the free response, the paid top-post
+links and the newest measurement time. Verify the expected revision of both the web service and the
+collection worker.
+
+To check Audience, open Follower activity and compare a covered window with the corresponding public
+activity cohort. Accounts are deduplicated within each window. If two recent shares overlap, their
+individually linked responses remain visible and later account activity is withheld for both shares.
+Check queue medians against covered 24-hour post checkpoints. Confirm that a pending reuse removes
+the recommendation from the next Overview load.
+
+Paid Account trends reads saved weekly performance for up to 52 weeks at a time. The metric selector
+covers interactions, reactions, direct replies, reposts and notes published. The chart leaves gaps
+where captures are unavailable. It shows a change only when every week in both periods is covered
+under the same definition and relay scope.
+
+The queue publication migration records the queue ID and label when a note or article receives its
+final published event ID and time. A queue rename, deletion or later edit to a post preserves that
+historical record. Earlier posts can still use their current queue assignment. The performance view
+labels inferred assignments and includes captured reuse counts. Publication facts stay in
+SmartFlowSocial and participate in history export and clearing.
+
 Opening Analytics schedules an account automatically and allows a short first lookup. The worker
 checks due accounts every minute, with at most 16 accounts per pass and four requests at a time. It
 refreshes active free accounts every six hours and paid accounts hourly when data is available.

@@ -55,6 +55,20 @@ async function* exportHistory(userId: string) {
   );
 
   yield* records(
+    "performance-week",
+    (id: WeekCursor | undefined) =>
+      prisma.analyticsPerformanceWeek.findMany({
+        ...page,
+        where: { userId, detailed: true },
+        orderBy: [{ pubkey: "asc" }, { startAt: "asc" }, { endAt: "asc" }],
+        cursor: id
+          ? { userId_pubkey_startAt_endAt_detailed: { ...id, detailed: true } }
+          : undefined,
+        skip: id ? 1 : 0,
+      }),
+    ({ pubkey, startAt, endAt }) => ({ userId, pubkey, startAt, endAt })
+  );
+  yield* records(
     "participation",
     (id: (WeekCursor & { lookback: number }) | undefined) =>
       prisma.analyticsWeeklyParticipation.findMany({
@@ -133,6 +147,17 @@ async function* exportHistory(userId: string) {
         skip: id ? 1 : 0,
       }),
     ({ id }) => id
+  );
+  yield* records(
+    "queue-publication",
+    (eventId: string | undefined) =>
+      prisma.analyticsQueuePublication.findMany({
+        ...page,
+        orderBy: { eventId: "asc" },
+        cursor: eventId ? { userId_eventId: { userId, eventId } } : undefined,
+        skip: eventId ? 1 : 0,
+      }),
+    ({ eventId }) => eventId
   );
   yield* records(
     "publishing",

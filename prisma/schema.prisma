@@ -85,6 +85,8 @@ model User {
   analyticsWeeklyParticipation AnalyticsWeeklyParticipation[]
   analyticsContentCheckpoints AnalyticsContentCheckpoint[]
   analyticsEngagementDays AnalyticsEngagementDay[]
+  analyticsPerformanceWeeks AnalyticsPerformanceWeek[]
+  analyticsQueuePublications AnalyticsQueuePublication[]
   analyticsPublishingWeeks AnalyticsPublishingWeek[]
   analyticsHistoryCorrections AnalyticsHistoryCorrection[]
   analyticsWeeklyDismissals AnalyticsWeeklyDismissal[]
@@ -1798,6 +1800,35 @@ model AnalyticsEngagementDay {
   user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@id([userId, pubkey, metric, startAt, endAt])
+}
+
+model AnalyticsPerformanceWeek {
+  userId     String
+  pubkey     String
+  startAt    DateTime
+  endAt      DateTime
+  detailed   Boolean
+  timezone   String
+  checkedAt  DateTime
+  projection Json
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, pubkey, startAt, endAt, detailed])
+  @@index([detailed, endAt])
+}
+
+model AnalyticsQueuePublication {
+  userId      String
+  eventId     String
+  kind        Int
+  queueId     String?
+  queueName   String?
+  publishedAt DateTime
+  recycled    Boolean
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, eventId])
+  @@index([userId, publishedAt, eventId])
 }
 
 model AnalyticsPublishingWeek {

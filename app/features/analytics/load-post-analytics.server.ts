@@ -28,6 +28,7 @@ import {
 } from "./data/content-catalog.server";
 import {
   loadContentCheckpoints,
+  loadFollowUpCheckpoints,
   mergeContentCheckpoints,
   saveContentCheckpoints,
 } from "./data/content-checkpoints.server";
@@ -37,6 +38,7 @@ import {
   notesBackfillComplete,
 } from "./data/post-analytics-store.server";
 import { originalNoteQueue } from "./data/queue-cohort.server";
+import { summarizeFollowUp } from "./follow-up-outcomes";
 import type { Milestone } from "./milestones";
 import { latestAgeCheckpoints } from "./post-age";
 import { notePerformanceStatus, type NotePerformanceStatus } from "./status";
@@ -109,6 +111,9 @@ export interface PostAnalyticsPageData {
       goalHours: number;
       goalMetric: string;
       result: number | null;
+      measuredAt: string | null;
+      covered: boolean;
+      sourceResult: number | null;
     }>;
   } | null;
 }
@@ -269,10 +274,24 @@ export async function loadPostAnalyticsPage(args: {
           ? readAnalyticsPublicBookmarks(selected.nostrEventId)
           : null,
       ]);
+    const linkedIds = linked.flatMap((post) =>
+      post.currentState === "PUBLISHED" && post.nostrEventId
+        ? [post.nostrEventId]
+        : []
+    );
     const linkedMeasurements =
-      args.pubkey && linked.some((post) => post.nostrEventId)
-        ? await readContentMilestones(args.pubkey)
+      args.pubkey && linkedIds.length
+        ? mergeContentCheckpoints(
+            ...(await Promise.all([
+              loadFollowUpCheckpoints(args.userId, args.pubkey, linkedIds),
+              readContentMilestones(args.pubkey),
+            ]))
+          )
         : [];
+    const outcomeCheckpoints = mergeContentCheckpoints(
+      age.milestones,
+      linkedMeasurements
+    );
     history = {
       nostrEventId: selected.nostrEventId,
       latest,
@@ -289,33 +308,12 @@ export async function loadPostAnalyticsPage(args: {
       canCompareQueue:
         Boolean(args.pubkey) &&
         Boolean(originalNoteQueue(args.userId, selected)),
-      followUps: linked.map((post) => {
-        const observed = post.nostrEventId
-          ? linkedMeasurements.find(
-              (point) =>
-                point.id === post.nostrEventId && point.hours === post.goalHours
-            )
-          : undefined;
-        const metric = post.goalMetric ?? "replies";
-        const result =
-          metric === "reactions"
-            ? observed?.reactions
-            : metric === "reposts"
-              ? observed?.reposts
-              : metric === "zaps"
-                ? observed?.zaps
-                : metric === "sats"
-                  ? observed?.sats
-                  : observed?.replies;
-        return {
-          id: post.id,
-          eventId: post.nostrEventId,
-          state: post.currentState,
-          goalHours: post.goalHours ?? 24,
-          goalMetric: metric,
-          result: result ?? null,
-        };
-      }),
+      followUps: linked.map((post) => ({
+        id: post.id,
+        eventId: post.nostrEventId,
+        state: post.currentState,
+        ...summarizeFollowUp(post, outcomeCheckpoints, selected.nostrEventId),
+      })),
       points: points.map((point) => ({
         id: point.id,
         checkedAt: formatUtc(point.checkedAt) ?? "",

@@ -6,6 +6,7 @@ import { Button } from "~/components/ui/button";
 import { cn } from "~/lib/utils";
 
 import { AnalyticsLink, AnalyticsPeriodField } from "./AnalyticsNavigation";
+import { AnalyticsPerformanceHistory } from "./AnalyticsPerformanceHistory";
 import type { WeeklyRecovery } from "./weekly-history.server";
 import type { loadAnalyticsTrends } from "./weekly-review.server";
 import { trendFamilies, trendLengths, type TrendMetric } from "./weekly-trends";
@@ -270,6 +271,7 @@ export function AnalyticsTrendsPage({
           {recoveryLabel(recovery)}
         </p>
       ) : null}
+      <AnalyticsPerformanceHistory history={data.performanceHistory} />
       <div className="grid gap-3 lg:grid-cols-2">
         <WeeklySeries data={data} metric="replies" />
         <WeeklySeries data={data} metric="sats" />
