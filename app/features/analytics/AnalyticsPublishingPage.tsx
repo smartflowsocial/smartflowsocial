@@ -7,6 +7,7 @@ import { Button } from "~/components/ui/button";
 import { AnalyticsLink, analyticsPath } from "./AnalyticsNavigation";
 import type { PublishingAnalyticsView } from "./publishing-analytics.server";
 import { PublishingDelivery } from "./PublishingDelivery";
+import { QueuePerformance } from "./QueuePerformance";
 import { relayOutcomeNames, relayReportUrl } from "./relay-report";
 
 const formatter = new Intl.NumberFormat();
@@ -88,6 +89,7 @@ export function AnalyticsPublishingPage({
           </div>
         ))}
       </dl>
+      <QueuePerformance rows={data.queuePerformance} timezone={data.timezone} />
       <PublishingDelivery data={data} />
       {data.failures.length ? (
         <section>

@@ -1,0 +1,190 @@
+import { nostrmashRequest } from "~/features/nostrmash/api.server";
+import { prisma } from "~/lib/prisma.server";
+
+import { readContentPreviews } from "./content-preview.server";
+import { canSaveAnalyticsHistory } from "./data/history-lock.server";
+import { comparablePerformance, performanceSchema } from "./weekly-performance";
+import type { ReviewWindow } from "./weekly-review";
+import { weeklyWindow } from "./weekly-window.server";
+
+interface AccountScope {
+  pubkey: string;
+  paid: boolean;
+}
+
+function scope(userId: string, account: AccountScope, window: ReviewWindow) {
+  return {
+    userId,
+    pubkey: account.pubkey,
+    startAt: new Date(window.start * 1000),
+    endAt: new Date(window.end * 1000),
+    detailed: account.paid,
+  };
+}
+
+function parsePerformance(
+  value: unknown,
+  pubkey: string,
+  window: ReviewWindow
+) {
+  const result = performanceSchema.safeParse(value).data;
+  if (
+    !result ||
+    result.pubkey !== pubkey ||
+    Date.parse(result.measured_at) < window.end * 1000
+  )
+    return null;
+  if (
+    result.days.some(
+      (day, i) =>
+        day.start !== window.days[i]?.startsAt ||
+        day.end !== (window.days[i + 1]?.startsAt ?? window.end) ||
+        (day.coverage === "covered" &&
+          (!result.relays?.length ||
+            [day.posts, day.replies, day.reactions, day.reposts].includes(
+              null
+            ))) ||
+        (day.interactions !== null &&
+          day.interactions !==
+            (day.replies ?? 0) + (day.reactions ?? 0) + (day.reposts ?? 0))
+    )
+  )
+    return null;
+  if (
+    result.leaders.some(
+      (work) =>
+        work.value !== work[work.metric] ||
+        work.interactions !== work.replies + work.reactions + work.reposts
+    )
+  )
+    return null;
+  return result;
+}
+
+async function readPerformance(
+  userId: string,
+  account: AccountScope,
+  window: ReviewWindow
+) {
+  const record = await prisma.analyticsPerformanceWeek.findUnique({
+    where: {
+      userId_pubkey_startAt_endAt_detailed: scope(userId, account, window),
+    },
+    select: { timezone: true, projection: true },
+  });
+  return record?.timezone === window.timezone
+    ? parsePerformance(record.projection, account.pubkey, window)
+    : null;
+}
+
+export async function collectWeeklyPerformance(
+  userId: string,
+  account: AccountScope,
+  window: ReviewWindow,
+  timeoutMs: number
+) {
+  const query = new URLSearchParams({ limit: account.paid ? "6" : "1" });
+  for (const bound of [...window.days.map((day) => day.startsAt), window.end])
+    query.append("boundary", String(bound));
+  const response = await nostrmashRequest(
+    `/api/v1/authors/${account.pubkey}/analytics/performance-week?${query}`,
+    { timeoutMs }
+  );
+  const measured = parsePerformance(
+    response?.status === 200 ? response.body : null,
+    account.pubkey,
+    window
+  );
+  if (!measured || measured.days.every((day) => day.coverage === "unavailable"))
+    return;
+  const key = scope(userId, account, window);
+  await prisma.$transaction(async (tx) => {
+    if (!(await canSaveAnalyticsHistory(tx, userId, key.startAt))) return;
+    const where = { userId_pubkey_startAt_endAt_detailed: key };
+    const existing = await tx.analyticsPerformanceWeek.findUnique({ where });
+    const saved = parsePerformance(
+      existing?.projection,
+      account.pubkey,
+      window
+    );
+    const checkedAt = new Date(measured.measured_at);
+    if (
+      (existing && existing.checkedAt >= checkedAt) ||
+      saved?.days.some(
+        (day, i) =>
+          day.coverage === "covered" && measured.days[i]?.coverage !== "covered"
+      )
+    )
+      return;
+    const data = { timezone: window.timezone, checkedAt, projection: measured };
+    await tx.analyticsPerformanceWeek.upsert({
+      where,
+      create: { ...key, ...data },
+      update: data,
+    });
+  });
+}
+
+export async function collectRecentPerformance(
+  userId: string,
+  account: AccountScope,
+  window: ReviewWindow
+) {
+  await collectWeeklyPerformance(userId, account, window, 5800);
+  if (!account.paid) return;
+  const earlier = weeklyWindow(window.timezone, new Date(window.start * 1000));
+  const saved = await readPerformance(userId, account, earlier);
+  if (!saved?.days.every((day) => day.coverage === "covered")) {
+    await collectWeeklyPerformance(userId, account, earlier, 5800);
+  }
+}
+
+export async function loadWeeklyPerformance(
+  userId: string,
+  account: AccountScope,
+  window: ReviewWindow
+) {
+  const [current, previous] = await Promise.all([
+    readPerformance(userId, account, window),
+    account.paid
+      ? readPerformance(
+          userId,
+          account,
+          weeklyWindow(window.timezone, new Date(window.start * 1000))
+        )
+      : null,
+  ]);
+  if (!current) return null;
+  // Only release one explicitly public summary to the basic view.
+  const leaders = account.paid
+    ? current.leaders
+    : current.leaders
+        .filter((item) => item.metric === "interactions")
+        .slice(0, 1);
+  const previews = await readContentPreviews(
+    account.pubkey,
+    leaders.map((item) => item.id)
+  );
+  return {
+    measuredAt: current.measured_at,
+    days: current.days,
+    previous:
+      previous && comparablePerformance(current, previous)
+        ? previous.days
+        : null,
+    leaders: leaders.flatMap((work) => {
+      const preview = previews[work.id];
+      return preview ? [{ ...work, preview }] : [];
+    }),
+  };
+}
+
+export function pruneBasicPerformance(floor: Date) {
+  return prisma.analyticsPerformanceWeek.deleteMany({
+    where: { detailed: false, endAt: { lt: floor } },
+  });
+}
+
+export type WeeklyPerformanceView = Awaited<
+  ReturnType<typeof loadWeeklyPerformance>
+>;
