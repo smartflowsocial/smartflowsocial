@@ -11,6 +11,7 @@ import { metricGuideUrl } from "./AnalyticsMetricGuide";
 import { AnalyticsLink, analyticsPath } from "./AnalyticsNavigation";
 import { contentUrl } from "./content-catalog";
 import { buildContentPreview, type ContentPreview } from "./content-preview";
+import { ContentOpportunities } from "./ContentOpportunities";
 import { ContentReactionBreakdown } from "./ContentReactionBreakdown";
 import type {
   AnalyticsCountView,
@@ -311,7 +312,15 @@ export function PostAnalyticsPage({ data }: { data: PostAnalyticsPageData }) {
       )}
 
       <ContentFilters data={data} />
-      {data.showIdeas ? <RecycleIdeas data={data} /> : null}
+      {data.showIdeas ? (
+        <>
+          <ContentOpportunities
+            items={data.archiveIdeas}
+            timezone={data.timezone}
+          />
+          <RecycleIdeas data={data} />
+        </>
+      ) : null}
       {data.selectionMissing ? (
         <p className="text-muted text-sm">
           This event is unavailable in your catalog.

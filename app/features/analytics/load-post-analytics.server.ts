@@ -32,6 +32,7 @@ import {
   mergeContentCheckpoints,
   saveContentCheckpoints,
 } from "./data/content-checkpoints.server";
+import { loadContentOpportunities } from "./data/content-opportunities.server";
 import {
   listPerformanceLatest,
   listPerformanceObservations,
@@ -89,6 +90,8 @@ export interface PostAnalyticsPageData {
   hasMore: boolean;
   ideas: Awaited<ReturnType<typeof loadContentIdeas>>;
   risingTopics: Awaited<ReturnType<typeof loadRisingContentTopics>>;
+  archiveIdeas: Awaited<ReturnType<typeof loadContentOpportunities>>;
+  timezone: string;
   showIdeas: boolean;
   selectionMissing: boolean;
   history: {
@@ -212,22 +215,32 @@ export async function loadPostAnalyticsPage(args: {
 }): Promise<PostAnalyticsPageData> {
   const filters = args.filters ?? readContentFilters(new URLSearchParams());
   const range = contentDateRange(args.timezone ?? null, filters);
-  const [page, notesChecked, selected, queues, ideas, risingTopics] =
-    await Promise.all([
-      listContentPage(
-        args.userId,
-        filters,
-        undefined,
-        range?.error ? null : range
-      ),
-      notesBackfillComplete(args.userId),
-      args.selectedEventId
-        ? getTrackedContent(args.userId, args.selectedEventId)
-        : null,
-      listContentQueues(args.userId),
-      args.ideasPubkey ? loadContentIdeas(args.userId, args.ideasPubkey) : null,
-      args.ideasPubkey ? loadRisingContentTopics(args.ideasPubkey) : null,
-    ]);
+  const [
+    page,
+    notesChecked,
+    selected,
+    queues,
+    ideas,
+    risingTopics,
+    archiveIdeas,
+  ] = await Promise.all([
+    listContentPage(
+      args.userId,
+      filters,
+      undefined,
+      range?.error ? null : range
+    ),
+    notesBackfillComplete(args.userId),
+    args.selectedEventId
+      ? getTrackedContent(args.userId, args.selectedEventId)
+      : null,
+    listContentQueues(args.userId),
+    args.ideasPubkey ? loadContentIdeas(args.userId, args.ideasPubkey) : null,
+    args.ideasPubkey ? loadRisingContentTopics(args.ideasPubkey) : null,
+    args.ideasPubkey
+      ? loadContentOpportunities(args.userId, args.ideasPubkey, new Date())
+      : [],
+  ]);
   const notes = page.slice(0, CONTENT_PAGE_SIZE);
   const previews = args.pubkey
     ? readContentPreviews(
@@ -337,6 +350,8 @@ export async function loadPostAnalyticsPage(args: {
     hasMore: page.length > CONTENT_PAGE_SIZE,
     ideas,
     risingTopics,
+    archiveIdeas,
+    timezone: args.timezone ?? "UTC",
     showIdeas: Boolean(args.ideasPubkey),
     selectionMissing: Boolean(args.selectedEventId && !selected),
     history,
