@@ -1,6 +1,6 @@
 import { RelationshipEvidencePending } from "~/features/nostr/relationship-evidence.server";
 
-import type { Prisma } from "./data/giveaway-prisma-types.server";
+import type { Giveaway, Prisma } from "./data/giveaway-prisma-types.server";
 import { getGiveawayById } from "./giveaway-actions-crud.server";
 import {
   eligibleAccountCountForPreviewMeta,
@@ -13,6 +13,15 @@ import { appendGiveawayActivityLog } from "./giveaway-activity-log.server";
 import { updateGiveaway as updateGiveawayRow } from "./repositories/giveaway-actions-data.server";
 import type { GiveawayWinnerEntry } from "./types";
 
+async function readPreviewParticipants(userId: string, giveaway: Giveaway) {
+  try {
+    return await getEligibleParticipantsForGiveaway(userId, giveaway);
+  } catch (error) {
+    if (error instanceof RelationshipEvidencePending) return error;
+    throw error;
+  }
+}
+
 export async function previewGiveaway(
   userId: string,
   giveawayId: string
@@ -22,13 +31,7 @@ export async function previewGiveaway(
   if (g.status !== "DRAFT" && g.status !== "PREVIEWED")
     return { winners: [], error: "Giveaway cannot be previewed" };
 
-  const participants = await getEligibleParticipantsForGiveaway(
-    userId,
-    g
-  ).catch((error: unknown) => {
-    if (error instanceof RelationshipEvidencePending) return error;
-    throw error;
-  });
+  const participants = await readPreviewParticipants(userId, g);
   if (participants instanceof RelationshipEvidencePending)
     return { winners: [], error: participants.message };
   const { relatedEvents } = participants;
@@ -69,13 +72,7 @@ export async function rerollGiveaway(
   if (g.status !== "PREVIEWED")
     return { winners: [], error: "Only previewed giveaways can be rerolled" };
 
-  const participants = await getEligibleParticipantsForGiveaway(
-    userId,
-    g
-  ).catch((error: unknown) => {
-    if (error instanceof RelationshipEvidencePending) return error;
-    throw error;
-  });
+  const participants = await readPreviewParticipants(userId, g);
   if (participants instanceof RelationshipEvidencePending)
     return { winners: [], error: participants.message };
   const { relatedEvents } = participants;
@@ -121,13 +118,7 @@ export async function excludeWinnerAndRedraw(
   if (without.length === current.length)
     return { winners: current, error: "Winner not in list" };
 
-  const participants = await getEligibleParticipantsForGiveaway(
-    userId,
-    g
-  ).catch((error: unknown) => {
-    if (error instanceof RelationshipEvidencePending) return error;
-    throw error;
-  });
+  const participants = await readPreviewParticipants(userId, g);
   if (participants instanceof RelationshipEvidencePending)
     return { winners: [], error: participants.message };
   const { relatedEvents } = participants;

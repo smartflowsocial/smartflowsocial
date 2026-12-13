@@ -201,4 +201,157 @@ describe("local relationship reads", () => {
     ).resolves.toMatchObject({ complete: false });
     expect(request.mock.calls[3]?.[0]).toContain("snapshot=true");
   });
+  it("uses the current signed kind-3 roster for outgoing decisions and detects a replaced list", async () => {
+    const event = {
+      id,
+      kind: 3,
+      pubkey: owner,
+      tags: [
+        ["p", outgoing],
+        ["p", outgoing],
+        ["p", owner],
+        ["p", "bad"],
+        ["e", incoming],
+      ],
+    };
+    request.mockResolvedValueOnce({ status: 200, body: { event } });
+    request.mockImplementationOnce(async (_path, init) =>
+      respond(requestPairs(init.body), () => "absent")
+    );
+    await expect(
+      readLocalAudienceRoster(owner, "following", "snapshot")
+    ).resolves.toEqual({
+      pubkeys: [outgoing],
+      complete: true,
+      coverage: "locally_indexed",
+      consistency: "snapshot",
+    });
+    expect(request.mock.calls[0]?.[0]).toBe(
+      `/api/v1/replaceable?pubkey=${owner}&kind=3&identifier=`
+    );
+    expect(requestPairs(request.mock.calls[1]?.[1].body)).toEqual([
+      { follower_pubkey: owner, followed_pubkey: "0".repeat(64) },
+    ]);
+
+    request.mockResolvedValueOnce({
+      status: 200,
+      body: { event: { ...event, id: "2".repeat(64) } },
+    });
+    request.mockImplementationOnce(async (_path, init) =>
+      respond(requestPairs(init.body), () => "absent")
+    );
+    await expect(
+      readLocalAudienceRoster(owner, "following", "snapshot")
+    ).resolves.toMatchObject({ complete: false });
+
+    request.mockResolvedValueOnce({ status: 404, body: null });
+    await expect(
+      readLocalAudienceRoster(owner, "following", "snapshot")
+    ).resolves.toMatchObject({ pubkeys: [], complete: false });
+  });
+
+  it("does not turn a missing owner list into an empty mutual estimate", async () => {
+    request.mockResolvedValueOnce(null);
+    await expect(
+      readLocalAudienceRoster(owner, "mutuals", "preview")
+    ).resolves.toMatchObject({ complete: false, pubkeys: [] });
+    expect(request).toHaveBeenCalledTimes(1);
+
+    request.mockImplementationOnce(async (_path, init) =>
+      respond(requestPairs(init.body), () => "absent")
+    );
+    request.mockResolvedValueOnce({
+      status: 200,
+      body: {
+        coverage: "locally_indexed",
+        consistency: "snapshot",
+        complete: true,
+        pubkeys: [reciprocal],
+      },
+    });
+    await expect(
+      readLocalAudienceRoster(owner, "mutuals", "snapshot")
+    ).resolves.toMatchObject({ complete: true, pubkeys: [reciprocal] });
+    expect(request.mock.calls[2]?.[0]).toContain(
+      "mutual-follows?snapshot=true"
+    );
+  });
+
+  it("stops a paginated preview at a repeated cursor and preserves its coverage state", async () => {
+    const page = {
+      status: 200,
+      body: {
+        consistency: "eventual",
+        items: [{ follower_pubkey: reciprocal }],
+        next_cursor: "repeat",
+      },
+    };
+    request.mockResolvedValue(page);
+    await expect(
+      readLocalAudienceRoster(owner, "followers", "preview")
+    ).resolves.toMatchObject({
+      pubkeys: [reciprocal],
+      complete: false,
+      consistency: "rolling",
+    });
+    expect(request).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps all pairs unresolved when evidence is duplicated, not requested or missing provenance", async () => {
+    request.mockImplementationOnce(async (_path, init) => {
+      const pairs = requestPairs(init.body);
+      return respond([...pairs, ...pairs], () => "present");
+    });
+    request.mockResolvedValueOnce(
+      respond(
+        [{ follower_pubkey: neither, followed_pubkey: owner }],
+        () => "present"
+      )
+    );
+    request.mockResolvedValueOnce({
+      status: 200,
+      body: {
+        coverage: "locally_indexed",
+        as_of: asOf,
+        items: [
+          {
+            follower_pubkey: incoming,
+            followed_pubkey: owner,
+            status: "present",
+          },
+        ],
+      },
+    });
+    for (let i = 0; i < 3; i += 1) {
+      await expect(
+        checkAudienceMembership(owner, [incoming], "incoming")
+      ).resolves.toEqual({ present: [], absent: [], unknown: [incoming] });
+    }
+  });
+
+  it("separates invalid owners from known empty rosters without issuing a request", async () => {
+    await expect(
+      readLocalAudienceRoster("invalid", "followers", "preview")
+    ).resolves.toMatchObject({ complete: false, pubkeys: [] });
+    await expect(
+      checkAudienceMembership("invalid", [incoming], "incoming")
+    ).resolves.toEqual({ present: [], absent: [], unknown: [incoming] });
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it("marks unchecked candidates at the decision cap as unresolved", async () => {
+    const keys = Array.from({ length: 2001 }, (_, i) =>
+      (i + 2).toString(16).padStart(64, "0")
+    );
+    request.mockImplementation(async (_path, init) =>
+      respond(requestPairs(init.body), () => "absent")
+    );
+    const outcome = await checkAudienceMembership(owner, keys, "incoming");
+    expect(outcome).toEqual({
+      present: [],
+      absent: keys.slice(0, 2000),
+      unknown: keys.slice(2000),
+    });
+    expect(request).toHaveBeenCalledTimes(40);
+  });
 });
