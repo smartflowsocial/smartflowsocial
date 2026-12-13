@@ -84,21 +84,25 @@ function displayVital(value: AnalyticsQuality["mobile"]["LCP"]) {
 }
 
 function CreatorAnalyticsQuality({ quality }: { quality: AnalyticsQuality }) {
-  const { collection, mobile, preferences } = quality;
+  const { collection, mobile, preferences, weeklyCoverage } = quality;
   const count = new Intl.NumberFormat();
   const percent = new Intl.NumberFormat(undefined, {
     style: "percent",
     maximumFractionDigits: 1,
   });
-  const onTime = collection.timed ? collection.onTime / collection.timed : null;
+  const v = collection.verified;
+  const onTime = v.eligible ? v.onTime / v.eligible : null;
+  const unknown = v.unknown + v.untimedCanonical + v.unchecked;
   return (
     <div className="space-y-4">
       <div className="grid gap-3 md:grid-cols-3">
         <MetricCard
           title="First canonical snapshot within 15 min"
-          value={onTime === null ? "No timed posts" : percent.format(onTime)}
-          interpretation={`${count.format(collection.onTime)} of ${count.format(collection.timed)} timed posts within target. Goal 95%.`}
-          footnote={`Last 48 hours for currently eligible SmartFlow publications. ${count.format(collection.canonical)} of ${count.format(collection.total)} have canonical snapshots. ${count.format(collection.notChecked)} awaiting a check, ${count.format(collection.indexMiss)} index misses, ${count.format(collection.cached)} cache-only, ${count.format(collection.unavailable)} unavailable. Posts without both index and snapshot times are outside the percentage.`}
+          value={
+            onTime === null ? "No eligible samples" : percent.format(onTime)
+          }
+          interpretation={`${count.format(v.onTime)} of ${count.format(v.eligible)} classified posts collected within 15 minutes. Goal 95%. ${count.format(v.overdue)} indexed and overdue.${unknown ? ` Partial sample · ${count.format(unknown)} unclassified.` : ""}`}
+          footnote={`Last 48 hours of eligible SmartFlow publications. ${count.format(collection.canonical)} of ${count.format(collection.total)} have canonical snapshots. ${count.format(v.notIndexed)} absent from the NostrMash check, ${count.format(v.withinWindow)} still within 15 minutes. Unclassified totals include ${count.format(v.untimedCanonical)} canonical without timestamps, ${count.format(v.unknown)} source results unavailable, and ${count.format(v.unchecked)} above the probe limit.`}
         />
         {(["LCP", "INP"] as const).map((metric) => {
           const value = mobile[metric];
@@ -113,6 +117,47 @@ function CreatorAnalyticsQuality({ quality }: { quality: AnalyticsQuality }) {
           );
         })}
       </div>
+      <details className="border-border bg-surface rounded-lg border px-4">
+        <summary className="focus-ring min-h-11 cursor-pointer py-3 text-sm font-medium">
+          Collection lag and weekly coverage
+        </summary>
+        <div className="space-y-3 pb-4 text-sm">
+          <p>
+            Publish to first canonical snapshot p95 ·{" "}
+            {collection.publishP95Seconds === null
+              ? "No timed posts"
+              : `${count.format(Math.round(collection.publishP95Seconds))} seconds`}{" "}
+            · {count.format(collection.timed)} timed posts
+          </p>
+          <p className="text-text-secondary">
+            Collector inventory · {count.format(collection.notChecked)} awaiting
+            a check, {count.format(collection.indexMiss)} last seen missing,{" "}
+            {count.format(collection.cached)} cache-only,{" "}
+            {count.format(collection.unavailable)} unavailable.
+          </p>
+          <p className="text-text-secondary">
+            Confirmed coverage among saved reviews with weeks ending in the past
+            14 days.
+          </p>
+          <dl className="grid gap-3 sm:grid-cols-2">
+            {[false, true].map((detailed) => {
+              const row = weeklyCoverage.find(
+                (item) => item.detailed === detailed
+              );
+              return (
+                <div key={String(detailed)}>
+                  <dt className="font-medium">{detailed ? "Paid" : "Free"}</dt>
+                  <dd>
+                    {row
+                      ? `${count.format(row.bothCovered)} of ${count.format(row.total)} account-weeks covered for both metrics · ${count.format(row.conversationsCovered)} direct replies · ${count.format(row.supportCovered)} zap receipts`
+                      : "No saved reviews"}
+                  </dd>
+                </div>
+              );
+            })}
+          </dl>
+        </div>
+      </details>
       <details className="border-border bg-surface rounded-lg border px-4">
         <summary className="focus-ring min-h-11 cursor-pointer py-3 text-sm font-medium">
           Weekly finding preferences

@@ -81,21 +81,9 @@ export function recentPublicationStart(now: Date) {
   return new Date(+now - 48 * 3600_000);
 }
 
-export async function readRecentPublicationInventory(
-  userIds: string[],
-  now: Date
-) {
-  if (!userIds.length) return [];
+function recentPublicationRows(userIds: string[], now: Date) {
   const oldest = recentPublicationStart(now);
-  return prisma.$queryRaw<
-    Array<{
-      state: CollectionInventoryState;
-      total: number;
-      oldestAge: number;
-      timed: number;
-      onTime: number;
-    }>
-  >`
+  return Prisma.sql`
     WITH eligible AS (
       SELECT "userId", "nostrEventId", "publishedAt" FROM "Post"
         WHERE "userId" IN (${Prisma.join(userIds)}) AND "currentState" = 'PUBLISHED'
@@ -108,27 +96,73 @@ export async function readRecentPublicationInventory(
     publications AS (
       SELECT "userId", "nostrEventId", MIN("publishedAt") AS "publishedAt" FROM eligible
         WHERE "nostrEventId" ~ '^[0-9a-f]{64}$' GROUP BY "userId", "nostrEventId"
+    ), results AS (
+      SELECT p."nostrEventId", p."publishedAt", t."firstIndexedAt", t."firstCanonicalSnapshotAt",
+        CASE
+          WHEN l."countSource" = 'NOSTRMASH' THEN 'canonical'
+          WHEN l."countSource" = 'NOSTR_CACHE' THEN 'cached'
+          WHEN l."missingFromIndex" THEN 'index_miss'
+          WHEN t."lastSnapshotAttemptAt" IS NULL THEN 'not_checked'
+          ELSE 'unavailable'
+        END AS state
+      FROM publications p
+      LEFT JOIN "TrackedAuthorEvent" t
+        ON t."userId" = p."userId" AND t."nostrEventId" = p."nostrEventId"
+      LEFT JOIN "PostPerformanceLatest" l
+        ON l."userId" = p."userId" AND l."nostrEventId" = p."nostrEventId"
     )
-    SELECT CASE
-      WHEN l."countSource" = 'NOSTRMASH' THEN 'canonical'
-      WHEN l."countSource" = 'NOSTR_CACHE' THEN 'cached'
-      WHEN l."missingFromIndex" THEN 'index_miss'
-      WHEN t."lastSnapshotAttemptAt" IS NULL THEN 'not_checked'
-      ELSE 'unavailable'
-    END AS state, COUNT(*)::int AS total,
-    EXTRACT(EPOCH FROM (${now}::timestamp - MIN(p."publishedAt")))::float8 AS "oldestAge",
+  `;
+}
+
+export async function readRecentPublicationInventory(
+  userIds: string[],
+  now: Date,
+  db: Pick<Prisma.TransactionClient, "$queryRaw"> = prisma
+) {
+  if (!userIds.length) return [];
+  return db.$queryRaw<
+    Array<{
+      state: CollectionInventoryState;
+      total: number;
+      oldestAge: number;
+      timed: number;
+      matured: number;
+      maturedOnTime: number;
+      publishP95Seconds: number | null;
+    }>
+  >`
+    ${recentPublicationRows(userIds, now)}
+    SELECT state, COUNT(*)::int AS total,
+    EXTRACT(EPOCH FROM (${now}::timestamp - MIN("publishedAt")))::float8 AS "oldestAge",
     COUNT(*) FILTER (
-      WHERE t."firstCanonicalSnapshotAt" >= t."firstIndexedAt"
+      WHERE "firstCanonicalSnapshotAt" >= "firstIndexedAt"
     )::int AS timed,
     COUNT(*) FILTER (
-      WHERE t."firstCanonicalSnapshotAt" BETWEEN t."firstIndexedAt" AND t."firstIndexedAt" + interval '15 minutes'
-    )::int AS "onTime"
-    FROM publications p
-    LEFT JOIN "TrackedAuthorEvent" t
-      ON t."userId" = p."userId" AND t."nostrEventId" = p."nostrEventId"
-    LEFT JOIN "PostPerformanceLatest" l
-      ON l."userId" = p."userId" AND l."nostrEventId" = p."nostrEventId"
+      WHERE "firstCanonicalSnapshotAt" >= "firstIndexedAt" AND "firstIndexedAt" <= ${now}::timestamp - interval '15 minutes'
+    )::int AS matured,
+    COUNT(*) FILTER (
+      WHERE "firstCanonicalSnapshotAt" BETWEEN "firstIndexedAt" AND "firstIndexedAt" + interval '15 minutes'
+        AND "firstIndexedAt" <= ${now}::timestamp - interval '15 minutes'
+    )::int AS "maturedOnTime",
+    percentile_cont(0.95) WITHIN GROUP (
+      ORDER BY EXTRACT(EPOCH FROM ("firstCanonicalSnapshotAt" - "publishedAt"))::float8
+    ) FILTER (WHERE "firstCanonicalSnapshotAt" >= "publishedAt") AS "publishP95Seconds"
+    FROM results
     GROUP BY 1
+  `;
+}
+
+export async function listRecentWithoutCanonicalSnapshot(
+  userIds: string[],
+  now: Date,
+  limit: number,
+  db: Pick<Prisma.TransactionClient, "$queryRaw"> = prisma
+) {
+  if (!userIds.length) return [];
+  return db.$queryRaw<Array<{ nostrEventId: string; publishedAt: Date }>>`
+    ${recentPublicationRows(userIds, now)}
+    SELECT "nostrEventId", "publishedAt" FROM results WHERE state <> 'canonical'
+    ORDER BY "publishedAt", "nostrEventId" LIMIT ${limit}
   `;
 }
 

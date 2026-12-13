@@ -188,10 +188,10 @@ export function AnalyticsNavigation({
 
   return (
     <AnalyticsScopeContext.Provider value={{ ...scope, rememberFocus }}>
-      <div className="mx-auto w-full max-w-6xl px-4 pt-3">
+      <div className="@container mx-auto w-full max-w-6xl px-4 pt-3">
         <nav
           aria-label="Analytics sections"
-          className="border-border flex gap-1 overflow-x-auto border-b"
+          className="border-border flex gap-1 overflow-x-auto border-b @max-[12rem]:flex-wrap"
         >
           {sections.map(([key, title]) => (
             <AnalyticsLink
@@ -199,10 +199,10 @@ export function AnalyticsNavigation({
               to={key ? `${analyticsPath}?view=${key}` : analyticsPath}
               aria-current={section === key ? "page" : undefined}
               className={cn(
-                "focus-ring inline-flex min-h-11 shrink-0 items-center rounded-t-md border-b-2 px-3 text-sm font-medium",
+                "focus-ring inline-flex min-h-11 max-w-full shrink-0 items-center rounded-t-md border-b-2 px-3 text-sm font-medium wrap-anywhere",
                 section === key
-                  ? "border-primary text-primary"
-                  : "text-muted hover:text-foreground border-transparent"
+                  ? "border-brand-strong text-brand-text"
+                  : "text-text-secondary hover:text-text border-transparent"
               )}
             >
               {title}
@@ -210,14 +210,14 @@ export function AnalyticsNavigation({
           ))}
         </nav>
         <div className="mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-          <p className="text-muted text-xs">
+          <p className="text-text-secondary text-xs wrap-anywhere">
             {profile} · {timezone}
           </p>
           {weeklyViews.has(view) ? (
             <Form
               method="get"
               action={analyticsPath}
-              className="flex max-w-full min-w-0 items-center gap-2"
+              className="flex max-w-full min-w-0 flex-wrap items-center gap-2"
             >
               {view ? <input type="hidden" name="view" value={view} /> : null}
               {scope.lookback ? (
@@ -227,7 +227,7 @@ export function AnalyticsNavigation({
                 Review week
               </label>
               <select
-                className="border-border bg-surface focus-ring min-h-11 min-w-0 flex-1 rounded-lg border px-2 text-sm"
+                className="border-border bg-surface text-text focus-ring min-h-11 max-w-full min-w-0 flex-1 basis-[10rem] rounded-lg border px-2 text-sm dark:[color-scheme:dark]"
                 id="analytics-period"
                 name="period"
                 key={scope.period}
@@ -242,7 +242,11 @@ export function AnalyticsNavigation({
                   </option>
                 ))}
               </select>
-              <Button type="submit" variant="outline" className="min-h-11">
+              <Button
+                type="submit"
+                variant="outline"
+                className="h-auto min-h-11 max-w-full wrap-anywhere whitespace-normal"
+              >
                 Apply week
               </Button>
             </Form>
