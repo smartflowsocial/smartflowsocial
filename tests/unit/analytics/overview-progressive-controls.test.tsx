@@ -7,7 +7,7 @@ import { weeklyWindow } from "~/features/analytics/weekly-window.server";
 
 const window = weeklyWindow("UTC", new Date("2026-12-13T16:00:00Z"));
 
-function renderOverview(query: URLSearchParams) {
+function overviewHtml(query: URLSearchParams) {
   const days = window.days.map((day, index) => ({
     start: day.startsAt,
     end: day.startsAt + 86400,
@@ -46,7 +46,7 @@ function renderOverview(query: URLSearchParams) {
 describe("Overview without client scripts", () => {
   it("serves metric and day controls with normal GET submissions and keeps the selected review", () => {
     const day = window.days[3]!;
-    const markup = renderOverview(
+    const view = overviewHtml(
       new URLSearchParams({
         chartMetric: "reposts",
         chartDay: String(day.startsAt),
@@ -54,11 +54,11 @@ describe("Overview without client scripts", () => {
         review: "saved-review",
       })
     );
-    expect(markup).toContain('method="get"');
-    expect(markup).toContain('name="chartMetric"');
-    expect(markup).toContain('value="reposts" selected=""');
+    expect(view).toContain('method="get"');
+    expect(view).toContain('name="chartMetric"');
+    expect(view).toContain('value="reposts" selected=""');
     expect(
-      markup
+      view
         .match(/<button[^>]+>/g)
         ?.find(
           (button) =>
@@ -66,8 +66,8 @@ describe("Overview without client scripts", () => {
             button.includes(`value="${day.startsAt}"`)
         )
     ).toContain('aria-pressed="true"');
-    expect(markup).toContain('name="review" value="saved-review"');
-    expect(markup).toContain("Apply metric");
-    expect(markup).toContain("4 reposts");
+    expect(view).toContain('name="review" value="saved-review"');
+    expect(view).toContain("Apply metric");
+    expect(view).toContain("4 reposts");
   });
 });
