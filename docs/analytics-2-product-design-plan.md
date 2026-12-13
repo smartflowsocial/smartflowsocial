@@ -752,16 +752,18 @@ Top Accounts requires a dedicated production service credential before activatio
 
 The paid follower activity view preserves weekly aggregate observations with the original capture
 date, sampling scope and coverage. It can reopen the observation after NostrMash expires the data.
-Exact membership on each past activity date, complete participation cohorts, and recommendation
-exposure tracking remain open. Follow-up and reuse outcomes report draft starts, scheduling,
-publication, checkpoint coverage and same-format comparisons against the original. The Publishing
-experiments increment records one timing or cadence change and a covered, immutable baseline before
-the creator opens queue settings. The paid per-work archive captures daily reactions, direct replies
-and native reposts from the weekly source. Content detail uses the saved coverage to distinguish
-zero from omitted, expired and unconfirmed measurements. The 95% timing target, field mobile
-percentiles, and native screen-reader completion also remain open. The browser viewport checks
-confirm layout at one width. The last production timing audit had usable timestamps for 28 of 71
-eligible posts.
+For public quotes, the seven-day participation follow-up counts first-day repliers who later
+interact with a different work. Its whole observation window needs verified coverage and small
+groups stay withheld. Exact membership on each past activity date, across-series cohorts, and
+recommendation exposure tracking remain open. Follow-up and reuse outcomes report draft starts,
+scheduling, publication, checkpoint coverage and same-format comparisons against the original. The
+Publishing experiments increment records one timing or cadence change and a covered, immutable
+baseline before the creator opens queue settings. The paid per-work archive captures daily
+reactions, direct replies and native reposts from the weekly source. Content detail uses the saved
+coverage to distinguish zero from omitted, expired and unconfirmed measurements. The 95% timing
+target, field mobile percentiles, and native screen-reader completion also remain open. The browser
+viewport checks confirm layout at one width. The last production timing audit had usable timestamps
+for 28 of 71 eligible posts.
 
 Release each increment directly to all eligible users. Start collecting work-by-day measurements,
 queue assignments and reuse lineage early because lost history may be impossible to reconstruct.

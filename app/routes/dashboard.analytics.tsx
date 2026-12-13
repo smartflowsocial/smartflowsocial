@@ -64,7 +64,10 @@ import { loadRelayReport } from "~/features/analytics/relay-report.server";
 import { loadResurfacedConversations } from "~/features/analytics/resurfaced-conversations.server";
 import { collectViewerPostAnalytics } from "~/features/analytics/run-sweep.server";
 import { loadSeriesParticipation } from "~/features/analytics/series-participation.server";
-import { loadShareTimeline } from "~/features/analytics/share-timeline.server";
+import {
+  loadQuoteParticipation,
+  loadShareTimeline,
+} from "~/features/analytics/share-timeline.server";
 import { readShareWindow } from "~/features/analytics/share-window";
 import {
   loadTopAccounts,
@@ -186,18 +189,25 @@ export async function loader({ request, url }: LoaderFunctionArgs) {
   if (view === "shares") {
     const hours = readShareWindow(search.get("hours"));
     const comparison = search.get("compare");
+    const quote = search.get("cohort");
     const window = period?.window ?? weeklyWindow(account.timezone, now);
+    const [data, participation] = await Promise.all([
+      loadShareTimeline(
+        account.pubkey,
+        selected,
+        window.start,
+        window.end,
+        hours,
+        comparison
+      ),
+      loadQuoteParticipation(account.pubkey, selected, quote),
+    ]);
     return {
       ...paidViews,
       shares: {
-        data: await loadShareTimeline(
-          account.pubkey,
-          selected,
-          window.start,
-          window.end,
-          hours,
-          comparison
-        ),
+        data,
+        participation,
+        quote,
         hours,
         comparison,
         eventId: selected,
