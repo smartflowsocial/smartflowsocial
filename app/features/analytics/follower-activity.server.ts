@@ -10,6 +10,9 @@ const response = z.object({
   end: z.int().positive(),
   followers: z.int().nonnegative(),
   limited: z.boolean(),
+  activity_scope: z
+    .enum(["public_activity", "posting"])
+    .default("public_activity"),
   buckets: z
     .array(
       z.object({
@@ -25,7 +28,7 @@ const response = z.object({
 });
 
 export async function loadFollowerActivity(pubkey: string, timezone: string) {
-  const query = new URLSearchParams({ timezone });
+  const query = new URLSearchParams({ timezone, activity_scope: "auto" });
   const result = await nostrmashRequest(
     `/api/v1/authors/${pubkey}/analytics/follower-activity?${query}`,
     { timeoutMs: 5300 }
