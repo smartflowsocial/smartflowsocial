@@ -745,17 +745,17 @@ A real repost showed 0, 1 and 10 account-wide follow gains as the window grew fr
 hours. The original received zero later interactions in these windows. The comparison withheld its
 baseline because no matching posts had verified coverage.
 
-Queue opening forecasts, evidence-led weekly findings and the Grow distribution goal passed develop
-checks and entered production promotion. Production follower activity still exceeded the query
-deadline for the Memes profile. A bounded posting sample and its scope labels are in CI. The
-protected Top Accounts producer is on NostrMash main. Its paid SmartFlowSocial view requires a
-dedicated service credential before production activation.
+Queue opening forecasts, evidence-led weekly findings and the Grow distribution goal are live. The
+live follower heatmap returned a labeled posting sample of 256 out of 2,159 indexed followers for
+Memes. NostrMash measured posting for all 225 indexed followers of SmartFlowSocial without sampling.
+Top Accounts requires a dedicated production service credential before activation.
 
-Historical follower membership, timing and frequency experiments, complete participation cohorts,
-and expanded recommendation outcome reporting remain open. The 95% timing target, field mobile
-percentiles, and native screen-reader completion also remain open. The browser viewport checks
-confirm layout at one width. The last production timing audit had usable timestamps for 28 of 71
-eligible posts.
+Historical follower membership, complete participation cohorts, and expanded recommendation outcome
+reporting remain open. The Publishing experiments increment records one timing or cadence change and
+a covered, immutable baseline before the creator opens queue settings. The 95% timing target, field
+mobile percentiles, and native screen-reader completion also remain open. The browser viewport
+checks confirm layout at one width. The last production timing audit had usable timestamps for 28 of
+71 eligible posts.
 
 Release each increment directly to all eligible users. Start collecting work-by-day measurements,
 queue assignments and reuse lineage early because lost history may be impossible to reconstruct.

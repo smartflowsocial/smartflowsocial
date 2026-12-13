@@ -88,6 +88,7 @@ model User {
   analyticsPerformanceWeeks AnalyticsPerformanceWeek[]
   analyticsQueuePublications AnalyticsQueuePublication[]
   analyticsPublishingWeeks AnalyticsPublishingWeek[]
+  analyticsPublishingExperiments AnalyticsPublishingExperiment[]
   analyticsHistoryCorrections AnalyticsHistoryCorrection[]
   analyticsWeeklyDismissals AnalyticsWeeklyDismissal[]
   analyticsFindingPreferences AnalyticsFindingPreference[]
@@ -1828,6 +1829,31 @@ model AnalyticsQueuePublication {
 
   @@id([userId, eventId])
   @@index([userId, publishedAt, eventId])
+}
+
+model AnalyticsPublishingExperiment {
+  id            String    @id @default(cuid())
+  userId        String
+  pubkey        String
+  queueId       String
+  queueName     String
+  timezone      String
+  mode          String
+  format        String
+  metric        String
+  slot          Int
+  target        Int
+  baselineStart DateTime
+  baselineEnd   DateTime
+  baseline      Json
+  startsAt      DateTime
+  endsAt        DateTime
+  reviewAt      DateTime
+  cancelledAt   DateTime?
+  createdAt     DateTime  @default(now())
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, pubkey, reviewAt])
 }
 
 model AnalyticsPublishingWeek {

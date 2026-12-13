@@ -26,6 +26,7 @@ import {
 } from "~/features/analytics/AnalyticsNavigation";
 import { AnalyticsPatternsPage } from "~/features/analytics/AnalyticsPatternsPage";
 import { AnalyticsPollsPage } from "~/features/analytics/AnalyticsPollsPage";
+import { AnalyticsPublishingExperimentsPage } from "~/features/analytics/AnalyticsPublishingExperimentsPage";
 import { AnalyticsPublishingHistoryPage } from "~/features/analytics/AnalyticsPublishingHistoryPage";
 import { AnalyticsPublishingPage } from "~/features/analytics/AnalyticsPublishingPage";
 import { AnalyticsRelayReportPage } from "~/features/analytics/AnalyticsRelayReportPage";
@@ -44,6 +45,11 @@ import { loadConversationActivity } from "~/features/analytics/conversations-act
 import { clearAnalyticsHistory } from "~/features/analytics/data/clear-history.server";
 import { loadAnalyticsHistory } from "~/features/analytics/data/history.server";
 import { changeOpportunityPreference } from "~/features/analytics/data/opportunity-preferences.server";
+import {
+  cancelPublishingExperiment,
+  loadPublishingExperiments,
+  savePublishingExperiment,
+} from "~/features/analytics/data/publishing-experiments.server";
 import { loadEngagementCalendar } from "~/features/analytics/engagement-calendar.server";
 import { loadFollowerActivity } from "~/features/analytics/follower-activity.server";
 import { loadFollowerTrends } from "~/features/analytics/follower-trends.server";
@@ -118,6 +124,7 @@ export async function loader({ request, url }: LoaderFunctionArgs) {
     polls: null,
     publishing: null,
     publishingHistory: null,
+    experiments: null,
     relayReport: null,
     basic: null,
     weekly: null,
@@ -305,34 +312,44 @@ export async function loader({ request, url }: LoaderFunctionArgs) {
       polls: await loadAnalyticsPolls(account.pubkey, search),
     };
   }
-  if (view === "publishing") {
-    return {
-      ...paidViews,
-      publishing: await loadPublishingAnalytics(
-        userId,
-        account.timezone,
-        url.searchParams,
-        now,
-        account.pubkey
-      ),
-    };
-  }
-  if (view === "publishing-history") {
-    return {
-      ...paidViews,
-      publishingHistory: await loadPublishingHistory(
-        userId,
-        account,
-        search,
-        now
-      ),
-    };
-  }
-  if (view === "relay-report") {
-    return {
-      ...paidViews,
-      relayReport: await loadRelayReport(userId, account, search, now),
-    };
+  switch (view) {
+    case "publishing":
+      return {
+        ...paidViews,
+        publishing: await loadPublishingAnalytics(
+          userId,
+          account.timezone,
+          search,
+          now,
+          account.pubkey
+        ),
+      };
+    case "publishing-history":
+      return {
+        ...paidViews,
+        publishingHistory: await loadPublishingHistory(
+          userId,
+          account,
+          search,
+          now
+        ),
+      };
+    case "experiments":
+      return {
+        ...paidViews,
+        experiments: await loadPublishingExperiments(
+          userId,
+          account.pubkey,
+          range.timezone,
+          search,
+          now
+        ),
+      };
+    case "relay-report":
+      return {
+        ...paidViews,
+        relayReport: await loadRelayReport(userId, account, search, now),
+      };
   }
   if (!selected && view !== "content" && view !== "recycle") {
     return {
@@ -388,6 +405,31 @@ export const action = withCSRFProtection(
       throw new Response("Paid Analytics required", { status: 403 });
     const form = await request.formData();
     const intent = form.get("intent");
+    if (intent === "save-experiment" || intent === "cancel-experiment") {
+      const base = "/dashboard/analytics?view=experiments";
+      const now = new Date();
+      if (intent === "cancel-experiment") {
+        const id = form.get("id");
+        return typeof id === "string" &&
+          (await cancelPublishingExperiment(userId, account.pubkey, id, now))
+          ? redirect(`${base}&experiment=${encodeURIComponent(id)}`)
+          : Response.json(
+              { experimentStatus: "This experiment cannot be cancelled." },
+              { status: 409 }
+            );
+      }
+      const timezone = weeklyWindow(account.timezone, now).timezone;
+      const result = await savePublishingExperiment(
+        userId,
+        account.pubkey,
+        timezone,
+        form,
+        now
+      );
+      return "id" in result
+        ? redirect(`${base}&experiment=${encodeURIComponent(result.id)}`)
+        : Response.json({ experimentStatus: result.error }, { status: 409 });
+    }
     if (
       intent === "snooze-opportunity" ||
       intent === "dismiss-opportunity" ||
@@ -485,6 +527,7 @@ export function shouldRevalidate({
 export default function DashboardAnalyticsRoute() {
   const data = useLoaderData<typeof loader>();
   const actionData = useActionData<{
+    experimentStatus?: string;
     recovery?: WeeklyRecovery;
     historyStatus?: string;
   }>();
@@ -492,6 +535,11 @@ export default function DashboardAnalyticsRoute() {
     <AnalyticsHistoryPage
       data={data.history}
       status={actionData?.historyStatus}
+    />
+  ) : data.experiments ? (
+    <AnalyticsPublishingExperimentsPage
+      data={data.experiments}
+      status={actionData?.experimentStatus}
     />
   ) : (
     <AnalyticsView data={data} recovery={actionData?.recovery} />
