@@ -41,7 +41,8 @@ export function AnalyticsFollowerActivityPage({
       )
       .slice(0, 3) ?? [];
   const max = peaks[0]?.active ?? 0;
-  const postingOnly = data?.activity_scope === "posting";
+  const sampled = data?.activity_scope === "posting_sample";
+  const postingOnly = data?.activity_scope === "posting" || sampled;
   return (
     <div className="mx-auto w-full max-w-6xl min-w-0 space-y-5 px-4 py-6">
       <AnalyticsLink
@@ -66,7 +67,7 @@ export function AnalyticsFollowerActivityPage({
       </p>
       {!data ? (
         <p className="text-sm">Follower activity is currently unavailable.</p>
-      ) : data.limited ? (
+      ) : data.limited && !sampled ? (
         <p className="text-sm">
           This follower set exceeds the current measurement limit.
         </p>
@@ -79,8 +80,9 @@ export function AnalyticsFollowerActivityPage({
           <section className="border-border bg-surface space-y-2 rounded-xl border p-4">
             <h2 className="text-h3">Most active measured windows</h2>
             <p className="text-text-secondary text-sm">
-              {number.format(data.followers)} indexed followers at the time of
-              measurement.
+              {sampled
+                ? `Measured a sample of ${number.format(data.sample_size ?? 0)} out of ${data.limited ? "more than 10,000" : number.format(data.followers)} indexed followers.`
+                : `${number.format(data.followers)} indexed followers at the time of measurement.`}
             </p>
             {peaks.length ? (
               <ul className="space-y-2 text-sm tabular-nums">

@@ -227,6 +227,47 @@ export function supportParticipants(
   };
 }
 
+export function rankPublicSupporters(receipts: Receipt[], owner: string) {
+  const people = new Map<
+    string,
+    { actor: string; receipts: number; sats: number; latest: number }
+  >();
+  const seen = new Set<string>();
+  for (const receipt of receipts) {
+    const actor = receipt.public_sender;
+    if (
+      !actor ||
+      actor === owner ||
+      seen.has(receipt.id) ||
+      receipt.sats <= 0 ||
+      receipt.target === "unknown" ||
+      (receipt.target === "work" && !receipt.target_id)
+    )
+      continue;
+    seen.add(receipt.id);
+    const person = people.get(actor) ?? {
+      actor,
+      receipts: 0,
+      sats: 0,
+      latest: 0,
+    };
+    person.receipts++;
+    person.sats += receipt.sats;
+    person.latest = Math.max(person.latest, receipt.at);
+    people.set(actor, person);
+  }
+  return [...people.values()]
+    .sort(
+      (a, b) =>
+        b.sats - a.sats ||
+        b.receipts - a.receipts ||
+        b.latest - a.latest ||
+        a.actor.localeCompare(b.actor)
+    )
+    .slice(0, 10)
+    .map(({ actor, receipts, sats }) => ({ actor, receipts, sats }));
+}
+
 export type SupportRank = "sats" | "receipts" | "supporters" | "returning";
 
 export function supportByWork(

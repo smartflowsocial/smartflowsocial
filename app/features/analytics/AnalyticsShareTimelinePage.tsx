@@ -10,6 +10,14 @@ import { shareWindows, type ShareWindow } from "./share-window";
 
 const count = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
 
+function countWithUnit(
+  value: number,
+  singular: string,
+  plural = `${singular}s`
+) {
+  return `${count.format(value)} ${value === 1 ? singular : plural}`;
+}
+
 function ShareComparison({
   event,
   share,
@@ -141,10 +149,10 @@ export function AnalyticsShareTimelinePage({
         <ol className="space-y-3">
           {data.items.map((item) => {
             const types = [
-              item.replies && `${count.format(item.replies)} replies`,
-              item.reactions && `${count.format(item.reactions)} reactions`,
-              item.reposts && `${count.format(item.reposts)} reposts`,
-              item.zaps && `${count.format(item.zaps)} zaps`,
+              item.replies && countWithUnit(item.replies, "reply", "replies"),
+              item.reactions && countWithUnit(item.reactions, "reaction"),
+              item.reposts && countWithUnit(item.reposts, "repost"),
+              item.zaps && countWithUnit(item.zaps, "zap"),
             ].filter(Boolean);
             return (
               <li
@@ -185,7 +193,7 @@ export function AnalyticsShareTimelinePage({
                     <dd className="text-sm">
                       {item.interactions === null
                         ? "Unavailable"
-                        : `${count.format(item.interactions)} interactions from ${count.format(item.accounts ?? 0)} accounts recorded`}
+                        : `${countWithUnit(item.interactions, "interaction")} from ${countWithUnit(item.accounts ?? 0, "account")} recorded`}
                     </dd>
                   </div>
                   <div>
@@ -195,7 +203,7 @@ export function AnalyticsShareTimelinePage({
                     <dd className="text-sm">
                       {item.followers === null
                         ? "Unavailable"
-                        : `${count.format(item.followers)} follow gains recorded`}
+                        : `${countWithUnit(item.followers, "follow gain")} recorded`}
                     </dd>
                   </div>
                 </dl>
