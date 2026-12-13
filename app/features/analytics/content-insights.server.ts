@@ -87,7 +87,11 @@ const editGoal = z.object({
   metric: z.enum(["replies", "reactions", "reposts", "zaps", "sats"]),
 });
 
-export async function createAnalyticsFollowUp(userId: string, form: FormData) {
+export async function createAnalyticsFollowUp(
+  userId: string,
+  pubkey: string,
+  form: FormData
+) {
   const request = editGoal.safeParse({
     event: form.get("event"),
     hours: form.get("hours") ?? "24",
@@ -110,7 +114,14 @@ export async function createAnalyticsFollowUp(userId: string, form: FormData) {
     draft.set("includeHashtagsInNoteBody", "false");
     ({ draftId } = await persistShortDraft(userId, draft));
   }
-  await linkAnalyticsDraft(userId, draftId, event, Number(hours), metric);
+  await linkAnalyticsDraft(
+    userId,
+    pubkey,
+    draftId,
+    event,
+    Number(hours),
+    metric
+  );
   return { draftId };
 }
 

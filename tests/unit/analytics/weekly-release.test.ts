@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { pruneMobileVitals } from "~/features/analytics/data/analytics-quality.server";
 import { listTrackedContentPreviews } from "~/features/analytics/data/content-catalog.server";
+import { captureFollowerActivitySnapshot } from "~/features/analytics/data/follower-activity-archive.server";
 import { listWeeklyArchives } from "~/features/analytics/data/weekly-archive.server";
 import {
   claimWeeklyAnalytics,
@@ -58,6 +59,9 @@ vi.mock("~/features/analytics/weekly-performance.server", () => ({
 }));
 vi.mock("~/features/analytics/data/content-catalog.server", () => ({
   listTrackedContentPreviews: vi.fn(),
+}));
+vi.mock("~/features/analytics/data/follower-activity-archive.server", () => ({
+  captureFollowerActivitySnapshot: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock("~/features/analytics/data/follower-history.server", () => ({
   pruneFollowerHistory: vi.fn(),
@@ -698,6 +702,12 @@ describe("retained analytics release paths", () => {
       evidence: retained,
     });
     await sweepWeeklyAnalytics(now);
+    expect(captureFollowerActivitySnapshot).toHaveBeenCalledWith(
+      "user",
+      pubkey,
+      expect.objectContaining({ start: current.start }),
+      expect.any(Date)
+    );
     expect(recoverWeeklyHistory).toHaveBeenCalledWith(
       "user",
       pubkey,

@@ -39,6 +39,10 @@ import {
   notesBackfillComplete,
 } from "./data/post-analytics-store.server";
 import { originalNoteQueue } from "./data/queue-cohort.server";
+import {
+  loadWorkActivityHistory,
+  type WorkActivityHistory,
+} from "./data/work-activity.server";
 import { summarizeFollowUp } from "./follow-up-outcomes";
 import type { Milestone } from "./milestones";
 import { latestAgeCheckpoints } from "./post-age";
@@ -103,6 +107,7 @@ export interface PostAnalyticsPageData {
     firstCanonicalSnapshotAt: string | null;
     reactions: Awaited<ReturnType<typeof readContentReactionBreakdown>>;
     publicBookmarks?: Awaited<ReturnType<typeof readAnalyticsPublicBookmarks>>;
+    workActivity?: WorkActivityHistory | null;
     milestones: Milestone[];
     postAge: Awaited<ReturnType<typeof readContentPostAge>>;
     canRecycle: boolean;
@@ -263,30 +268,40 @@ export async function loadPostAnalyticsPage(args: {
   let history: PostAnalyticsPageData["history"] = null;
   if (selected) {
     const latest = noteView(selected, latestById.get(selected.nostrEventId));
-    const [points, distribution, age, linked, reactions, publicBookmarks] =
-      await Promise.all([
-        listPerformanceObservations(args.userId, selected.nostrEventId),
-        readContentDistribution(args.userId, selected.nostrEventId),
-        loadAgeHistory(
-          args.userId,
-          args.pubkey,
-          selected,
-          args.collectionActive
-        ),
-        listAnalyticsFollowUps(args.userId, selected.nostrEventId),
-        args.collectionActive && latest.status !== "missing"
-          ? readContentReactionBreakdown(
-              selected.nostrEventId,
-              latest.countSource === "NOSTRMASH" &&
-                latest.counts?.reactions === 0
-            )
-          : null,
-        args.collectionActive &&
-        (selected.kind === 1 || selected.kind === 30023) &&
-        latest.status !== "missing"
-          ? readAnalyticsPublicBookmarks(selected.nostrEventId)
-          : null,
-      ]);
+    const [
+      points,
+      distribution,
+      age,
+      linked,
+      reactions,
+      publicBookmarks,
+      workActivity,
+    ] = await Promise.all([
+      listPerformanceObservations(args.userId, selected.nostrEventId),
+      readContentDistribution(args.userId, selected.nostrEventId),
+      loadAgeHistory(args.userId, args.pubkey, selected, args.collectionActive),
+      listAnalyticsFollowUps(args.userId, selected.nostrEventId),
+      args.collectionActive && latest.status !== "missing"
+        ? readContentReactionBreakdown(
+            selected.nostrEventId,
+            latest.countSource === "NOSTRMASH" && latest.counts?.reactions === 0
+          )
+        : null,
+      args.collectionActive &&
+      (selected.kind === 1 || selected.kind === 30023) &&
+      latest.status !== "missing"
+        ? readAnalyticsPublicBookmarks(selected.nostrEventId)
+        : null,
+      args.pubkey && (selected.kind === 1 || selected.kind === 30023)
+        ? loadWorkActivityHistory(
+            { userId: args.userId, pubkey: args.pubkey },
+            selected.nostrEventId,
+            args.timezone ?? null,
+            filters,
+            new Date()
+          )
+        : null,
+    ]);
     const linkedIds = linked.flatMap((post) =>
       post.currentState === "PUBLISHED" && post.nostrEventId
         ? [post.nostrEventId]
@@ -316,6 +331,7 @@ export async function loadPostAnalyticsPage(args: {
       ),
       reactions,
       publicBookmarks,
+      workActivity,
       ...age,
       canRecycle: selected.post?.isRecyclable === true,
       canCompareQueue:

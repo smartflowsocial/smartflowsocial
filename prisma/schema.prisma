@@ -86,6 +86,7 @@ model User {
   analyticsContentCheckpoints AnalyticsContentCheckpoint[]
   analyticsEngagementDays AnalyticsEngagementDay[]
   analyticsPerformanceWeeks AnalyticsPerformanceWeek[]
+  analyticsWorkActivityDays AnalyticsWorkActivityDay[]
   analyticsQueuePublications AnalyticsQueuePublication[]
   analyticsPublishingWeeks AnalyticsPublishingWeek[]
   analyticsPublishingExperiments AnalyticsPublishingExperiment[]
@@ -93,6 +94,7 @@ model User {
   analyticsWeeklyDismissals AnalyticsWeeklyDismissal[]
   analyticsFindingPreferences AnalyticsFindingPreference[]
   analyticsFollowerObservations AnalyticsFollowerObservation[]
+  analyticsFollowerActivityArchives AnalyticsFollowerActivityArchive[]
   analyticsFollowUps AnalyticsFollowUp[]
   analyticsOpportunityPreferences AnalyticsOpportunityPreference[]
   hashTagPresets HashTagPreset[]
@@ -1817,6 +1819,41 @@ model AnalyticsPerformanceWeek {
   @@index([detailed, endAt])
 }
 
+model AnalyticsWorkActivityDay {
+  userId      String
+  pubkey      String
+  startAt     DateTime
+  endAt       DateTime
+  timezone    String
+  coverage    String
+  targets     Int
+  relays      String[]
+  digest      String
+  capturedAt  DateTime
+  correctedAt DateTime?
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  works       AnalyticsWorkActivity[]
+
+  @@id([userId, pubkey, startAt, endAt])
+}
+
+model AnalyticsWorkActivity {
+  userId      String
+  pubkey      String
+  startAt     DateTime
+  endAt       DateTime
+  eventId     String
+  kind        Int
+  publishedAt DateTime
+  replies     BigInt
+  reactions   BigInt
+  reposts     BigInt
+  day         AnalyticsWorkActivityDay @relation(fields: [userId, pubkey, startAt, endAt], references: [userId, pubkey, startAt, endAt], onDelete: Cascade)
+
+  @@id([userId, pubkey, startAt, endAt, eventId])
+  @@index([userId, pubkey, eventId, startAt])
+}
+
 model AnalyticsQueuePublication {
   userId      String
   eventId     String
@@ -1952,6 +1989,20 @@ model AnalyticsFollowerObservation {
   @@index([day])
 }
 
+model AnalyticsFollowerActivityArchive {
+  id         String @id @default(cuid())
+  userId     String
+  pubkey     String
+  timezone   String
+  windowEnd  DateTime
+  observedAt DateTime
+  projection Json
+  user       User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, pubkey, timezone, windowEnd], map: "AnalyticsFollowerActivityArchive_scope_key")
+  @@index([userId, pubkey, id])
+}
+
 model AnalyticsOpportunityPreference {
   userId       String
   pubkey       String
@@ -1966,6 +2017,7 @@ model AnalyticsOpportunityPreference {
 model AnalyticsFollowUp {
   draftId       String @id
   userId        String
+  pubkey        String?
   sourceEventId String
   goalHours     Int
   goalMetric    String
