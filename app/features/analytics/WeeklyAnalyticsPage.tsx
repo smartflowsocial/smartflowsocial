@@ -274,6 +274,78 @@ const findingReasons: Record<WeeklyReviewView["findingReason"], string> = {
   none: "The review uses indexed activity from the selected week.",
 };
 
+function findingSummary(finding: Activity) {
+  if (finding.family === "support") {
+    return {
+      label: `${measure(finding.sats, "sat")} from ${measure(finding.events, "zap receipt")}`,
+      context: "Support across your account",
+    };
+  }
+  const preview = buildContentPreview(1, finding.name);
+  return {
+    label: `${measure(finding.accounts, "account")} · ${measure(finding.events, replyNoun, repliesNoun)}`,
+    context: preview.caption || preview.label,
+  };
+}
+
+function FindingPreference({ data }: { data: WeeklyReviewView }) {
+  const fetcher = useFetcher<{ ok: boolean }>();
+  const confirmation = useRef<HTMLParagraphElement>(null);
+  const saved = fetcher.data?.ok;
+  useEffect(() => {
+    if (saved) confirmation.current?.focus();
+  }, [saved]);
+  const [first, second] = data.comparison?.choices ?? [];
+  if (!first || !second || !data.snapshot) return null;
+  if (saved || data.comparison?.answered) {
+    return (
+      <p className="mt-3" ref={confirmation} tabIndex={-1} role="status">
+        Preference saved for this week.
+      </p>
+    );
+  }
+  return (
+    <fetcher.Form method="post" action={ANALYTICS_PATH} className="mt-3">
+      <input type="hidden" name="intent" value="finding-preference" />
+      <input type="hidden" name="review" value={data.snapshot} />
+      <input type="hidden" name="focus" value={data.focus} />
+      <input type="hidden" name="first" value={first.id} />
+      <input type="hidden" name="second" value={second.id} />
+      <fieldset
+        disabled={fetcher.state !== "idle"}
+        className="grid min-w-0 gap-2"
+      >
+        <legend className="text-text mb-2 font-medium">
+          Which activity would you rather see first?
+        </legend>
+        {[first, second].map((finding) => {
+          const { label, context } = findingSummary(finding);
+          return (
+            <Button
+              key={finding.id}
+              type="submit"
+              variant="outline"
+              name="choice"
+              value={finding.id}
+              className="h-auto min-h-11 w-full min-w-0 flex-col items-start gap-1 px-3 py-2 text-start break-words whitespace-normal"
+            >
+              <span>{label}</span>
+              <span className="text-muted line-clamp-2 w-full font-normal wrap-anywhere">
+                {context}
+              </span>
+            </Button>
+          );
+        })}
+      </fieldset>
+      {fetcher.data?.ok === false ? (
+        <p role="status" className="mt-2">
+          Couldn’t save your preference. Reopen this week and try again.
+        </p>
+      ) : null}
+    </fetcher.Form>
+  );
+}
+
 function LeadInsight({
   data,
   lead,
@@ -321,8 +393,16 @@ function LeadInsight({
         </AnalyticsLink>
         <ReviewSource data={data} />
         <details className="text-muted text-sm">
-          <summary className="focus-ring w-fit py-2">Why this finding?</summary>
+          <summary className="focus-ring w-fit cursor-pointer py-3.5">
+            Why this finding?
+          </summary>
           <p>{findingReasons[data.findingReason]}</p>
+          {data.comparison ? (
+            <FindingPreference
+              key={`${data.snapshot ?? ""}:${data.focus}`}
+              data={data}
+            />
+          ) : null}
         </details>
       </div>
       <ReviewChart
@@ -1084,6 +1164,17 @@ function WeeklyReviewStatus({ data }: { data: WeeklyReviewView }) {
             : "Open Conversations or Support to inspect the week."}
       </p>
       <ReviewSource data={data} />
+      {data.lastFinding ? (
+        <Link
+          className="text-link focus-ring mt-2 inline-flex min-h-11 w-fit flex-wrap items-center gap-x-1.5 text-sm wrap-anywhere"
+          to={`${ANALYTICS_PATH}?review=${data.lastFinding.id}`}
+        >
+          Last standout ·{" "}
+          {data.lastFinding.family === "support" ? "Support" : "Conversations"}{" "}
+          · {data.lastFinding.label}
+          <ArrowRight size={14} aria-hidden />
+        </Link>
+      ) : null}
     </section>
   );
 }

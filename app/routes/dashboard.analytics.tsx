@@ -386,7 +386,8 @@ export function shouldRevalidate({
   return intent === "exposure" ||
     intent === "evidence" ||
     intent === "useful" ||
-    intent === "irrelevant"
+    intent === "irrelevant" ||
+    intent === "finding-preference"
     ? false
     : defaultShouldRevalidate;
 }

@@ -16,6 +16,7 @@ import {
 import {
   collectTrackedSnapshot,
   collectUserPostAnalytics,
+  prefetchCanonicalSnapshots,
   runPostAnalyticsSweep,
   type AnalyticsDirectory,
 } from "~/features/analytics/sweep";
@@ -49,6 +50,7 @@ vi.mock("~/features/analytics/post-parity.server", () => ({
 vi.mock("~/features/analytics/sweep", () => ({
   collectTrackedSnapshot: vi.fn(),
   collectUserPostAnalytics: vi.fn(),
+  prefetchCanonicalSnapshots: vi.fn(),
   runPostAnalyticsSweep: vi.fn(),
 }));
 vi.mock("~/features/payments/subscriptions.server", () => ({
@@ -230,6 +232,10 @@ describe("post analytics entry points", () => {
       { ...note, userId: "paused", nostrEventId: "b".repeat(64) },
     ]);
     paid.mockImplementation(async (id) => id === "active");
+    const snapshot = { status: "missing" } as const;
+    vi.mocked(prefetchCanonicalSnapshots).mockResolvedValueOnce(
+      new Map([[note.nostrEventId, snapshot]])
+    );
     const retryBefore = new Date(+now - 270_000);
     await runRecentPostAnalyticsSweep(now);
     expect(listRecentUncollectedPublications).toHaveBeenCalledWith(
@@ -238,6 +244,11 @@ describe("post analytics entry points", () => {
       8
     );
     expect(indexRecentPublications).toHaveBeenCalledExactlyOnceWith([note]);
+    expect(prefetchCanonicalSnapshots).toHaveBeenCalledExactlyOnceWith(
+      fixtures.source,
+      [note],
+      4
+    );
     expect(collectTrackedSnapshot).toHaveBeenCalledExactlyOnceWith(
       fixtures.source,
       fixtures.directory,
@@ -247,7 +258,9 @@ describe("post analytics entry points", () => {
         postId: note.postId,
       },
       now,
-      retryBefore
+      retryBefore,
+      undefined,
+      snapshot
     );
   });
 

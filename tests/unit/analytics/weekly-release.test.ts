@@ -72,6 +72,8 @@ vi.mock("~/features/analytics/data/weekly-review-store.server", () => ({
   requestWeeklyAnalytics: vi.fn(),
   restoreWeeklyDismissals: vi.fn(),
   saveAnalyticsFocus: vi.fn(),
+  savedFindingPreference: vi.fn().mockResolvedValue(false),
+  saveFindingPreference: vi.fn(),
   saveWeeklyReview: vi.fn(),
   storeWeeklyFinding: vi.fn().mockResolvedValue({ count: 1 }),
 }));
@@ -338,6 +340,39 @@ describe("retained analytics release paths", () => {
     expect(historical.lead?.sats).toBe(123);
     expect(historical.findingReason).toBe("focus");
     expect(storeWeeklyFinding).toHaveBeenCalledTimes(1);
+  });
+
+  it("links a quiet week to the latest earlier saved standout", async () => {
+    const [prior] = earlierWeeklyWindows(current, 1);
+    if (!prior) throw new Error("expected an earlier week");
+    const revision = "d".repeat(64);
+    vi.mocked(listPreviousWeeklyReviews).mockResolvedValue([
+      {
+        id: "earlier-standout",
+        timezone: prior.timezone,
+        endAt: new Date(prior.end * 1000),
+        revision,
+        findingDecision: {
+          revision,
+          rule: 1,
+          focus: "support",
+          reason: "focus",
+          ranked: ["support"],
+          recency: "support",
+          hasHidden: false,
+        },
+      },
+    ]);
+    await expect(
+      loadWeeklyReview("user", account, new URLSearchParams(), now)
+    ).resolves.toMatchObject({
+      reviewState: "quiet",
+      lastFinding: {
+        id: "earlier-standout",
+        family: "support",
+        label: prior.label,
+      },
+    });
   });
 
   it("dates changes to comparable totals and suppresses a weaker indexed result", async () => {
