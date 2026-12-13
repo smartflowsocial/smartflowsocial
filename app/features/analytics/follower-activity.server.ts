@@ -11,8 +11,9 @@ const response = z.object({
   followers: z.int().nonnegative(),
   limited: z.boolean(),
   activity_scope: z
-    .enum(["public_activity", "posting"])
+    .enum(["public_activity", "posting", "posting_sample"])
     .default("public_activity"),
+  sample_size: z.int().positive().nullish(),
   buckets: z
     .array(
       z.object({
@@ -36,7 +37,10 @@ export async function loadFollowerActivity(pubkey: string, timezone: string) {
   const parsed = response.safeParse(
     result?.status === 200 ? result.body : null
   ).data;
-  return parsed?.pubkey === pubkey && parsed.timezone === timezone
+  return parsed?.pubkey === pubkey &&
+    parsed.timezone === timezone &&
+    (parsed.activity_scope !== "posting_sample" ||
+      (parsed.sample_size != null && parsed.sample_size <= parsed.followers))
     ? parsed
     : null;
 }
