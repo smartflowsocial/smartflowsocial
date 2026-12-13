@@ -1020,6 +1020,15 @@ Read in `app/lib/env.server.ts` and not given their own section above.
 | `CYPRESS`                              | unset                                  | Set by Cypress. Bypasses rate limits during end-to-end tests.                                                                                                                    |
 | `COOLIFY_URL`                          | unset                                  | Used as an allowed origin when `APP_URL` is unset.                                                                                                                               |
 
+### Versioned audience history
+
+`ANALYTICS_VERSIONED_AUDIENCE_ENABLED=true` enables separate versioned audience observation capture
+and its paid history view. It defaults to off.
+
+`ANALYTICS_VERSIONED_AUDIENCE_RETENTION_DAYS` sets the number of UTC days retained for
+`local-audience-v1`. Accepts 366 or more after retention approval. Unset or `0` disables expiry. See
+[analytics operations](../operations/analytics-weekly.md#versioned-local-audience-observations).
+
 ---
 
 ## External Services

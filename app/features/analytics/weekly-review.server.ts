@@ -8,6 +8,7 @@ import { logInfo, logWarning } from "~/lib/error-logger.server";
 import { convertToHex } from "~/lib/nostr-conversion";
 
 import { captureFollowerObservation } from "./audience-history.server";
+import { pruneVersionedAudienceHistory } from "./audience-retention.server";
 import {
   recordWeeklyFindingInteraction,
   recordWeeklyRefresh,
@@ -316,6 +317,7 @@ export async function pruneAnalyticsHistory(now = new Date()) {
     ),
     pruneMobileVitals(now),
     pruneBasicPerformance(new Date(+now - RETENTION_MS)),
+    pruneVersionedAudienceHistory(now),
   ]);
 }
 

@@ -355,8 +355,10 @@ needed for Phase 1 availability.
 `ANALYTICS_VERSIONED_AUDIENCE_ENABLED=true` is a staging capture flag. It makes one bounded request
 to the native `/api/v1/profiles/{pubkey}/audience` route during an existing paid analytics history
 check. Apply the additive audience observation migration before deployment. Keep the flag off in
-production until the backend route, capacity and customer data policy are approved. The staging
-series has no customer UI or ranking impact.
+production until the backend route, capacity and customer data policy are approved. With the flag
+on, the paid Follower trends page adds a separate audience history table for the selected dates. It
+shows observed and qualified counts and their gap statuses independently. Legacy history and scoring
+keep their original definitions.
 
 The history export adds a separate audience record with provider version `local-audience-v1`, an
 observation check time, and independent observed and qualified evidence states. A ready count may be
@@ -366,11 +368,47 @@ supplied. A native route failure creates an explicit unavailable record in the v
 Existing legacy counts continue under their own definition.
 
 Each account has at most one row per version and UTC day, using the latest check. The new relation
-stores evidence for that daily check, without individual follower identities. Its primary key
-supports export, account history clearing and deletion. It is included in user export and
-clear-history and cascades on account deletion. Before broader activation, measure daily row growth
-and document its retention budget. Disabling the flag stops capture and hides the versioned table.
-Stored evidence remains exportable.
+stores evidence for that daily check without individual follower identities. It is included in user
+export and clear-history and cascades on account deletion. Disabling capture hides the versioned
+table and stops new observations. Stored evidence remains exportable within its approved retention
+window.
+
+#### Retention and capacity
+
+`ANALYTICS_VERSIONED_AUDIENCE_RETENTION_DAYS` controls expiry for `local-audience-v1` independently
+of the capture flag. Unset or `0` keeps expiry off. Approve an explicit whole number of at least 366
+days before production activation. The minimum covers the longest 365-day local-date view across UTC
+day boundaries. The UTC cutoff retains that many calendar days including today. Other versions and
+legacy follower observations do not share this expiry policy.
+
+Expiry uses the existing post analytics worker sweep. Each sweep selects up to 1,000 oldest eligible
+rows from the `(version, day, userId)` index, skips row locks, and uses a two-second statement
+timeout and 100-millisecond lock timeout. The next sweep checks the same oldest range. No resume
+cursor is required. The sweep honors `POST_ANALYTICS_INTERVAL_MINUTES`. Unset the retention setting
+or set it to `0` to stop expiry. Deleted observations can only be restored from an approved backup.
+Roll back capture separately to stop new writes.
+
+On PostgreSQL 18.7, an isolated fixture of 1,000 accounts across 366 days used 197,279,744 bytes for
+366,000 mixed ready, pending and unavailable observations, about 539 bytes per row. The expiry index
+cost 28,377,088 bytes. With only the primary key, the expiry query read and sorted 31,000 expired
+candidates before claiming 1,000. With the expiry index it read the first 1,000 candidates directly.
+Five indexed deletes of 1,000 rows took 3.09–3.37 ms and generated 108,000–111,416 bytes of
+statement WAL. A 1,000-row insert generated 483,764 bytes of statement WAL and a same-day update of
+1,000 rows generated 591,544 bytes. These synthetic measurements exclude production concurrency,
+vacuum work, and WAL retention.
+
+Successful paid background history checks generate at most one new row per distinct checked account
+each UTC day. Repeated checks can update that row. A full daily capture over 366 days is about 188
+MiB for 1,000 eligible accounts, 1.84 GiB for 10,000, and 18.37 GiB for 100,000 at the measured
+footprint, before operational headroom. Collect only aggregate active check counts and compare
+actual days with observations, update churn, table and index size, WAL, and vacuum against this
+model before activating.
+
+At the default hourly cadence a single worker can attempt at most 24,000 deletions per day. A full
+batch in the `Versioned audience history expired` log prompts an expiry backlog check. Confirm
+actual expiry throughput exceeds daily insertions after accounting for locks, missed sweeps and
+backlog. An approved retention horizon and bounded expiry capacity are required before opening
+capture to a larger cohort. Keep capture off if retention cannot keep pace.
 
 Counts and daily differences describe the locally indexed graph. These observations contain no
 relationship transition, coverage expansion or trust requalification classification. Do not mix the

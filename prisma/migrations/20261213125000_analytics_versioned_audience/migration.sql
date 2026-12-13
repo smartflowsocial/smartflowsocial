@@ -12,3 +12,6 @@ CREATE TABLE "AnalyticsAudienceObservation" (
 ALTER TABLE "AnalyticsAudienceObservation"
     ADD CONSTRAINT "AnalyticsAudienceObservation_userId_fkey"
     FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+CREATE INDEX "AnalyticsAudienceObservation_version_day_userId_idx"
+    ON "AnalyticsAudienceObservation"("version", "day", "userId");
