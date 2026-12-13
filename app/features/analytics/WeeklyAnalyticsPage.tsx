@@ -1094,7 +1094,13 @@ function TopRepliers({ data }: { data: WeeklyReviewView }) {
   );
 }
 
-function AudiencePage({ data }: { data: WeeklyReviewView }) {
+function AudiencePage({
+  data,
+  topAccountsAvailable,
+}: {
+  data: WeeklyReviewView;
+  topAccountsAvailable?: boolean;
+}) {
   return (
     <section className="space-y-4">
       <AnalyticsLink
@@ -1108,6 +1114,15 @@ function AudiencePage({ data }: { data: WeeklyReviewView }) {
       <IndexedFollowers data={data} />
       <ParticipationLookback data={data} view="audience" />
       <CombinedParticipation data={data} />
+      {topAccountsAvailable ? (
+        <AnalyticsLink
+          to={`${ANALYTICS_PATH}?view=accounts`}
+          className="text-link focus-ring inline-flex min-h-11 items-center gap-2 text-sm"
+          restoreFocusOnBack="audience-top-accounts"
+        >
+          Top accounts <ArrowRight size={16} aria-hidden />
+        </AnalyticsLink>
+      ) : null}
       <TopRepliers key={data.window.start} data={data} />
       <AnalyticsLink
         to={`${ANALYTICS_PATH}?view=follower-activity`}
@@ -1320,7 +1335,13 @@ function WeeklyReviewStatus({ data }: { data: WeeklyReviewView }) {
   );
 }
 
-export function WeeklyAnalyticsPage({ data }: { data: WeeklyReviewView }) {
+export function WeeklyAnalyticsPage({
+  data,
+  topAccountsAvailable,
+}: {
+  data: WeeklyReviewView;
+  topAccountsAvailable?: boolean;
+}) {
   const undo = useFetcher();
   const [evidenceOpen, setEvidenceOpen] = useState(false);
   return (
@@ -1333,7 +1354,7 @@ export function WeeklyAnalyticsPage({ data }: { data: WeeklyReviewView }) {
         subtitle={`Weekly review · ${data.window.label} · ${data.window.timezone}`}
       />
       {data.detail === "audience" ? (
-        <AudiencePage data={data} />
+        <AudiencePage data={data} topAccountsAvailable={topAccountsAvailable} />
       ) : data.detail ? (
         <WeeklyEvidencePage data={data} section={data.detail} />
       ) : (
