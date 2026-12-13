@@ -5,6 +5,7 @@ import { cn } from "~/lib/utils";
 
 import { AnalyticsLink } from "./AnalyticsNavigation";
 import { buildContentPreview } from "./content-preview";
+import { PerformanceWorkComparison } from "./PerformanceWorkComparison";
 import {
   performanceMetrics,
   performanceValue,
@@ -413,6 +414,13 @@ export function AnalyticsPerformanceOverview({
               );
             })}
           </ul>
+          {paid && leaders.length >= 2 ? (
+            <PerformanceWorkComparison
+              key={`${window.start}-${displayedMetric}-${leaders.map(({ id }) => id).join(",")}`}
+              works={leaders}
+              confirmed={displayRank}
+            />
+          ) : null}
         </section>
       ) : null}
       {data ? (
