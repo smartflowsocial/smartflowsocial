@@ -17,12 +17,12 @@ export async function loader({ request }: LoaderFunctionArgs) {
     return jsonResponse({ error: "Missing savedAudienceId" }, { status: 400 });
   }
 
-  const { pubkeys, fetchFailed, notFound } =
+  const { pubkeys, fetchFailed, notFound, verificationMessage } =
     await expandSavedAudienceEligiblePubkeys(userId, id);
 
   if (notFound) {
     return jsonResponse({ error: "Not found" }, { status: 404 });
   }
 
-  return jsonResponse({ pubkeys, fetchFailed });
+  return jsonResponse({ pubkeys, fetchFailed, verificationMessage });
 }

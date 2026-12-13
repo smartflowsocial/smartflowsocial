@@ -83,6 +83,17 @@ When using custom audiences:
 
 ---
 
+A Custom list supports up to 2,000 distinct candidates for eligibility checks. A Mutuals roster
+supports up to 1,000 accounts in the local snapshot. Your plan may allow fewer final recipients. For
+a roster that exceeds the limit, use a smaller Custom list. Follow eligibility uses the current
+evidence in NostrMash’s locally indexed graph. Unresolved checks block sending until the full
+decision can be verified.
+
+When native witness verification is configured, a Custom campaign can resume a partial relationship
+check for up to 30 minutes. Use **Resolve audience** again to continue a pending review. If the send
+step reports pending evidence or a changed audience, resolve and review the current recipients
+before signing again. The campaign sends only after you explicitly finalize a verified batch.
+
 ## Review and Finalize
 
 The review step is your pre-flight safety checkpoint:
@@ -98,7 +109,10 @@ When ready:
 - **Sign and send now** for immediate delivery
 - **Sign and schedule** for future delivery
 
-Delivery only starts after a successful finalize/sign step.
+Delivery only starts after a successful finalize/sign step. Finalization saves the signed batch and
+the dispatch request together. If background dispatch is delayed, check the campaign status. The
+existing finalization request supports up to 500 signed recipients, subject to your plan's lower
+limits.
 
 ---
 

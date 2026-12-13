@@ -1,13 +1,21 @@
 import type { BroadcastAudienceType } from "@prisma/client";
 
 import {
-  getFollowedPubkeysGraph,
-  getFollowerPubkeysGraph,
-  getMutualPubkeysGraph,
-} from "~/features/nostr/social-graph.server";
+  checkAudienceMembership,
+  readLocalAudienceRoster,
+  type RelationshipIssue,
+} from "~/features/nostr/relationship-evidence.server";
 import { nostrAdapter } from "~/lib/nostr-adapter.server";
 
 const HEX64 = /^[0-9a-f]{64}$/i;
+
+interface CustomMembership {
+  present: string[];
+  absent: string[];
+  unknown: string[];
+  issue?: RelationshipIssue;
+  decision?: { asOf: string; startedAt: number };
+}
 
 export function normalizePubkeyInput(line: string): string | null {
   const s = line.trim();
@@ -42,52 +50,81 @@ export async function resolveAudiencePubkeys(input: {
   audienceType: BroadcastAudienceType;
   customLines: string[];
   senderPubkeyHex: string;
+  checkCustom?: (owner: string, keys: string[]) => Promise<CustomMembership>;
 }): Promise<{
   pubkeys: string[];
   invalidCustom: number;
-  /** Custom list: recipients not in your follower graph (counted in invalidCustom). */
   excludedNonFollowers?: number;
-  /** Present for graph-backed audiences; true if cache failed (not “empty graph”). */
-  graphFetchFailed?: boolean;
+  unknownCount: number;
+  evaluatedCount: number;
+  graphFetchFailed: boolean;
+  issue?: RelationshipIssue;
+  decision?: CustomMembership["decision"];
 }> {
+  const owner = input.senderPubkeyHex.toLowerCase();
   if (input.audienceType === "CUSTOM") {
     const { valid, invalid } = parseCustomNpubLines(input.customLines);
-    const { pubkeys: followerPubkeys, fetchFailed } =
-      await getFollowerPubkeysGraph(input.senderPubkeyHex);
-    if (fetchFailed) {
-      return {
-        pubkeys: [],
-        invalidCustom: invalid,
-        excludedNonFollowers: valid.length,
-        graphFetchFailed: true,
-      };
-    }
-    const followerSet = new Set(followerPubkeys.map((p) => p.toLowerCase()));
-    const filtered = valid.filter((p) => followerSet.has(p.toLowerCase()));
-    const excludedNonFollowers = valid.length - filtered.length;
+    const membership: CustomMembership = input.checkCustom
+      ? await input.checkCustom(owner, valid)
+      : await checkAudienceMembership(owner, valid, "incoming");
     return {
-      pubkeys: filtered,
-      invalidCustom: invalid + excludedNonFollowers,
-      excludedNonFollowers,
+      pubkeys: membership.present,
+      invalidCustom: invalid,
+      excludedNonFollowers: membership.absent.length,
+      unknownCount: membership.unknown.length,
+      evaluatedCount: valid.filter((key) => key !== owner).length,
+      graphFetchFailed: membership.unknown.length > 0 || !!membership.issue,
+      ...(membership.issue ? { issue: membership.issue } : {}),
+      ...(membership.decision ? { decision: membership.decision } : {}),
+    };
+  }
+  const direction =
+    input.audienceType === "FOLLOWING"
+      ? "following"
+      : input.audienceType === "FOLLOWERS"
+        ? "followers"
+        : "mutuals";
+  const roster = await readLocalAudienceRoster(owner, direction, "snapshot");
+  if (!roster.complete) {
+    return {
+      pubkeys: roster.pubkeys,
+      invalidCustom: 0,
+      unknownCount: 0,
+      evaluatedCount: 0,
+      graphFetchFailed: true,
+      ...(roster.issue ? { issue: roster.issue } : {}),
+    };
+  }
+  // Verified mutual snapshots validate both directions against one local state.
+  // Refreshes and sends both fetch a new snapshot; preview results are not reused.
+  if (roster.evidence === "verified_relationships") {
+    return {
+      pubkeys: roster.pubkeys,
+      invalidCustom: 0,
+      unknownCount: 0,
+      evaluatedCount: roster.pubkeys.length,
       graphFetchFailed: false,
     };
   }
-  if (input.audienceType === "FOLLOWING") {
-    const { pubkeys, fetchFailed } = await getFollowedPubkeysGraph(
-      input.senderPubkeyHex
-    );
-    return { pubkeys, invalidCustom: 0, graphFetchFailed: fetchFailed };
-  }
-  if (input.audienceType === "FOLLOWERS") {
-    const { pubkeys, fetchFailed } = await getFollowerPubkeysGraph(
-      input.senderPubkeyHex
-    );
-    return { pubkeys, invalidCustom: 0, graphFetchFailed: fetchFailed };
-  }
-  const { pubkeys, fetchFailed } = await getMutualPubkeysGraph(
-    input.senderPubkeyHex
+  const membership = await checkAudienceMembership(
+    owner,
+    roster.pubkeys,
+    direction === "following"
+      ? "outgoing"
+      : direction === "followers"
+        ? "incoming"
+        : "mutual",
+    ...(roster.sourceEventId ? [roster.sourceEventId] : [])
   );
-  return { pubkeys, invalidCustom: 0, graphFetchFailed: fetchFailed };
+  return {
+    pubkeys: membership.present,
+    invalidCustom: 0,
+    unknownCount: membership.unknown.length,
+    evaluatedCount: roster.pubkeys.length,
+    graphFetchFailed:
+      membership.present.length !== roster.pubkeys.length || !!membership.issue,
+    ...(membership.issue ? { issue: membership.issue } : {}),
+  };
 }
 
 export function applySuppressionAndSelf(input: {

@@ -28,6 +28,7 @@ vi.mock("~/lib/env.server", () => ({
 vi.mock("~/infra/outbox/outbox.server", () => ({
   getUnprocessedOutboxEvents: vi.fn(),
   claimOutboxEvent: vi.fn(),
+  deferOutboxEvent: vi.fn(),
   extendOutboxEventLock: vi.fn(),
   markOutboxEventSucceeded: vi.fn(),
   markOutboxEventFailed: vi.fn(),
@@ -53,6 +54,10 @@ vi.mock("~/infra/queue/version-handler.server", () => ({
 
 vi.mock("~/infra/outbox/read-model-worker.server", () => ({
   updateReadModels: vi.fn(),
+}));
+
+vi.mock("~/features/broadcast/broadcast-dispatch.server", () => ({
+  dispatchBroadcastRecipientBatch: vi.fn(),
 }));
 
 vi.mock("~/features/nostr/delete-event.server", () => ({
@@ -97,6 +102,7 @@ vi.mock("~/lib/metrics/performance-metrics.server", () => ({
   recordOutboxEnqueueToProcessLatency: vi.fn(),
 }));
 
+import { dispatchBroadcastRecipientBatch } from "~/features/broadcast/broadcast-dispatch.server";
 import {
   buildPostKind5DeleteDraft,
   buildLongFormKind5DeleteDraft,
@@ -107,6 +113,7 @@ import { processOutboxEvents } from "~/infra/outbox/outbox-worker.server";
 import {
   getUnprocessedOutboxEvents,
   claimOutboxEvent,
+  deferOutboxEvent,
   extendOutboxEventLock,
   markOutboxEventSucceeded,
   markOutboxEventFailed,
@@ -201,6 +208,39 @@ describe("Outbox Worker", () => {
   });
 
   describe("processOutboxEvents", () => {
+    it("does not mark broadcast dispatch complete when its continuation claim is lost", async () => {
+      const event = {
+        id: "broadcast-outbox-1",
+        eventType: "BROADCAST_DISPATCH_REQUESTED",
+        aggregateType: "BroadcastCampaign",
+        aggregateId: "broadcast-1",
+        payload: {},
+        scheduledFor: null,
+        correlationId: null,
+        createdAt: new Date(),
+        attempts: 0,
+      };
+      vi.mocked(getUnprocessedOutboxEvents).mockResolvedValue([
+        event,
+      ] as Awaited<ReturnType<typeof getUnprocessedOutboxEvents>>);
+      vi.mocked(dispatchBroadcastRecipientBatch).mockResolvedValueOnce(true);
+      vi.mocked(deferOutboxEvent).mockResolvedValueOnce(false);
+
+      await expect(processOutboxEvents()).resolves.toEqual({
+        processed: 0,
+        errors: 1,
+      });
+      expect(dispatchBroadcastRecipientBatch).toHaveBeenCalledExactlyOnceWith(
+        "broadcast-1"
+      );
+      expect(deferOutboxEvent).toHaveBeenCalledExactlyOnceWith({
+        eventId: event.id,
+        lockId: "lock-1",
+        nextAttemptAt: ANY_DATE,
+      });
+      expect(markOutboxEventSucceeded).not.toHaveBeenCalled();
+    });
+
     it("should process POST_SCHEDULED event successfully", async () => {
       const mockEvent = {
         id: "event-1",

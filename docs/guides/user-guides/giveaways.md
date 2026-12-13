@@ -259,6 +259,15 @@ instead of a single global winner count. For example:
 
 ---
 
+## Relationship eligibility
+
+The followers-only filter checks whether each participant follows the organizer in NostrMash’s
+locally indexed graph. An old current contact list still counts as evidence. If the result is
+unresolved, the giveaway needs a new check before winners can be locked. An engagement-based
+followers-only filter supports up to 2,000 distinct candidates per decision. Followers and Following
+scopes can check up to 1,000 accounts in one roster. For an oversize or time-limited decision,
+choose a narrower scope.
+
 ## Giveaway Filters
 
 ### Filter by Engagement Type
@@ -500,3 +509,27 @@ A blacklist allows you to exclude specific accounts from giveaway participation.
 ---
 
 **Next:** [Multi-Account Guide](./multi-account.md) → Manage multiple accounts
+
+### Locally verified follower eligibility
+
+The staged resumable check applies to explicit participants in post, queue and period giveaways when
+an operator enables the relationship witness integration. It verifies participant → organizer using
+NostrMash's locally authoritative signed contact list. Publication age alone does not disqualify an
+otherwise current list. Missing evidence, a conflicting newer list, and a backend read failure
+remain unresolved and prevent locking winners.
+
+For a candidate set above 200 accounts, the staged check freezes the participant keys and uses the
+existing worker to verify up to 200 directions per step. The worker advances through missing
+evidence and can resume after a restart. A draft keeps at most 4,000 directed witnesses, with 28
+background steps and a 30-minute expiration. Changing the account set starts a fresh checkpoint. If
+the check runs out of time or attempts, the organizer can narrow the scope and start a new check.
+Follow-graph rosters retain their existing bounded snapshot behavior.
+
+The worker updates evidence only. Preview, redraw and lock still require an explicit action. Refresh
+and retry the action when the evidence is ready.
+
+Lock revalidates the known witness set in one NostrMash statement snapshot. SmartFlowSocial records
+the resulting decision time and candidate-set hash and checks its own preview revision before
+writing. The two services do not share a transaction. The token must remain server-side and must not
+be reused as a backend admin credential. Before enabling the token, apply the separate nullable
+checkpoint-column migration and verify provider capacity and the customer-facing rollout.

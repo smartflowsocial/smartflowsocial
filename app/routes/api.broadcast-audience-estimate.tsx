@@ -1,7 +1,7 @@
 import { type LoaderFunctionArgs } from "react-router";
 
 import { requireUserId } from "~/features/auth/auth.server";
-import { getMutualPubkeysGraph } from "~/features/nostr/social-graph.server";
+import { readLocalAudienceRoster } from "~/features/nostr/relationship-evidence.server";
 import { getUserById } from "~/features/user";
 import { jsonResponse } from "~/lib/http/json-response";
 import { nostrAdapter } from "~/lib/nostr-adapter.server";
@@ -27,10 +27,13 @@ export async function loader({ request, url }: LoaderFunctionArgs) {
     return jsonResponse({ count: null, fetchFailed: true });
   }
 
-  const r = await getMutualPubkeysGraph(hex);
+  const r = await readLocalAudienceRoster(hex, "mutuals", "preview");
 
   return jsonResponse({
-    count: r.pubkeys.length,
-    fetchFailed: r.fetchFailed,
+    count: r.complete ? r.pubkeys.length : null,
+    fetchFailed: !r.complete,
+    complete: r.complete,
+    coverage: r.coverage,
+    consistency: r.consistency,
   });
 }

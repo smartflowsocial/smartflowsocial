@@ -1,6 +1,7 @@
 import { type BroadcastAudienceType } from "@prisma/client";
 
 import { resolveAudiencePubkeys } from "~/features/broadcast/broadcast-resolve.server";
+import { RelationshipEvidencePending } from "~/features/nostr/relationship-evidence.server";
 import { getUserById } from "~/features/user";
 import { prisma } from "~/lib/prisma.server";
 
@@ -138,28 +139,20 @@ export async function refreshSavedAudienceEstimate(
     throw new BroadcastActionError("Invalid account pubkey", "USER");
   }
 
-  let size = 0;
-  if (row.audienceType === "CUSTOM") {
-    const { pubkeys, graphFetchFailed } = await resolveAudiencePubkeys({
-      audienceType: "CUSTOM",
-      customLines: row.customNpubLines,
-      senderPubkeyHex: senderHex.toLowerCase(),
-    });
-    if (graphFetchFailed) {
-      throw new BroadcastActionError(
-        "Could not load your follower list to estimate this audience. Try again in a few minutes.",
-        "GRAPH_CACHE"
-      );
-    }
-    size = pubkeys.length;
-  } else {
-    const { pubkeys } = await resolveAudiencePubkeys({
+  const { pubkeys, graphFetchFailed, issue, unknownCount, evaluatedCount } =
+    await resolveAudiencePubkeys({
       audienceType: row.audienceType,
       customLines: row.customNpubLines,
       senderPubkeyHex: senderHex.toLowerCase(),
     });
-    size = pubkeys.length;
+  if (graphFetchFailed) {
+    throw new BroadcastActionError(
+      new RelationshipEvidencePending(unknownCount, evaluatedCount, issue)
+        .message,
+      "GRAPH_CACHE"
+    );
   }
+  const size = pubkeys.length;
 
   await prisma.broadcastSavedAudience.update({
     where: { id },

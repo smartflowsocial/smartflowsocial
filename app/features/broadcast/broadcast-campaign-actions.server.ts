@@ -10,11 +10,9 @@ import {
   exceedsCap,
 } from "~/features/payments/entitlements/deployment-mode";
 import { getEffectivePlanEntitlements } from "~/features/payments/entitlements/deployment-mode.server";
-import {
-  cancelBroadcastRecipientJob,
-  enqueueBroadcastRecipientJob,
-} from "~/infra/queue";
+import { cancelBroadcastRecipientJob } from "~/infra/queue";
 import { prisma } from "~/lib/prisma.server";
+import { validateSignedEventCryptographically } from "~/lib/validation/nostr-cryptographic.server";
 
 import {
   BroadcastActionError,
@@ -24,7 +22,12 @@ import {
   MSG_FOLLOWERS_AUDIENCE_REMOVED,
   toSignedEventShape,
 } from "./broadcast-actions-shared.server";
-import { resolveRecipientsForCampaign } from "./broadcast-recipients.server";
+import { clearBroadcastAudienceCheckpoint } from "./broadcast-audience-checkpoint-data.server";
+import { broadcastAudienceDecisionLeaseMs } from "./broadcast-audience-checkpoint.server";
+import {
+  readCampaignRecipientSelection,
+  resolveRecipientsForCampaign,
+} from "./broadcast-recipients.server";
 import type {
   CreateBroadcastDraftInput,
   FinalizeBroadcastInput,
@@ -106,6 +109,67 @@ export async function createBroadcastDraft(
     return row.id;
   });
   return { id };
+}
+
+function validateSignedRecipientBatch(
+  campaignId: string,
+  pending: ReadonlyArray<{
+    id: string;
+    campaignId: string;
+    recipientPubkey: string;
+  }>,
+  batches: FinalizeBroadcastInput["recipients"],
+  sessionPubkeyHex: string
+) {
+  if (pending.length !== batches.length) {
+    throw new BroadcastActionError(
+      "Recipient batch must include every pending recipient exactly once",
+      "VALIDATION"
+    );
+  }
+  const remaining = new Map(pending.map((row) => [row.id, row]));
+  const signedEventIds = new Set<string>();
+  return batches.map((batch) => {
+    const row = remaining.get(batch.recipientId);
+    if (row?.campaignId !== campaignId) {
+      throw new BroadcastActionError("Invalid recipient id", "VALIDATION");
+    }
+    remaining.delete(row.id);
+    if (!toSignedEventShape(batch.signedEvent)) {
+      throw new BroadcastActionError("Invalid signed event", "VALIDATION");
+    }
+    const signedEventId = batch.signedEvent.id.toLowerCase();
+    if (signedEventIds.has(signedEventId)) {
+      throw new BroadcastActionError(
+        "Each recipient must have a distinct signed event",
+        "VALIDATION"
+      );
+    }
+    signedEventIds.add(signedEventId);
+    let ev;
+    try {
+      ev = validateSignedEventCryptographically(batch.signedEvent);
+    } catch {
+      throw new BroadcastActionError("Invalid signed event", "VALIDATION");
+    }
+    if (ev.pubkey.toLowerCase() !== sessionPubkeyHex.toLowerCase()) {
+      throw new BroadcastActionError("Signed event pubkey mismatch", "PUBKEY");
+    }
+    if (ev.kind !== 4) {
+      throw new BroadcastActionError(
+        "Only kind 4 DMs supported in V1",
+        "VALIDATION"
+      );
+    }
+    const pTag = ev.tags.find((t) => t[0] === "p");
+    if (pTag?.[1]?.toLowerCase() !== row.recipientPubkey.toLowerCase()) {
+      throw new BroadcastActionError(
+        "DM p tag does not match recipient",
+        "PTAG"
+      );
+    }
+    return { row, ev, batch };
+  });
 }
 
 export async function finalizeBroadcastCampaign(
@@ -190,100 +254,136 @@ export async function finalizeBroadcastCampaign(
   const pendingRecipients = campaign.recipients.filter(
     (r) => r.status === BroadcastRecipientStatus.PENDING
   );
-  if (pendingRecipients.length !== input.recipients.length) {
-    throw new BroadcastActionError(
-      "Recipient batch must include every pending recipient exactly once",
-      "VALIDATION"
-    );
-  }
-  const pendingIds = new Set(pendingRecipients.map((r) => r.id));
-
-  const recipientById = new Map(campaign.recipients.map((r) => [r.id, r]));
+  const validated = validateSignedRecipientBatch(
+    campaign.id,
+    pendingRecipients,
+    input.recipients,
+    sessionPubkeyHex
+  );
   const staggerMs =
     campaign.sendStrategy === "STAGGERED"
       ? 800 + Math.floor(Math.random() * 400)
       : 0;
 
-  let index = 0;
-  for (const batch of input.recipients) {
-    const row = recipientById.get(batch.recipientId);
-    if (row?.campaignId !== campaign.id || !pendingIds.has(batch.recipientId)) {
-      throw new BroadcastActionError("Invalid recipient id", "VALIDATION");
-    }
-    if (!toSignedEventShape(batch.signedEvent)) {
-      throw new BroadcastActionError("Invalid signedEvent shape", "VALIDATION");
-    }
-    const ev = batch.signedEvent;
-    if (ev.pubkey.toLowerCase() !== sessionPubkeyHex.toLowerCase()) {
-      throw new BroadcastActionError("Signed event pubkey mismatch", "PUBKEY");
-    }
-    if (ev.kind !== 4) {
-      throw new BroadcastActionError(
-        "Only kind 4 DMs supported in V1",
-        "VALIDATION"
-      );
-    }
-    const pTag = ev.tags.find((t) => t[0] === "p");
-    const pHex = pTag?.[1]?.toLowerCase();
-    if (pHex !== row.recipientPubkey.toLowerCase()) {
-      throw new BroadcastActionError(
-        "DM p tag does not match recipient",
-        "PTAG"
-      );
-    }
-
-    const publishRelays = batch.publishRelays ?? [];
-
-    await prisma.broadcastRecipient.update({
-      where: { id: row.id },
-      data: {
-        signedEvent: ev as object,
-        giftWraps: batch.giftWraps ? (batch.giftWraps as object[]) : undefined,
-        publishRelays,
-        status: BroadcastRecipientStatus.READY,
-      },
-    });
-
-    const additionalDelayMs = staggerMs * index;
-    index += 1;
-
-    await enqueueBroadcastRecipientJob({
-      campaignId: campaign.id,
-      recipientId: row.id,
-      userId,
-      scheduledForUnix: scheduledUnix,
-      additionalDelayMs,
-    });
-
-    await prisma.broadcastRecipient.update({
-      where: { id: row.id },
-      data: { status: BroadcastRecipientStatus.QUEUED },
-    });
+  if (
+    campaign.audienceType === "FOLLOWERS" ||
+    campaign.audienceType === "FOLLOWING"
+  ) {
+    throw new BroadcastActionError(
+      "Choose Mutuals or an explicit audience before sending this draft.",
+      "AUDIENCE"
+    );
   }
-
+  const selection = await readCampaignRecipientSelection(
+    campaign,
+    sessionPubkeyHex.toLowerCase()
+  );
+  function requireCurrentDecision() {
+    if (
+      selection.decision &&
+      performance.now() >=
+        selection.decision.startedAt + broadcastAudienceDecisionLeaseMs
+    )
+      throw new BroadcastActionError(
+        "The audience check expired before the signed draft could commit. Retry finalization.",
+        "GRAPH_CACHE"
+      );
+  }
+  const current = new Set(selection.included);
+  if (
+    current.size !== pendingRecipients.length ||
+    pendingRecipients.some(
+      (recipient) => !current.has(recipient.recipientPubkey.toLowerCase())
+    )
+  ) {
+    throw new BroadcastActionError(
+      "The locally indexed audience changed. Resolve and review the recipients again before sending.",
+      "GRAPH_CACHE"
+    );
+  }
+  const finalizedAt = new Date();
   const newStatus =
-    scheduledUnix > Math.floor(Date.now() / 1000)
+    scheduledUnix > Math.floor(finalizedAt.getTime() / 1000)
       ? BroadcastCampaignStatus.SCHEDULED
       : BroadcastCampaignStatus.QUEUED;
 
-  await prisma.broadcastCampaign.update({
-    where: { id: campaign.id },
-    data: {
-      status: newStatus,
-      queuedCount: input.recipients.length,
-      startedAt:
-        newStatus === BroadcastCampaignStatus.QUEUED ? new Date() : null,
-    },
+  await prisma.$transaction(async (tx) => {
+    requireCurrentDecision();
+    if (selection.decision) await tx.$executeRaw`SET LOCAL lock_timeout = '1s'`;
+    const updated = await tx.broadcastCampaign.updateMany({
+      where: {
+        id: campaign.id,
+        userId,
+        status: campaign.status,
+        updatedAt: campaign.updatedAt,
+        archivedAt: null,
+      },
+      data: {
+        status: newStatus,
+        queuedCount: validated.length,
+        startedAt:
+          newStatus === BroadcastCampaignStatus.QUEUED ? finalizedAt : null,
+      },
+    });
+    if (updated.count !== 1) {
+      throw new BroadcastActionError(
+        "The draft changed while checking the audience. Review and sign the current draft again.",
+        "GRAPH_CACHE"
+      );
+    }
+    for (const [index, { row, ev, batch }] of validated.entries()) {
+      const prepared = await tx.broadcastRecipient.updateMany({
+        where: {
+          id: row.id,
+          campaignId: campaign.id,
+          status: BroadcastRecipientStatus.PENDING,
+        },
+        data: {
+          signedEvent: ev as object,
+          giftWraps: batch.giftWraps
+            ? (batch.giftWraps as object[])
+            : undefined,
+          publishRelays: batch.publishRelays ?? [],
+          staggerDelayMs: staggerMs * index,
+          status: BroadcastRecipientStatus.READY,
+        },
+      });
+      if (prepared.count !== 1) {
+        throw new BroadcastActionError(
+          "The signed recipients changed",
+          "STATE"
+        );
+      }
+    }
+    if (campaign.audienceType === "CUSTOM")
+      await clearBroadcastAudienceCheckpoint(tx, campaign.id);
+    await tx.outboxEvent.create({
+      data: {
+        eventType: "BROADCAST_DISPATCH_REQUESTED",
+        aggregateType: "BroadcastCampaign",
+        aggregateId: campaign.id,
+        idempotencyKey: `broadcast-dispatch-${campaign.id}`,
+        payload: {},
+      },
+    });
+    await appendBroadcastEventLog(
+      {
+        campaignId: campaign.id,
+        eventType: "finalized",
+        message: "Signed events and dispatch request committed",
+        metadataJson: {
+          count: validated.length,
+          ...(selection.decision && {
+            relationshipAsOf: selection.decision.asOf,
+          }),
+        },
+      },
+      { tx }
+    );
+    requireCurrentDecision();
   });
 
-  await appendBroadcastEventLog({
-    campaignId: campaign.id,
-    eventType: "finalized",
-    message: "Signed events stored and publish jobs enqueued",
-    metadataJson: { count: input.recipients.length },
-  });
-
-  return { enqueued: input.recipients.length };
+  return { enqueued: validated.length };
 }
 
 export async function cancelBroadcastCampaign(
@@ -316,12 +416,16 @@ export async function cancelBroadcastCampaign(
     }
   }
 
-  await prisma.broadcastCampaign.update({
-    where: { id: campaignId },
-    data: {
-      status: BroadcastCampaignStatus.CANCELLED,
-      cancelledAt: new Date(),
-    },
+  await prisma.$transaction(async (tx) => {
+    await tx.broadcastCampaign.update({
+      where: { id: campaignId },
+      data: {
+        status: BroadcastCampaignStatus.CANCELLED,
+        cancelledAt: new Date(),
+      },
+    });
+    if (campaign.audienceType === "CUSTOM")
+      await clearBroadcastAudienceCheckpoint(tx, campaignId);
   });
   await appendBroadcastEventLog({
     campaignId,

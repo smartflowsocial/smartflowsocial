@@ -31,6 +31,7 @@ interface ProfilesResponse {
 interface ExpandResponse {
   pubkeys: string[];
   fetchFailed: boolean;
+  verificationMessage?: string;
 }
 
 export interface RecipientPickerProps {
@@ -73,6 +74,7 @@ interface CachedPoolData {
 interface CachedSavedExpandData {
   pubkeys: string[];
   fetchFailed: boolean;
+  verificationMessage?: string;
   fetchedAt: number;
 }
 
@@ -136,7 +138,7 @@ export function RecipientPicker({
     null
   );
   const [expandedMembers, setExpandedMembers] = useState<string[]>([]);
-  const [expandedFailed, setExpandedFailed] = useState(false);
+  const [expansionError, setExpansionError] = useState<string | null>(null);
   const [poolLoadingTab, setPoolLoadingTab] = useState<
     "followers" | "mutuals" | null
   >(null);
@@ -262,6 +264,7 @@ export function RecipientPicker({
         const entry: CachedSavedExpandData = {
           pubkeys: data.pubkeys,
           fetchFailed: data.fetchFailed,
+          verificationMessage: data.verificationMessage,
           fetchedAt: Date.now(),
         };
         setSavedExpandCache((prev) => ({ ...prev, [id]: entry }));
@@ -277,17 +280,22 @@ export function RecipientPicker({
     (id: string) => {
       setExpandingSavedId(id);
       setExpandedMembers([]);
-      setExpandedFailed(false);
+      setExpansionError(null);
       setExpandingLoadingId(id);
       void (async () => {
         const entry = await fetchSavedAudienceMembers(id);
         setExpandingLoadingId((prev) => (prev === id ? null : prev));
         if (!entry) {
-          setExpandedFailed(true);
+          setExpansionError("Could not load members. Try again.");
           return;
         }
         setExpandedMembers(entry.pubkeys);
-        setExpandedFailed(entry.fetchFailed);
+        setExpansionError(
+          entry.fetchFailed
+            ? (entry.verificationMessage ??
+                "Could not load members. Try again.")
+            : null
+        );
         void loadProfilesFor(entry.pubkeys);
       })();
     },
@@ -519,12 +527,11 @@ export function RecipientPicker({
               </div>
             ))
           )}
-          {expandingSavedId && expandedMembers.length > 0 ? (
+          {expandingSavedId &&
+          (expandedMembers.length > 0 || expansionError) ? (
             <div className="border-border max-h-64 space-y-1 overflow-y-auto rounded-md border p-2">
-              {expandedFailed ? (
-                <p className="text-danger text-xs">
-                  Could not load members. Try again.
-                </p>
+              {expansionError ? (
+                <p className="text-danger text-xs">{expansionError}</p>
               ) : null}
               {expandedMembers.slice(0, MAX_BROWSER_ROWS).map((pk) => {
                 const pl = pk.toLowerCase();

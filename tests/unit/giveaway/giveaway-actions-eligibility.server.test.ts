@@ -46,7 +46,13 @@ const loader = vi.hoisted(() => ({
         filterMuted: boolean;
         mutedList: { npubs: string[] };
       },
-      _options?: { filters?: unknown }
+      _options?: {
+        filters?: unknown;
+        verifyFollowers?: (
+          owner: string,
+          candidates: string[]
+        ) => Promise<ReadonlySet<string>>;
+      }
     ): Promise<EventRow[]> => events
   ),
 }));
@@ -102,6 +108,21 @@ const participants = vi.hoisted(() => ({
       relatedEvents: [],
     })
   ),
+}));
+
+const durable = vi.hoisted(() => ({
+  enabled: vi.fn(() => false),
+  verify: vi.fn(),
+}));
+vi.mock(
+  import("~/features/nostr/relationship-evidence.server"),
+  async (original) => ({
+    ...(await original()),
+    durableFollowVerificationEnabled: durable.enabled,
+  })
+);
+vi.mock("~/features/giveaway/giveaway-relationship-checkpoint.server", () => ({
+  verifyGiveawayParticipants: durable.verify,
 }));
 
 vi.mock("~/features/user", () => ({ getUserById: users.getUserById }));
@@ -387,6 +408,46 @@ describe("getEligibleParticipantsForGiveaway", () => {
       getEligibleParticipantsForGiveaway("user-1", giveaway())
     ).resolves.toEqual({ relatedEvents: [] });
     expect(participants.fetchGiveawayParticipants).not.toHaveBeenCalled();
+  });
+
+  it("passes explicit follower candidates through the enabled checkpoint and returns its decision provenance", async () => {
+    const row = giveaway({ filters: { excludeNonFollowers: true } });
+    const owner = "a".repeat(64);
+    const candidate = "b".repeat(64);
+    const fetched = [event("related", candidate)];
+    const decision = {
+      candidateHash: "fixture-hash",
+      asOf: "2026-12-13T00:00:00Z",
+      startedAt: performance.now(),
+      followers: new Set([candidate]),
+    };
+    durable.enabled.mockReturnValueOnce(true);
+    durable.verify.mockResolvedValueOnce(decision);
+    scopeApi.getPostsInScope.mockResolvedValueOnce([
+      { signedEvent: { id: "original", pubkey: owner } },
+    ]);
+    participants.fetchGiveawayParticipants.mockResolvedValueOnce({
+      relatedEvents: fetched,
+    });
+    loader.processGiveawayParticipants.mockImplementationOnce(
+      async (events, _id, _user, options) => {
+        const confirmed = await options?.verifyFollowers?.(
+          owner,
+          events.map(({ pubkey }) => pubkey)
+        );
+        return events.filter(({ pubkey }) => confirmed?.has(pubkey));
+      }
+    );
+
+    await expect(
+      getEligibleParticipantsForGiveaway("user-1", row)
+    ).resolves.toEqual({
+      relatedEvents: fetched,
+      decision,
+    });
+    expect(durable.verify).toHaveBeenCalledWith(row, owner, [candidate], {
+      background: true,
+    });
   });
 
   it("keeps valid root authors and filters a single post down to that note", async () => {

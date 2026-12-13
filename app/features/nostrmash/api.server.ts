@@ -173,7 +173,8 @@ export async function nostrmashRequest(
       try {
         body = JSON.parse(text) as unknown;
       } catch {
-        return null;
+        // Preserve HTTP capability errors from a plain-text proxy or router.
+        return response.ok ? null : { status: response.status, body: null };
       }
     }
     return { status: response.status, body };

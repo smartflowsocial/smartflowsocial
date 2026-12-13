@@ -5,6 +5,7 @@
  * Event handlers live in outbox-handlers.server.ts; lock/heartbeat/finalize in outbox-lock.server.ts.
  */
 
+import { env } from "~/lib/env.server";
 import {
   classifyError,
   ErrorCategory,
@@ -46,6 +47,7 @@ import {
   getUnprocessedOutboxEvents,
   getOutboxBacklogCounts,
   getOldestReadyOutboxAgeSeconds,
+  deferOutboxEvent,
   type OutboxEventType,
 } from "./outbox.server";
 import { updateReadModels } from "./read-model-worker.server";
@@ -95,12 +97,25 @@ export async function processOutboxEvents(): Promise<{
         scheduledFor: event.scheduledFor,
         correlationId: event.correlationId ?? undefined,
       };
-      await processOutboxEvent(processable);
+      const progress = await processOutboxEvent(processable);
 
       if (lockState.refreshFailed) {
         throw new Error(
           `Outbox lock lost before finalize for event ${event.id}`
         );
+      }
+      if (progress === "continued") {
+        const deferred = await deferOutboxEvent({
+          eventId: event.id,
+          lockId: lock.lockId,
+          nextAttemptAt: new Date(Date.now() + POLL_INTERVAL_MS),
+        });
+        if (!deferred) {
+          throw new Error(
+            `Outbox lock lost before continuation for event ${event.id}`
+          );
+        }
+        continue;
       }
       const finalizeSucceeded = await finalizeOutboxSuccess({
         eventId: event.id,
@@ -285,6 +300,30 @@ export async function processOutboxEvents(): Promise<{
 export function startOutboxWorker() {
   logInfo("Starting outbox worker", { pollInterval: POLL_INTERVAL_MS });
   let isProcessing = false;
+  let isVerifyingRelationships = false;
+
+  function tickRelationshipEvidence() {
+    if (
+      isVerifyingRelationships ||
+      !env.NOSTRMASH_RELATIONSHIP_WITNESS_TOKEN?.trim()
+    )
+      return;
+    isVerifyingRelationships = true;
+    void (async () => {
+      try {
+        const { processOneGiveawayRelationshipJob } =
+          await import("~/features/giveaway/giveaway-relationship-work.server");
+        await processOneGiveawayRelationshipJob();
+      } catch (error) {
+        logError(error instanceof Error ? error : new Error(String(error)), {
+          message: "Error processing a background relationship checkpoint",
+        });
+      } finally {
+        isVerifyingRelationships = false;
+      }
+    })();
+  }
+  tickRelationshipEvidence();
 
   void (async () => {
     isProcessing = true;
@@ -300,6 +339,7 @@ export function startOutboxWorker() {
   })();
 
   const interval = setInterval(() => {
+    tickRelationshipEvidence();
     if (isProcessing) {
       return;
     }

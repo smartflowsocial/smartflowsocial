@@ -12,11 +12,15 @@ import type { Prisma } from "@prisma/client";
 import type { SignedEvent } from "~/features/nostr/types";
 import { prisma } from "~/lib/prisma.server";
 
+// A dedicated eligibility lane consumes these non-publishing jobs.
+export const GIVEAWAY_RELATIONSHIP_JOB = "GIVEAWAY_RELATIONSHIP_VERIFY";
+
 export type OutboxEventType =
   | "POST_SCHEDULED"
   | "LONGFORM_SCHEDULED"
   | "POST_CANCELLED"
   | "LONGFORM_CANCELLED"
+  | "BROADCAST_DISPATCH_REQUESTED"
   // Nostr relay side-effects
   | "POST_DELETE_REQUESTED"
   | "LONGFORM_DELETE_REQUESTED"
@@ -145,13 +149,16 @@ export async function createOutboxEventInTransaction(
 export async function getUnprocessedOutboxEvents(
   limit = 50,
   now: Date = new Date(),
-  options?: { correlationId?: string }
+  options?: { correlationId?: string; giveawayRelationships?: boolean }
 ) {
   return prisma.outboxEvent.findMany({
     where: {
       ...(options?.correlationId
         ? { correlationId: options.correlationId }
         : {}),
+      eventType: options?.giveawayRelationships
+        ? GIVEAWAY_RELATIONSHIP_JOB
+        : { not: GIVEAWAY_RELATIONSHIP_JOB },
       processedAt: null,
       deadLetteredAt: null,
       OR: [{ scheduledFor: null }, { scheduledFor: { lte: now } }],
@@ -406,4 +413,39 @@ export async function replayDeadLetteredOutboxEvent(eventId: string) {
     },
   });
   return updated.count === 1;
+}
+
+/** Reschedule progress under the current claim without recording a failure. */
+export async function deferOutboxEvent(input: {
+  eventId: string;
+  lockId: string;
+  nextAttemptAt: Date;
+}): Promise<boolean> {
+  const result = await prisma.outboxEvent.updateMany({
+    where: {
+      id: input.eventId,
+      processingLockId: input.lockId,
+      processedAt: null,
+      deadLetteredAt: null,
+    },
+    data: {
+      nextAttemptAt: input.nextAttemptAt,
+      processingLockId: null,
+      processingLockExpiresAt: null,
+    },
+  });
+  return result.count === 1;
+}
+
+export async function removeFinishedGiveawayRelationshipJob(input: {
+  eventId: string;
+  lockId: string;
+}): Promise<void> {
+  await prisma.outboxEvent.deleteMany({
+    where: {
+      id: input.eventId,
+      eventType: GIVEAWAY_RELATIONSHIP_JOB,
+      processingLockId: input.lockId,
+    },
+  });
 }
