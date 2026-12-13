@@ -41,6 +41,7 @@ export function AnalyticsFollowerActivityPage({
       )
       .slice(0, 3) ?? [];
   const max = peaks[0]?.active ?? 0;
+  const postingOnly = data?.activity_scope === "posting";
   return (
     <div className="mx-auto w-full max-w-6xl min-w-0 space-y-5 px-4 py-6">
       <AnalyticsLink
@@ -50,7 +51,7 @@ export function AnalyticsFollowerActivityPage({
         ← Audience
       </AnalyticsLink>
       <PageHeader
-        title="Follower activity"
+        title={postingOnly ? "Follower posting activity" : "Follower activity"}
         subtitle={
           data && date
             ? `${date.formatRange(data.start * 1000, data.end * 1000 - 1)} · ${data.timezone}`
@@ -58,9 +59,10 @@ export function AnalyticsFollowerActivityPage({
         }
       />
       <p className="text-text-secondary text-sm">
-        Public posts, replies, reactions and shares from accounts that NostrMash
-        currently indexes as your followers. Each account counts once per
-        three-hour window.
+        {postingOnly
+          ? "Public note activity from accounts that NostrMash currently indexes as your followers."
+          : "Public posts, replies, reactions and shares from accounts that NostrMash currently indexes as your followers."}{" "}
+        Each account counts once per three-hour window.
       </p>
       {!data ? (
         <p className="text-sm">Follower activity is currently unavailable.</p>
@@ -102,7 +104,11 @@ export function AnalyticsFollowerActivityPage({
             )}
           </section>
           <section className="@container space-y-3">
-            <h2 className="text-h3">Public activity by weekday and time</h2>
+            <h2 className="text-h3">
+              {postingOnly
+                ? "Posting by weekday and time"
+                : "Public activity by weekday and time"}
+            </h2>
             <p className="text-text-secondary text-sm">
               Recorded values from unconfirmed dates are marked below. A dash
               indicates missing or withheld evidence.
@@ -143,12 +149,12 @@ export function AnalyticsFollowerActivityPage({
                             key={hour}
                             className={cn(
                               "border-border border-l p-2",
+                              active !== null && active > 0 && "bg-brand/8",
                               covered &&
                                 active !== null &&
-                                active > 0 &&
-                                (max > 0 && active >= max * 0.6
-                                  ? "bg-brand/20"
-                                  : "bg-brand/8")
+                                max > 0 &&
+                                active >= max * 0.6 &&
+                                "bg-brand/20"
                             )}
                           >
                             {active === null ? (
