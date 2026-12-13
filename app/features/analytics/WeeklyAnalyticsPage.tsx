@@ -85,7 +85,7 @@ function ReviewSource({
 }) {
   if (!data.checkedAt) return null;
   return (
-    <p className="text-muted text-xs">
+    <p className="text-text-secondary text-xs">
       Indexed public activity · NostrMash · Checked{" "}
       {formatTime(data, new Date(data.checkedAt))}
       {data.stale ? " · Saved data" : ""}
@@ -119,7 +119,7 @@ function ReviewChart({
               className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-2 @min-[14rem]:flex-col @min-[14rem]:items-center"
               key={day.startsAt}
             >
-              <dt className="text-muted text-xs @min-[14rem]:order-3">
+              <dt className="text-text-secondary text-xs @min-[14rem]:order-3">
                 {day.label}
               </dt>
               <dd className="text-xs tabular-nums @min-[14rem]:order-1">
@@ -152,11 +152,11 @@ function ReviewChart({
         })}
       </dl>
       {observed ? (
-        <p className="text-muted mt-2 text-xs">
+        <p className="text-text-secondary mt-2 text-xs">
           Observed activity. Index coverage is unconfirmed.
         </p>
       ) : null}
-      <details className="text-muted mt-2 text-xs">
+      <details className="text-text-secondary mt-2 text-xs">
         <summary className="focus-ring w-fit py-2">Exact daily values</summary>
         <p>
           {days
@@ -222,7 +222,7 @@ function ReviewFeedback({ data }: { data: WeeklyReviewView }) {
   return (
     <fetcher.Form
       method="post"
-      className="text-muted flex flex-wrap items-center gap-1 text-xs"
+      className="text-text-secondary flex flex-wrap items-center gap-1 text-xs"
     >
       <input type="hidden" name="review" value={data.snapshot} />
       <input type="hidden" name="candidate" value={data.lead.id} />
@@ -332,7 +332,7 @@ function FindingPreference({ data }: { data: WeeklyReviewView }) {
               className="h-auto min-h-11 w-full min-w-0 flex-col items-start gap-1 px-3 py-2 text-start break-words whitespace-normal"
             >
               <span>{label}</span>
-              <span className="text-muted line-clamp-2 w-full font-normal wrap-anywhere">
+              <span className="text-text-secondary line-clamp-2 w-full font-normal wrap-anywhere">
                 {context}
               </span>
             </Button>
@@ -382,7 +382,7 @@ function LeadInsight({
         >
           {heading}
         </h2>
-        <p className="text-muted line-clamp-2 text-sm wrap-anywhere">
+        <p className="text-text-secondary line-clamp-2 text-sm wrap-anywhere">
           {support
             ? `${measure(lead.events, "indexed zap receipt")} over ${measure(lead.activeDays, "day")}.`
             : `${measure(lead.events, replyNoun, repliesNoun)} over ${measure(lead.activeDays, "day")} · ${preview.caption || preview.label}`}
@@ -401,7 +401,7 @@ function LeadInsight({
           <ArrowDownRight className="shrink-0" aria-hidden size={16} />
         </AnalyticsLink>
         <ReviewSource data={data} />
-        <details className="text-muted text-sm">
+        <details className="text-text-secondary text-sm">
           <summary className="focus-ring w-fit cursor-pointer py-3.5">
             Why this finding?
           </summary>
@@ -455,7 +455,7 @@ function EvidenceLinks({ data }: { data: WeeklyReviewView }) {
             )}
             <span className="min-w-0 flex-1">
               <span className="block font-medium">{title}</span>
-              <span className="text-muted text-sm">{detail}</span>
+              <span className="text-text-secondary text-sm">{detail}</span>
             </span>
             <ArrowRight size={17} aria-hidden />
           </Link>
@@ -469,7 +469,7 @@ function EvidenceLinks({ data }: { data: WeeklyReviewView }) {
         <UsersRound size={18} aria-hidden />
         <span className="min-w-0 flex-1">
           <span className="block font-medium">Audience</span>
-          <span className="text-muted text-sm">
+          <span className="text-text-secondary text-sm">
             {data.audience
               ? measure(data.audience.active, "replying account")
               : coverageText(data.conversations)}
@@ -515,7 +515,9 @@ function SupportParticipants({
     <dl className="border-border bg-surface grid gap-3 rounded-xl border p-4 sm:grid-cols-3">
       {profile.attributionAvailable ? (
         <div>
-          <dt className="text-muted text-sm">Identifiable public supporters</dt>
+          <dt className="text-text-secondary text-sm">
+            Identifiable public supporters
+          </dt>
           <dd className="text-h3 tabular-nums">
             {formatter.format(profile.accounts)}
           </dd>
@@ -523,7 +525,7 @@ function SupportParticipants({
       ) : null}
       {profile.returning === null ? null : (
         <div>
-          <dt className="text-muted text-sm">
+          <dt className="text-text-secondary text-sm">
             Also sent support in the preceding {measure(lookback, "week")}
           </dt>
           <dd className="text-h3 tabular-nums">
@@ -533,7 +535,9 @@ function SupportParticipants({
       )}
       {profile.largestShare === null ? null : (
         <div>
-          <dt className="text-muted text-sm">Share from largest receipt</dt>
+          <dt className="text-text-secondary text-sm">
+            Share from largest receipt
+          </dt>
           <dd className="text-h3 tabular-nums">
             {new Intl.NumberFormat(undefined, {
               style: "percent",
@@ -602,31 +606,31 @@ function WholeThread({ data }: { data: WeeklyReviewView }) {
     <section className="border-border bg-surface space-y-3 rounded-xl border p-4">
       <div>
         <h3 className="text-h3">Whole thread</h3>
-        <p className="text-muted text-sm">
+        <p className="text-text-secondary text-sm">
           Lifetime activity indexed by NostrMash, including other branches.
         </p>
       </div>
       <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <div>
-          <dt className="text-muted text-sm">Thread replies</dt>
+          <dt className="text-text-secondary text-sm">Thread replies</dt>
           <dd className="font-medium tabular-nums">
             {summary.reply_count.toLocaleString()}
           </dd>
         </div>
         <div>
-          <dt className="text-muted text-sm">Distinct participants</dt>
+          <dt className="text-text-secondary text-sm">Distinct participants</dt>
           <dd className="font-medium tabular-nums">
             {summary.participant_count.toLocaleString()}
           </dd>
         </div>
         <div>
-          <dt className="text-muted text-sm">Deepest reply level</dt>
+          <dt className="text-text-secondary text-sm">Deepest reply level</dt>
           <dd className="font-medium tabular-nums">
             {summary.max_depth.toLocaleString()}
           </dd>
         </div>
         <div>
-          <dt className="text-muted text-sm">Last indexed activity</dt>
+          <dt className="text-text-secondary text-sm">Last indexed activity</dt>
           <dd className="font-medium">
             {formatTime(data, new Date(summary.last_activity_at * 1000))}
           </dd>
@@ -700,7 +704,7 @@ function WeeklyEvidencePage({
           <dl className="border-border bg-surface grid grid-cols-1 gap-3 rounded-xl border p-4 sm:grid-cols-3">
             {(["profile", "work", "unknown"] as const).map((target) => (
               <div key={target}>
-                <dt className="text-muted text-sm">
+                <dt className="text-text-secondary text-sm">
                   {target === "profile"
                     ? "Profile zaps"
                     : target === "work"
@@ -748,7 +752,7 @@ function WeeklyEvidencePage({
                           : "Target unavailable"}{" "}
                       · {measure(receipt.sats, "sat")}
                     </span>
-                    <span className="text-muted text-sm">
+                    <span className="text-text-secondary text-sm">
                       {formatTime(data, new Date(receipt.at * 1000))}
                     </span>
                   </div>
@@ -795,7 +799,7 @@ function WeeklyEvidencePage({
               <ul className="divide-border mt-2 divide-y">
                 {replies.map((reply) => (
                   <li key={reply.id} className="py-2">
-                    <p className="text-muted text-xs">
+                    <p className="text-text-secondary text-xs">
                       {formatNpubShort(reply.actor)} ·{" "}
                       {formatTime(data, new Date(reply.at * 1000))}
                     </p>
@@ -887,7 +891,7 @@ function ArchivedEvidence({
   return (
     <div className="border-border bg-surface space-y-1 rounded-xl border p-4">
       {total ? <p className="font-medium">{total}</p> : null}
-      <p className="text-muted text-sm">
+      <p className="text-text-secondary text-sm">
         Archived totals · Detailed evidence has expired.
       </p>
     </div>
@@ -905,7 +909,7 @@ function IndexedFollowers({ data }: { data: WeeklyReviewView }) {
           <p className="text-h2 tabular-nums">
             {formatter.format(latest.count)}
           </p>
-          <p className="text-muted text-sm">
+          <p className="text-text-secondary text-sm">
             Checked {formatTime(data, new Date(latest.checkedAt))} · NostrMash
           </p>
           {first && first.checkedAt !== latest.checkedAt ? (
@@ -939,7 +943,7 @@ function IndexedFollowers({ data }: { data: WeeklyReviewView }) {
           </details>
         </>
       ) : (
-        <p className="text-muted text-sm">
+        <p className="text-text-secondary text-sm">
           Follower history starts with the first indexed observation.
         </p>
       )}
@@ -960,19 +964,21 @@ function CombinedParticipation({ data }: { data: WeeklyReviewView }) {
   return (
     <section className="space-y-3">
       <h3 className="text-h3">Participation across replies and zaps</h3>
-      <p className="text-muted text-sm">
+      <p className="text-text-secondary text-sm">
         Counts each public key once across direct replies and publicly
         attributed zap receipts.
       </p>
       {participation.archivedAt ? (
-        <p className="text-muted text-xs">
+        <p className="text-text-secondary text-xs">
           Archived totals · Saved{" "}
           {formatTime(data, new Date(participation.archivedAt))}
         </p>
       ) : null}
       <dl className="border-border bg-surface grid gap-3 rounded-xl border p-4 sm:grid-cols-3">
         <div>
-          <dt className="text-muted text-sm">Distinct public accounts</dt>
+          <dt className="text-text-secondary text-sm">
+            Distinct public accounts
+          </dt>
           <dd className="text-h3 tabular-nums">
             {formatter.format(participation.active)}
           </dd>
@@ -981,13 +987,15 @@ function CombinedParticipation({ data }: { data: WeeklyReviewView }) {
         participation.firstObserved !== null ? (
           <>
             <div>
-              <dt className="text-muted text-sm">Returning accounts</dt>
+              <dt className="text-text-secondary text-sm">
+                Returning accounts
+              </dt>
               <dd className="text-h3 tabular-nums">
                 {formatter.format(participation.returning)}
               </dd>
             </div>
             <div>
-              <dt className="text-muted text-sm">
+              <dt className="text-text-secondary text-sm">
                 First observed in this lookback
               </dt>
               <dd className="text-h3 tabular-nums">
@@ -997,7 +1005,7 @@ function CombinedParticipation({ data }: { data: WeeklyReviewView }) {
           </>
         ) : null}
       </dl>
-      <p className="text-muted text-sm">
+      <p className="text-text-secondary text-sm">
         {participation.comparable
           ? participation.returning === null
             ? "Small groups are hidden."
@@ -1045,14 +1053,16 @@ function AudiencePage({ data }: { data: WeeklyReviewView }) {
         <>
           <dl className="border-border bg-surface grid gap-3 rounded-xl border p-4 sm:grid-cols-3">
             <div>
-              <dt className="text-muted text-sm">Accounts that replied</dt>
+              <dt className="text-text-secondary text-sm">
+                Accounts that replied
+              </dt>
               <dd className="text-h3 tabular-nums">
                 {formatter.format(data.audience.active)}
               </dd>
             </div>
             {data.audience.returning === null ? null : (
               <div>
-                <dt className="text-muted text-sm">
+                <dt className="text-text-secondary text-sm">
                   Also replied in the preceding {measure(data.lookback, "week")}
                 </dt>
                 <dd className="text-h3 tabular-nums">
@@ -1062,14 +1072,16 @@ function AudiencePage({ data }: { data: WeeklyReviewView }) {
             )}
             {data.audience.onlyThisWeek === null ? null : (
               <div>
-                <dt className="text-muted text-sm">Observed only this week</dt>
+                <dt className="text-text-secondary text-sm">
+                  Observed only this week
+                </dt>
                 <dd className="text-h3 tabular-nums">
                   {formatter.format(data.audience.onlyThisWeek)}
                 </dd>
               </div>
             )}
           </dl>
-          <p className="text-muted text-sm">
+          <p className="text-text-secondary text-sm">
             {data.audience.returning === null
               ? "The comparison appears when the entire lookback has confirmed indexed evidence."
               : "Counts use distinct public keys across direct replies within the selected lookback."}
@@ -1082,7 +1094,7 @@ function AudiencePage({ data }: { data: WeeklyReviewView }) {
           </Link>
         </>
       ) : data.archivedAt ? (
-        <p className="text-muted text-sm">
+        <p className="text-text-secondary text-sm">
           Detailed participation has expired for this week. Account trends shows
           its archived totals.
         </p>
@@ -1165,7 +1177,7 @@ function WeeklyReviewStatus({ data }: { data: WeeklyReviewView }) {
               ? "Findings hidden"
               : "No standout this week"}
       </h2>
-      <p className="text-muted mb-2 text-sm">
+      <p className="text-text-secondary mb-2 text-sm">
         {data.archivedAt
           ? "Available totals appear below with their last check."
           : data.reviewState === "pending"
@@ -1191,7 +1203,7 @@ function WeeklyReviewStatus({ data }: { data: WeeklyReviewView }) {
 export function WeeklyAnalyticsPage({ data }: { data: WeeklyReviewView }) {
   const undo = useFetcher();
   return (
-    <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 py-6 sm:gap-5">
+    <div className="text-text mx-auto flex w-full max-w-6xl min-w-0 flex-col gap-4 px-4 py-6 wrap-anywhere sm:gap-5">
       {data.isHistorical ? null : <ReviewExposure data={data} />}
       <PageHeader
         title="Analytics"
@@ -1295,7 +1307,7 @@ function BasicMetric({
       className="border-border bg-surface min-w-0 space-y-3 rounded-xl border p-4"
       aria-label={title}
     >
-      <div className="text-muted flex items-center gap-2 text-sm">
+      <div className="text-text-secondary flex items-center gap-2 text-sm">
         {support ? (
           <Zap size={16} aria-hidden />
         ) : (
@@ -1311,7 +1323,7 @@ function BasicMetric({
               : measure(amount, replyNoun, repliesNoun)}
           </h2>
           {support ? (
-            <p className="text-muted text-sm">
+            <p className="text-text-secondary text-sm">
               {measure(totals?.receipts ?? 0, "indexed zap receipt")}
             </p>
           ) : null}
@@ -1333,12 +1345,12 @@ function BasicMetric({
 export function BasicAnalyticsPage({ data }: { data: BasicAnalyticsView }) {
   const { window } = data;
   return (
-    <div className="mx-auto flex w-full max-w-6xl flex-col gap-5 px-4 py-6">
+    <div className="text-text mx-auto flex w-full max-w-6xl min-w-0 flex-col gap-5 px-4 py-6 wrap-anywhere">
       <PageHeader
         title="Analytics"
         subtitle={`Weekly overview · ${window.label} · ${window.timezone}`}
         meta={
-          <span className="text-muted text-xs">
+          <span className="text-text-secondary text-xs">
             {formatNpubShort(data.pubkey)}
           </span>
         }
@@ -1355,7 +1367,7 @@ export function BasicAnalyticsPage({ data }: { data: BasicAnalyticsView }) {
       <div className="border-border flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4">
         <div>
           <h2 className="font-medium">Explore in-depth Analytics</h2>
-          <p className="text-muted text-sm">
+          <p className="text-text-secondary text-sm">
             Paid plans include personalized findings, conversation and zap
             breakdowns, and post history.
           </p>
