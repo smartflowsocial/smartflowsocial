@@ -28,19 +28,23 @@ export async function readQueuePerformance(
       historicalName: string | null;
       legacy: number;
       recycled: number;
+      originalsMeasured: number;
+      reuseMeasured: number;
+      originalsMedian: number | null;
+      reuseMedian: number | null;
     }>
   >`
     WITH publications AS (
       SELECT f."eventId",f."queueId" AS queue,f."queueName" AS name,
-        false AS inferred,f.recycled,f."publishedAt"
+        false AS inferred,f.recycled,f."publishedAt",f.kind
       FROM "AnalyticsQueuePublication" f
-      WHERE f."userId"=${userId} AND f.kind=1 AND f."queueId" IS NOT NULL
+      WHERE f."userId"=${userId} AND f.kind IN (1,30023) AND f."queueId" IS NOT NULL
         AND f."publishedAt">=${start} AND f."publishedAt"<${end}
-    ), legacy AS (
+    ), legacy_notes AS (
       SELECT DISTINCT ON (p."nostrEventId")
         p."nostrEventId" AS "eventId",p."queueTypeId" AS queue,q.name,true AS inferred,
         EXISTS (SELECT 1 FROM "PostReuse" reuse WHERE reuse."copyId"=p.id) AS recycled,
-        p."publishedAt"
+        p."publishedAt",1 AS kind
       FROM "Post" p
       JOIN "User" u ON u.id=p."userId"
       JOIN "QueueType" q ON q.id=p."queueTypeId" AND q."userId"=p."userId"
@@ -52,9 +56,26 @@ export async function readQueuePerformance(
         AND NOT EXISTS (SELECT 1 FROM "AnalyticsQueuePublication" f
           WHERE f."userId"=p."userId" AND f."eventId"=p."nostrEventId")
       ORDER BY p."nostrEventId",p."publishedAt" DESC,p.id
+    ), legacy_articles AS (
+      SELECT DISTINCT ON (p."nostrEventId")
+        p."nostrEventId" AS "eventId",p."queueTypeId" AS queue,q.name,true AS inferred,
+        false AS recycled,p."postedAt" AS "publishedAt",30023 AS kind
+      FROM "LongFormPost" p
+      JOIN "User" u ON u.id=p."userId"
+      JOIN "QueueType" q ON q.id=p."queueTypeId" AND q."userId"=p."userId"
+      WHERE p."userId"=${userId} AND p."queueTypeId" IS NOT NULL
+        AND p."currentState"='PUBLISHED' AND p."nostrEventId" ~ '^[0-9a-f]{64}$'
+        AND p."postedAt">=${start} AND p."postedAt"<${end}
+        AND (u."analyticsHistoryClearedAt" IS NULL OR p."postedAt">=u."analyticsHistoryClearedAt")
+        AND NOT EXISTS (SELECT 1 FROM "AnalyticsQueuePublication" f
+          WHERE f."userId"=p."userId" AND f."eventId"=p."nostrEventId")
+      ORDER BY p."nostrEventId",p."postedAt" DESC,p.id
     ), eligible AS (
-      SELECT p.*,a.covered,a.counts,a.format
-      FROM (SELECT * FROM publications UNION ALL SELECT * FROM legacy) p
+      SELECT p.*,a.covered,
+        CASE WHEN p.kind=30023 THEN 'article' ELSE a.format END AS format,
+        (a.counts->>'replies')::float8+(a.counts->>'reactions')::float8+(a.counts->>'reposts')::float8 AS interactions,
+        (a.counts->>'reposts')::float8 AS reposts
+      FROM (SELECT * FROM publications UNION ALL SELECT * FROM legacy_notes UNION ALL SELECT * FROM legacy_articles) p
       LEFT JOIN "AnalyticsContentCheckpoint" a
         ON a."userId"=${userId} AND a.pubkey=${pubkey}
         AND a."eventId"=p."eventId" AND a.hours=24
@@ -65,11 +86,12 @@ export async function readQueuePerformance(
       SELECT queue,format,count(*)::int AS published,count(*) FILTER (WHERE covered)::int AS measured,
         count(*) FILTER (WHERE inferred)::int AS legacy,
         count(*) FILTER (WHERE recycled)::int AS recycled,
-        percentile_cont(0.5) WITHIN GROUP (ORDER BY
-          (counts->>'replies')::float8+(counts->>'reactions')::float8+(counts->>'reposts')::float8)
-          FILTER (WHERE covered) AS interactions,
-        percentile_cont(0.5) WITHIN GROUP (ORDER BY (counts->>'reposts')::float8)
-          FILTER (WHERE covered) AS reposts
+        count(*) FILTER (WHERE covered AND NOT recycled)::int AS originals_measured,
+        count(*) FILTER (WHERE covered AND recycled)::int AS reuse_measured,
+        percentile_cont(0.5) WITHIN GROUP (ORDER BY interactions) FILTER (WHERE covered) AS interactions,
+        percentile_cont(0.5) WITHIN GROUP (ORDER BY reposts) FILTER (WHERE covered) AS reposts,
+        percentile_cont(0.5) WITHIN GROUP (ORDER BY interactions) FILTER (WHERE covered AND NOT recycled) AS originals_median,
+        percentile_cont(0.5) WITHIN GROUP (ORDER BY interactions) FILTER (WHERE covered AND recycled) AS reuse_median
       FROM eligible GROUP BY queue,format
     ), scheduled AS (
       SELECT queue,
@@ -95,6 +117,9 @@ export async function readQueuePerformance(
       coalesce(r.legacy,0) AS legacy,coalesce(r.recycled,0) AS recycled,
       CASE WHEN r.measured>=10 THEN r.interactions END AS interactions,
       CASE WHEN r.measured>=10 THEN r.reposts END AS reposts,
+      coalesce(r.originals_measured,0) AS "originalsMeasured",coalesce(r.reuse_measured,0) AS "reuseMeasured",
+      CASE WHEN r.originals_measured>=10 THEN r.originals_median END AS "originalsMedian",
+      CASE WHEN r.reuse_measured>=10 THEN r.reuse_median END AS "reuseMedian",
       coalesce(s.scheduled,0) AS scheduled,s.next AS "nextScheduled",
       q."scheduleType",q."scheduleConfig",coalesce(s.held,0) AS held,
       coalesce(s.occupied,ARRAY[]::timestamp[]) AS occupied
