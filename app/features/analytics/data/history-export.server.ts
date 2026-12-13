@@ -173,6 +173,17 @@ async function* exportHistory(userId: string) {
       }),
     ({ pubkey, sourcePostId }) => ({ userId, pubkey, sourcePostId })
   );
+  yield* records(
+    "opportunity-observation",
+    (id: string | undefined) =>
+      prisma.analyticsOpportunityObservation.findMany({
+        ...page,
+        orderBy: { id: "asc" },
+        cursor: id ? { id } : undefined,
+        skip: id ? 1 : 0,
+      }),
+    ({ id }) => id
+  );
   const reset = await prisma.user.findUnique({
     where: { id: userId },
     select: { analyticsHistoryClearedAt: true },
