@@ -1,6 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const request = vi.hoisted(() => vi.fn());
+const request = vi.hoisted(() =>
+  vi.fn<
+    (
+      path: string,
+      init: { body?: string; method?: string; timeoutMs: number }
+    ) => Promise<unknown>
+  >()
+);
 const warning = vi.hoisted(() => vi.fn());
 vi.mock("~/features/nostrmash/api.server", () => ({
   nostrmashRequest: request,
@@ -20,7 +27,14 @@ const unresolved = "e".repeat(64);
 const outgoing = "f".repeat(64);
 const asOf = "2026-12-13T00:00:00Z";
 const id = "1".repeat(64);
-type Pair = { follower_pubkey: string; followed_pubkey: string };
+interface Pair {
+  follower_pubkey: string;
+  followed_pubkey: string;
+}
+
+function requestPairs(body: string | undefined) {
+  return (JSON.parse(body ?? "{}") as { pairs: Pair[] }).pairs;
+}
 function respond(
   pairs: Pair[],
   status: (p: Pair) => "present" | "absent" | "unknown"
@@ -49,7 +63,7 @@ describe("local relationship reads", () => {
 
   it("uses participant → organizer, accepts old current lists, and distinguishes unknown from known absence", async () => {
     request.mockImplementation(async (_path, init) =>
-      respond(JSON.parse(init.body).pairs, (p) =>
+      respond(requestPairs(init.body), (p) =>
         p.follower_pubkey === unresolved
           ? "unknown"
           : [incoming, reciprocal].includes(p.follower_pubkey)
@@ -70,7 +84,7 @@ describe("local relationship reads", () => {
     const [path, init] = request.mock.calls[0]!;
     expect(path).toBe("/api/v1/relationships/batch");
     expect(init.method).toBe("POST");
-    expect(JSON.parse(init.body).pairs).toEqual(
+    expect(requestPairs(init.body)).toEqual(
       [incoming, reciprocal, neither, unresolved, outgoing].map((key) => ({
         follower_pubkey: key,
         followed_pubkey: owner,
@@ -85,7 +99,7 @@ describe("local relationship reads", () => {
   it("requires both directions for reciprocity and treats one known absent direction as definitive", async () => {
     request.mockImplementation(async (_path, init) =>
       respond(
-        JSON.parse(init.body).pairs,
+        requestPairs(init.body),
         ({ follower_pubkey: f, followed_pubkey: t }) => {
           if (
             f === reciprocal ||
@@ -117,7 +131,7 @@ describe("local relationship reads", () => {
       (i + 2).toString(16).padStart(64, "0")
     );
     request.mockImplementation(async (_path, init) => {
-      const pairs = JSON.parse(init.body).pairs as Pair[];
+      const pairs = requestPairs(init.body);
       expect(pairs.length).toBeLessThanOrEqual(50);
       return respond(pairs, (p) =>
         p.follower_pubkey === keys[500] ? "present" : "absent"

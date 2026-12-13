@@ -30,11 +30,9 @@ const subscriptions = vi.hoisted(() => ({
 
 vi.mock("~/lib/prisma.server", () => ({ prisma: prismaMock }));
 vi.mock(
-  "~/features/nostr/relationship-evidence.server",
+  import("~/features/nostr/relationship-evidence.server"),
   async (importOriginal) => ({
-    ...(await importOriginal<
-      typeof import("~/features/nostr/relationship-evidence.server")
-    >()),
+    ...(await importOriginal()),
     ...graph,
   })
 );

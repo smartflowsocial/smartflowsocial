@@ -53,7 +53,7 @@ async function readEvidence(pairs: Pair[], deadline: number) {
     const parsed = reply.safeParse(response.body);
     if (!parsed.success) break;
 
-    const expected = new Set(batch.map(pairKey));
+    const expected = new Set(batch.map((p) => pairKey(p)));
     const received = new Map<string, Evidence>();
     for (const item of parsed.data.items) {
       const key = pairKey(item);
@@ -184,6 +184,85 @@ export interface LocalAudienceRoster {
   coverage: "locally_indexed";
 }
 
+async function readOwnerEvidence(owner: string, deadline: number) {
+  // Select a distinct key so even an empty list has a directional probe.
+  const target = owner === "0".repeat(64) ? "1".repeat(64) : "0".repeat(64);
+  const check = { follower_pubkey: owner, followed_pubkey: target };
+  return (await readEvidence([check], deadline)).get(pairKey(check));
+}
+
+async function readFollowingRoster(
+  owner: string,
+  deadline: number
+): Promise<LocalAudienceRoster> {
+  const coverage = "locally_indexed";
+  const consistency = "snapshot";
+  const pubkeys = new Set<string>();
+  const list = await nostrmashRequest(
+    `/api/v1/replaceable?pubkey=${owner}&kind=3&identifier=`,
+    { timeoutMs: READ_TIMEOUT_MS }
+  );
+  const parsed = kind3.safeParse(list?.body);
+  if (
+    list?.status !== 200 ||
+    !parsed.success ||
+    parsed.data.event.pubkey !== owner
+  )
+    return { pubkeys: [], complete: false, coverage, consistency };
+  const contact = parsed.data.event;
+  // Check that the signed payload still names the projected local winner.
+  const checked = await readOwnerEvidence(owner, deadline);
+  const complete =
+    checked !== undefined &&
+    checked.status !== "unknown" &&
+    checked.source_event_id === contact.id;
+  for (const [name, target] of contact.tags) {
+    if (
+      name === "p" &&
+      target !== owner &&
+      pubkey.safeParse(target).success &&
+      target
+    )
+      pubkeys.add(target);
+  }
+  return {
+    pubkeys: [...pubkeys].slice(0, 1_000),
+    complete: complete && pubkeys.size <= 1_000,
+    coverage,
+    consistency,
+  };
+}
+
+async function readAudiencePage(
+  owner: string,
+  endpoint: "followers" | "mutual-follows",
+  mode: "snapshot" | "preview",
+  after: string | undefined,
+  timeoutMs: number
+) {
+  const params = new URLSearchParams(
+    mode === "snapshot" ? { snapshot: "true" } : { limit: "100" }
+  );
+  if (after) params.set("cursor", after);
+  const response = await nostrmashRequest(
+    `/api/v1/users/${owner}/${endpoint}?${params}`,
+    { timeoutMs }
+  );
+  if (response?.status !== 200) return null;
+  const parsed =
+    endpoint === "followers"
+      ? followerPage.safeParse(response.body)
+      : mutualPage.safeParse(response.body);
+  if (!parsed.success) return null;
+  const data = parsed.data;
+  const candidates =
+    "items" in data
+      ? data.items.map((row) => row.follower_pubkey)
+      : data.pubkeys;
+  if (mode === "preview" && candidates.length > 100) return null;
+  return { ...data, candidates };
+}
+
 export async function readLocalAudienceRoster(
   owner: string,
   direction: "followers" | "mutuals" | "following",
@@ -197,50 +276,11 @@ export async function readLocalAudienceRoster(
   if (!pubkey.safeParse(owner).success)
     return { pubkeys: [], complete: false, coverage, consistency };
 
-  if (direction === "following") {
-    const list = await nostrmashRequest(
-      `/api/v1/replaceable?pubkey=${owner}&kind=3&identifier=`,
-      { timeoutMs: READ_TIMEOUT_MS }
-    );
-    const parsed = kind3.safeParse(list?.body);
-    if (
-      list?.status !== 200 ||
-      !parsed.success ||
-      parsed.data.event.pubkey !== owner
-    )
-      return { pubkeys: [], complete: false, coverage, consistency };
-    const contact = parsed.data.event;
-    // Confirm the canonical winner also has a current projection. Choose a
-    // valid distinct key for the directional evidence read even on an empty list.
-    const distinct = owner === "0".repeat(64) ? "1".repeat(64) : "0".repeat(64);
-    const check = { follower_pubkey: owner, followed_pubkey: distinct };
-    const checked = (await readEvidence([check], deadline)).get(pairKey(check));
-    const complete =
-      checked !== undefined &&
-      checked.status !== "unknown" &&
-      checked.source_event_id === contact.id;
-    for (const [name, target] of contact.tags) {
-      if (
-        name === "p" &&
-        target !== owner &&
-        pubkey.safeParse(target).success &&
-        target
-      )
-        pubkeys.add(target);
-    }
-    return {
-      pubkeys: [...pubkeys].slice(0, 1_000),
-      complete: complete && pubkeys.size <= 1_000,
-      coverage,
-      consistency,
-    };
-  }
+  if (direction === "following") return readFollowingRoster(owner, deadline);
 
   if (direction === "mutuals") {
     // A missing owner's list cannot establish an empty reciprocal roster.
-    const distinct = owner === "0".repeat(64) ? "1".repeat(64) : "0".repeat(64);
-    const check = { follower_pubkey: owner, followed_pubkey: distinct };
-    const item = (await readEvidence([check], deadline)).get(pairKey(check));
+    const item = await readOwnerEvidence(owner, deadline);
     if (!item || item.status === "unknown")
       return { pubkeys: [], complete: false, coverage, consistency };
   }
@@ -253,32 +293,17 @@ export async function readLocalAudienceRoster(
   for (let i = 0; i < pageBudget; i += 1) {
     const timeoutMs = Math.min(READ_TIMEOUT_MS, deadline - Date.now());
     if (timeoutMs < 1) break;
-    const params = new URLSearchParams(
-      mode === "snapshot" ? { snapshot: "true" } : { limit: "100" }
-    );
-    if (next) params.set("cursor", next);
-    const response = await nostrmashRequest(
-      `/api/v1/users/${owner}/${endpoint}?${params}`,
-      { timeoutMs }
-    );
-    if (response?.status !== 200) break;
-    const parsed =
-      direction === "followers"
-        ? followerPage.safeParse(response.body)
-        : mutualPage.safeParse(response.body);
-    if (!parsed.success) break;
-    const data = parsed.data;
-    const candidates =
-      "items" in data
-        ? data.items.map((row) => row.follower_pubkey)
-        : data.pubkeys;
+    const data = await readAudiencePage(owner, endpoint, mode, next, timeoutMs);
+    if (!data) break;
+    const { candidates } = data;
     for (const candidate of candidates)
       if (candidate !== owner) pubkeys.add(candidate);
     if (mode === "snapshot") {
       complete =
         data.coverage === coverage &&
         data.consistency === "snapshot" &&
-        data.complete === true;
+        data.complete === true &&
+        !data.next_cursor;
       break;
     }
     if (!data.next_cursor) {

@@ -3,8 +3,8 @@ import { describe, expect, it, vi } from "vitest";
 const localURL = vi.hoisted(
   () => process.env["SFS_NOSTRMASH_RELATIONSHIP_TEST_URL"]
 );
-vi.mock("~/lib/env.server", async (importOriginal) => {
-  const { env } = await importOriginal<typeof import("~/lib/env.server")>();
+vi.mock(import("~/lib/env.server"), async (importOriginal) => {
+  const { env } = await importOriginal();
   return { env: { ...env, NOSTRMASH_BASE_URL: localURL } };
 });
 

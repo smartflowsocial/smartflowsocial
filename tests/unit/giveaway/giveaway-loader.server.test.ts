@@ -142,11 +142,9 @@ const participantsApi = vi.hoisted(() => ({
 vi.mock("~/features/cache/primalCache.server", () => cache);
 vi.mock("~/features/engagement/trust-score", () => trust);
 vi.mock(
-  "~/features/nostr/relationship-evidence.server",
+  import("~/features/nostr/relationship-evidence.server"),
   async (importOriginal) => ({
-    ...(await importOriginal<
-      typeof import("~/features/nostr/relationship-evidence.server")
-    >()),
+    ...(await importOriginal()),
     ...social,
   })
 );

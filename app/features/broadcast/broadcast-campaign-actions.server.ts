@@ -111,6 +111,53 @@ export async function createBroadcastDraft(
   return { id };
 }
 
+function validateSignedRecipientBatch(
+  campaignId: string,
+  pending: ReadonlyArray<{
+    id: string;
+    campaignId: string;
+    recipientPubkey: string;
+  }>,
+  batches: FinalizeBroadcastInput["recipients"],
+  sessionPubkeyHex: string
+) {
+  if (pending.length !== batches.length) {
+    throw new BroadcastActionError(
+      "Recipient batch must include every pending recipient exactly once",
+      "VALIDATION"
+    );
+  }
+  const remaining = new Map(pending.map((row) => [row.id, row]));
+  return batches.map((batch) => {
+    const row = remaining.get(batch.recipientId);
+    if (row?.campaignId !== campaignId) {
+      throw new BroadcastActionError("Invalid recipient id", "VALIDATION");
+    }
+    remaining.delete(row.id);
+    const ev = batch.signedEvent;
+    if (!toSignedEventShape(ev)) {
+      throw new BroadcastActionError("Invalid signedEvent shape", "VALIDATION");
+    }
+    if (ev.pubkey.toLowerCase() !== sessionPubkeyHex.toLowerCase()) {
+      throw new BroadcastActionError("Signed event pubkey mismatch", "PUBKEY");
+    }
+    if (ev.kind !== 4) {
+      throw new BroadcastActionError(
+        "Only kind 4 DMs supported in V1",
+        "VALIDATION"
+      );
+    }
+    const pTag = ev.tags.find((t) => t[0] === "p");
+    if (pTag?.[1]?.toLowerCase() !== row.recipientPubkey.toLowerCase()) {
+      throw new BroadcastActionError(
+        "DM p tag does not match recipient",
+        "PTAG"
+      );
+    }
+    return { row, ev, batch };
+  });
+}
+
 export async function finalizeBroadcastCampaign(
   userId: string,
   sessionPubkeyHex: string,
@@ -193,53 +240,16 @@ export async function finalizeBroadcastCampaign(
   const pendingRecipients = campaign.recipients.filter(
     (r) => r.status === BroadcastRecipientStatus.PENDING
   );
-  if (pendingRecipients.length !== input.recipients.length) {
-    throw new BroadcastActionError(
-      "Recipient batch must include every pending recipient exactly once",
-      "VALIDATION"
-    );
-  }
-  const pendingIds = new Set(pendingRecipients.map((r) => r.id));
-
-  const recipientById = new Map(campaign.recipients.map((r) => [r.id, r]));
+  const validated = validateSignedRecipientBatch(
+    campaign.id,
+    pendingRecipients,
+    input.recipients,
+    sessionPubkeyHex
+  );
   const staggerMs =
     campaign.sendStrategy === "STAGGERED"
       ? 800 + Math.floor(Math.random() * 400)
       : 0;
-
-  const validated = [];
-  for (const batch of input.recipients) {
-    const row = recipientById.get(batch.recipientId);
-    if (
-      row?.campaignId !== campaign.id ||
-      !pendingIds.delete(batch.recipientId)
-    ) {
-      throw new BroadcastActionError("Invalid recipient id", "VALIDATION");
-    }
-    if (!toSignedEventShape(batch.signedEvent)) {
-      throw new BroadcastActionError("Invalid signedEvent shape", "VALIDATION");
-    }
-    const ev = batch.signedEvent;
-    if (ev.pubkey.toLowerCase() !== sessionPubkeyHex.toLowerCase()) {
-      throw new BroadcastActionError("Signed event pubkey mismatch", "PUBKEY");
-    }
-    if (ev.kind !== 4) {
-      throw new BroadcastActionError(
-        "Only kind 4 DMs supported in V1",
-        "VALIDATION"
-      );
-    }
-    const pTag = ev.tags.find((t) => t[0] === "p");
-    const pHex = pTag?.[1]?.toLowerCase();
-    if (pHex !== row.recipientPubkey.toLowerCase()) {
-      throw new BroadcastActionError(
-        "DM p tag does not match recipient",
-        "PTAG"
-      );
-    }
-
-    validated.push({ row, ev, batch });
-  }
 
   if (
     campaign.audienceType === "FOLLOWERS" ||

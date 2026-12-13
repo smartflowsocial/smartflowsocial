@@ -44,7 +44,12 @@ const subscriptions = vi.hoisted(() => ({
 
 const recipientsApi = vi.hoisted(() => ({
   resolveRecipientsForCampaign: vi.fn(),
-  readCampaignRecipientSelection: vi.fn(),
+  readCampaignRecipientSelection:
+    vi.fn<
+      (campaign: {
+        recipients?: Array<{ status: string; recipientPubkey: string }>;
+      }) => Promise<{ included: string[] }>
+    >(),
 }));
 
 vi.mock("~/lib/prisma.server", () => ({ prisma: boundary.prismaMock }));
