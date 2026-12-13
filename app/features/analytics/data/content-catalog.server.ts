@@ -116,6 +116,7 @@ export async function listRecentReuses(userId: string, eventIds: string[]) {
 
 export function linkAnalyticsDraft(
   userId: string,
+  pubkey: string,
   draftId: string,
   sourceId: string,
   hours: number,
@@ -126,6 +127,7 @@ export function linkAnalyticsDraft(
     create: {
       draftId,
       userId,
+      pubkey,
       sourceEventId: sourceId,
       goalHours: hours,
       goalMetric: metric,

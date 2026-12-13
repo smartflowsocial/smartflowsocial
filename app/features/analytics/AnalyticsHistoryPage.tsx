@@ -104,6 +104,13 @@ export function AnalyticsHistoryPage({
               >
                 Browse saved queue history
               </AnalyticsLink>
+              <AnalyticsLink
+                to={`${analyticsPath}?view=outcomes`}
+                restoreFocusOnBack="history-outcomes"
+                className="text-link focus-ring inline-flex min-h-11 items-center gap-1 text-sm font-medium"
+              >
+                Follow-up and reuse outcomes
+              </AnalyticsLink>
             </div>
           ) : null}
           {data.category === "audience" ? (

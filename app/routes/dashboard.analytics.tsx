@@ -18,6 +18,7 @@ import { AnalyticsConversationsPage } from "~/features/analytics/AnalyticsConver
 import { AnalyticsEngagementPage } from "~/features/analytics/AnalyticsEngagementPage";
 import { AnalyticsFollowerActivityPage } from "~/features/analytics/AnalyticsFollowerActivityPage";
 import { AnalyticsFollowerTrendsPage } from "~/features/analytics/AnalyticsFollowerTrendsPage";
+import { AnalyticsFollowUpReportPage } from "~/features/analytics/AnalyticsFollowUpReportPage";
 import { AnalyticsHistoryPage } from "~/features/analytics/AnalyticsHistoryPage";
 import { AnalyticsMetricGuide } from "~/features/analytics/AnalyticsMetricGuide";
 import {
@@ -43,6 +44,7 @@ import { createAnalyticsFollowUp } from "~/features/analytics/content-insights.s
 import { loadContentPatterns } from "~/features/analytics/content-patterns.server";
 import { loadConversationActivity } from "~/features/analytics/conversations-activity.server";
 import { clearAnalyticsHistory } from "~/features/analytics/data/clear-history.server";
+import { loadFollowUpReport } from "~/features/analytics/data/follow-up-report.server";
 import { loadAnalyticsHistory } from "~/features/analytics/data/history.server";
 import { changeOpportunityPreference } from "~/features/analytics/data/opportunity-preferences.server";
 import {
@@ -125,6 +127,7 @@ export async function loader({ request, url }: LoaderFunctionArgs) {
     publishing: null,
     publishingHistory: null,
     experiments: null,
+    outcomes: null,
     relayReport: null,
     basic: null,
     weekly: null,
@@ -345,6 +348,17 @@ export async function loader({ request, url }: LoaderFunctionArgs) {
           now
         ),
       };
+    case "outcomes":
+      return {
+        ...paidViews,
+        outcomes: await loadFollowUpReport(
+          userId,
+          account.pubkey,
+          range.timezone,
+          search,
+          now
+        ),
+      };
     case "relay-report":
       return {
         ...paidViews,
@@ -461,7 +475,7 @@ export const action = withCSRFProtection(
       form.get("intent") === "analytics-follow-up" ||
       form.get("intent") === "analytics-recycle"
     ) {
-      const draft = await createAnalyticsFollowUp(userId, form);
+      const draft = await createAnalyticsFollowUp(userId, account.pubkey, form);
       if (!draft) throw new Response("Content unavailable", { status: 404 });
       return redirect(
         `/dashboard/compose?type=post&mode=edit_draft&id=${encodeURIComponent(draft.draftId)}`
@@ -580,6 +594,8 @@ function AnalyticsView({
     return <AnalyticsFollowerTrendsPage data={data.followerTrends} />;
   if (data.topAccounts)
     return <AnalyticsTopAccountsPage {...data.topAccounts} />;
+  if (data.outcomes)
+    return <AnalyticsFollowUpReportPage data={data.outcomes} />;
   if (data.followerActivity)
     return <AnalyticsFollowerActivityPage data={data.followerActivity.data} />;
   if (data.activity) return <AnalyticsConversationsPage data={data.activity} />;

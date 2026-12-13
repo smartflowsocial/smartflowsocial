@@ -162,6 +162,28 @@ async function* exportHistory(userId: string) {
       }),
     ({ pubkey, sourcePostId }) => ({ userId, pubkey, sourcePostId })
   );
+  const reset = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { analyticsHistoryClearedAt: true },
+  });
+  yield* records(
+    "follow-up",
+    (draftId: string | undefined) =>
+      prisma.analyticsFollowUp.findMany({
+        ...page,
+        where: {
+          userId,
+          draft: {
+            userId,
+            createdAt: { gte: reset?.analyticsHistoryClearedAt ?? undefined },
+          },
+        },
+        orderBy: { draftId: "asc" },
+        cursor: draftId ? { draftId } : undefined,
+        skip: draftId ? 1 : 0,
+      }),
+    ({ draftId }) => draftId
+  );
 
   yield* records(
     "engagement-day",

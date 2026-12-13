@@ -2002,6 +2002,7 @@ model AnalyticsOpportunityPreference {
 model AnalyticsFollowUp {
   draftId       String @id
   userId        String
+  pubkey        String?
   sourceEventId String
   goalHours     Int
   goalMetric    String
