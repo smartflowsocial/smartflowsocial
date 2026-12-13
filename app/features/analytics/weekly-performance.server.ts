@@ -1,4 +1,5 @@
 import { nostrmashRequest } from "~/features/nostrmash/api.server";
+import { logWarning } from "~/lib/error-logger.server";
 import { prisma } from "~/lib/prisma.server";
 
 import { readContentPreviews } from "./content-preview.server";
@@ -129,6 +130,31 @@ export async function collectWeeklyPerformance(
       update: data,
     });
   });
+}
+
+export async function recoverMissingPerformance(
+  userId: string,
+  pubkey: string,
+  windows: ReviewWindow[]
+) {
+  const account = { pubkey, paid: true };
+  const saved = await Promise.all(
+    windows.map(async (window) => {
+      try {
+        if (await readPerformance(userId, account, window)) return false;
+        await collectWeeklyPerformance(userId, account, window, 2300);
+        return Boolean(await readPerformance(userId, account, window));
+      } catch (error) {
+        logWarning("Paid engagement history recovery failed", {
+          userId,
+          start: window.start,
+          error: error instanceof Error ? error.message : String(error),
+        });
+        return false;
+      }
+    })
+  );
+  return saved.filter(Boolean).length;
 }
 
 export async function collectRecentPerformance(
