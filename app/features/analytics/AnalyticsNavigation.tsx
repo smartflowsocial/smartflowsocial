@@ -63,6 +63,7 @@ const parentView: Readonly<Record<string, string | undefined>> = {
   polls: "content",
   engagement: "content",
   "publishing-history": "publishing",
+  experiments: "publishing",
   "relay-report": "publishing",
 };
 

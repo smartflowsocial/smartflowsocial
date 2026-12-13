@@ -34,13 +34,22 @@ export function AnalyticsPublishingPage({
         title="Publishing & distribution"
         subtitle={`SmartFlow publish records · ${data.timezone}`}
       />
-      <AnalyticsLink
-        to={`${analyticsPath}?view=publishing-history`}
-        restoreFocusOnBack="publishing-saved-queue-history"
-        className="text-link focus-ring inline-flex min-h-11 items-center gap-2 text-sm font-medium"
-      >
-        Browse saved queue history
-      </AnalyticsLink>
+      <div className="flex flex-wrap gap-x-4">
+        <AnalyticsLink
+          to={`${analyticsPath}?view=publishing-history`}
+          restoreFocusOnBack="publishing-saved-queue-history"
+          className="text-link focus-ring inline-flex min-h-11 items-center gap-2 text-sm font-medium"
+        >
+          Browse saved queue history
+        </AnalyticsLink>
+        <AnalyticsLink
+          to={`${analyticsPath}?view=experiments`}
+          restoreFocusOnBack="publishing-experiments"
+          className="text-link focus-ring inline-flex min-h-11 items-center gap-2 text-sm font-medium"
+        >
+          Publishing experiments
+        </AnalyticsLink>
+      </div>
       <Form method="get" className="flex flex-wrap items-end gap-3">
         <input type="hidden" name="view" value="publishing" />
         <label className="text-sm">
