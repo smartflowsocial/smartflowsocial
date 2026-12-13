@@ -21,7 +21,7 @@ const INSTALL_CTA_CLASS =
   "focus-ring motion-fast tap-target flex h-9 w-full items-center rounded-lg px-2.5 text-left text-sm font-medium text-text-secondary shadow-none hover:bg-surface-hover/55 hover:text-text";
 
 const INSTALL_CTA_MUTED =
-  "focus-ring motion-fast tap-target flex h-9 w-full items-center rounded-lg px-2.5 text-left text-sm font-medium text-text-tertiary shadow-none hover:bg-surface-hover/55 hover:text-text-secondary";
+  "focus-ring motion-fast tap-target flex h-9 w-full items-center rounded-lg px-2.5 text-left text-sm font-medium text-text-secondary shadow-none hover:bg-surface-hover/55 hover:text-text";
 
 const PANEL_TITLE = "Install app";
 const PANEL_SUBTITLE = "Full-screen access";
@@ -67,7 +67,7 @@ export function InstallPromptSidebar({
         type="button"
         aria-label="Dismiss install prompt"
         onClick={dismiss}
-        className="text-text-tertiary hover:text-text hover:bg-surface-hover/50 focus-ring absolute top-1.5 right-1.5 inline-flex size-8 items-center justify-center rounded-lg"
+        className="text-text-tertiary hover:text-text hover:bg-surface-hover/50 focus-ring tap-target absolute top-1.5 right-1.5 inline-flex size-8 items-center justify-center rounded-lg"
       >
         <X
           className={SIDEBAR_ICON_CLASS}
@@ -87,7 +87,7 @@ export function InstallPromptSidebar({
             aria-hidden
           />
         </span>
-        <p className="text-text-tertiary min-w-0 flex-1 text-sm leading-normal">
+        <p className="text-text-secondary min-w-0 flex-1 text-sm leading-normal">
           <span className="text-text-secondary font-medium">{PANEL_TITLE}</span>
           <span aria-hidden> · </span>
           <span>{PANEL_SUBTITLE}</span>
@@ -98,7 +98,7 @@ export function InstallPromptSidebar({
         {isIos ? (
           <>
             {iosInstructionsOpen ? (
-              <ol className="text-text-tertiary space-y-1 text-sm leading-normal">
+              <ol className="text-text-secondary space-y-1 text-sm leading-normal">
                 <li>
                   <span className="text-text-secondary font-semibold">1.</span>{" "}
                   Tap{" "}

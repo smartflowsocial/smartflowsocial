@@ -214,11 +214,33 @@ chart and finding selection across a daylight-saving boundary.
 ## Collection telemetry
 
 Open **Admin → Analytics → Creator Analytics quality** for current first-snapshot timing, mobile
-performance, and weekly finding preferences. The report uses stored measurements and does not need
-access to the Prometheus listeners. The collection card includes canonical counts, missing timing,
-and the unresolved inventory alongside its timed-only percentage. Use the inventory to judge whether
-the measured sample represents the eligible posts. Mobile p75 gives a bucket range and sample count
-over the last seven UTC dates. Mobile buckets store counts only and expire after roughly two weeks.
+performance, weekly coverage by tier, and finding preferences. The report works without a Prometheus
+connection. The freshness denominator includes timed canonical snapshots and independently confirmed
+indexed posts whose 15-minute window elapsed while they still awaited a canonical snapshot. The
+probe checks up to 60 outstanding posts, oldest first. Posts absent at the source and still-open
+windows are counted separately. Untimed canonical snapshots, unusable source results, and posts
+above the probe limit make the sample partial. The report includes total publish-to-snapshot p95 and
+coverage among saved free and paid account-weeks. Mobile p75 gives a bucket range and sample count
+over seven UTC dates. Mobile buckets store counts only and expire after roughly two weeks.
+
+A weekly view waiting for its first measurements shows the next known refresh and the next local
+week boundary. The raw retention date appears when NostrMash provides it. Confirmed coverage still
+depends on the source evidence for each metric and week.
+
+### Busy account-week query budget
+
+On PostgreSQL 17, the weekly evidence queries returned 639 direct replies and 125 receipts from a
+synthetic busy creator week with 50,000 unrelated reply rows and 10,000 unrelated receipts. Across
+three warm `EXPLAIN (ANALYZE, BUFFERS)` runs, bounded reply lookups took a median 4.2 ms and used
+5,449 shared buffer hits. The reply projection read 639 indexed contributions, made 639 reply and
+edge lookups each, and made 80 parent lookups. The preceding query took 9.0 ms and 17,520 buffer
+hits, including over 60,000 unrelated parent candidates rejected by its index scan. Zap evidence
+took 1.0 ms and 1,011 buffer hits while reading 125 indexed receipts.
+
+Use the combined 5.1 ms median and 6,460 warm buffer hits as the evidence-query baseline per account
+week. Keep an expansion within twice that fixture cost before raising the 1,000-row cap per family.
+These figures measure local SQL execution. Production checks include connection and request latency,
+projection readiness, and receipt parsing.
 
 When two qualifying findings differ, **Why this finding?** offers both activities in an order that
 is stable for the creator’s week and varies across accounts. Only the first submitted preference

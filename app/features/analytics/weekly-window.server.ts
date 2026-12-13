@@ -70,6 +70,17 @@ export function analyticsWeeks(timezone: string | null, now: Date) {
   }));
 }
 
+export function nextWeeklyReviewBoundary(
+  window: Pick<ReviewWindow, "end" | "timezone">
+) {
+  return Temporal.Instant.fromEpochMilliseconds(window.end * 1000)
+    .toZonedDateTimeISO(window.timezone)
+    .add({ days: 7 })
+    .startOfDay()
+    .toInstant()
+    .toString();
+}
+
 export function selectedAnalyticsWeek(
   timezone: string | null,
   period: string | null,
