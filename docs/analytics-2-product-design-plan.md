@@ -727,17 +727,35 @@ viral post by showing medians, the middle half and sensitivity to the largest re
 
 ## Delivery sequence
 
-### Initial implementation status
+### Production status on December 13, 2026
 
-The first implementation includes the free and paid weekly performance dashboard, paid metric
-leaders and Top repliers, queue checkpoint medians, archived repost-based reuse candidates, current
-indexed follower activity windows and exact-event share observations. The new performance archive
-participates in owner export and clearing. Production release and validation are tracked separately.
+Overview is live with basic weekly totals on free plans and paid metric switching, ranked content,
+same-week post comparisons and queue analysis. Paid history reads up to 52 saved weeks and preserves
+gaps. Publication-time queue membership, content suggestion preferences, and same-age follow-up
+outcomes are deployed. The 1-, 6- and 24-hour share timelines are live with a comparable 24-hour
+baseline when at least ten qualifying posts have verified coverage.
 
-Full period ranking and filtering, queue membership captured at publication, next-empty-slot
-forecasts, recommendation preferences and outcome reporting remain in scope. The first share
-timeline shows recorded 24-hour observations. Matched baselines, historical follower membership and
-full Top Accounts across all interaction types still need implementation.
+The signed-in Memes dashboard recorded 50 notes and 533 interactions for November 30–December 6 in
+Europe/Riga, matching NostrMash’s 431 reactions, 100 direct replies and 2 native reposts. It
+recorded 231 sats across 15 zap receipts and identified relay coverage as unconfirmed. The two
+reference notes matched NostrMash, including 7 and 23 reactions. Overview and Content detail both
+fit within 390 CSS pixels in a production browser viewport.
+
+A real repost showed 0, 1 and 10 account-wide follow gains as the window grew from 1 to 6 and 24
+hours. The original received zero later interactions in these windows. The comparison withheld its
+baseline because no matching posts had verified coverage.
+
+Queue opening forecasts, evidence-led weekly findings and the Grow distribution goal passed develop
+checks and entered production promotion. Production follower activity still exceeded the query
+deadline for the Memes profile. A bounded posting sample and its scope labels are in CI. The
+protected Top Accounts producer is on NostrMash main. Its paid SmartFlowSocial view requires a
+dedicated service credential before production activation.
+
+Historical follower membership, timing and frequency experiments, complete participation cohorts,
+and expanded recommendation outcome reporting remain open. The 95% timing target, field mobile
+percentiles, and native screen-reader completion also remain open. The browser viewport checks
+confirm layout at one width. The last production timing audit had usable timestamps for 28 of 71
+eligible posts.
 
 Release each increment directly to all eligible users. Start collecting work-by-day measurements,
 queue assignments and reuse lineage early because lost history may be impossible to reconstruct.

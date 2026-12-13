@@ -5,6 +5,11 @@ import { cn } from "~/lib/utils";
 
 import { AnalyticsLink } from "./AnalyticsNavigation";
 import { buildContentPreview } from "./content-preview";
+import {
+  overviewMetricNames as names,
+  selectOverviewFinding,
+  type OverviewMetric as Metric,
+} from "./overview-finding";
 import { PerformanceWorkComparison } from "./PerformanceWorkComparison";
 import {
   performanceMetrics,
@@ -14,15 +19,6 @@ import {
 import type { WeeklyPerformanceView } from "./weekly-performance.server";
 import type { Focus, ReviewWindow } from "./weekly-review";
 
-const names = {
-  posts: "Notes published",
-  interactions: "Interactions",
-  reactions: "Reactions",
-  replies: "Direct replies",
-  reposts: "Reposts",
-  sats: "Sats received",
-} as const;
-type Metric = keyof typeof names;
 type Value = number | null;
 const number = new Intl.NumberFormat();
 const show = (value: Value) => (value === null ? "—" : number.format(value));
@@ -47,7 +43,7 @@ export function AnalyticsPerformanceOverview({
   window,
   support,
   replies,
-  regularRepliers,
+  repeatAccounts,
   goal = "highlights",
 }: {
   data: WeeklyPerformanceView;
@@ -60,7 +56,7 @@ export function AnalyticsPerformanceOverview({
     covered: boolean;
   };
   replies: { value: Value; days?: Value[] | null; covered: boolean };
-  regularRepliers?: number | null;
+  repeatAccounts?: { active: number; regular: number | null } | null;
   goal?: Focus;
 }) {
   const [picked, setPicked] = useState<Metric | null>(null);
@@ -81,10 +77,21 @@ export function AnalyticsPerformanceOverview({
     reposts: totals?.reposts.value ?? null,
     sats: support.sats,
   };
+  const finding = selectOverviewFinding({
+    data,
+    window,
+    goal,
+    replies,
+    support,
+    repeatAccounts,
+    paid,
+  });
   const metric =
     picked ??
+    finding?.metric ??
     (goal === "support" && support.sats !== null ? "sats" : null) ??
     (goal === "conversations" && metrics.replies !== null ? "replies" : null) ??
+    (goal === "distribution" && metrics.reposts !== null ? "reposts" : null) ??
     performanceMetrics.find(
       (key) => key !== "posts" && metrics[key] !== null
     ) ??
@@ -125,15 +132,14 @@ export function AnalyticsPerformanceOverview({
         ? replies.covered
         : totals?.[metric]?.covered === true;
   const availableDays = values?.filter((value) => value !== null).length ?? 0;
-  const priorTotal =
-    previous && previous.every((value) => value !== null)
-      ? previous.reduce((total, value) => (total ?? 0) + (value ?? 0), 0)
-      : null;
-  const value = metrics[metric];
-  const delta =
-    value !== null && priorTotal !== null && covered
-      ? value - priorTotal
-      : null;
+  const quietWeek =
+    totals?.interactions.covered === true &&
+    metrics.interactions === 0 &&
+    support.covered &&
+    metrics.sats === 0;
+  const hasRecordedEngagement =
+    (metrics.interactions ?? 0) + (metrics.replies ?? 0) + (metrics.sats ?? 0) >
+    0;
   const displayRank =
     data?.days.every((day) => day.coverage === "covered") ?? false;
   const options = Object.keys(names) as Metric[];
@@ -173,37 +179,37 @@ export function AnalyticsPerformanceOverview({
             <Radio size={16} aria-hidden /> Weekly highlight
           </p>
           <h2 className="text-h2 leading-tight">
-            {delta !== null && delta !== 0
-              ? `${names[metric]} ${delta > 0 ? "rose" : "fell"} by ${show(Math.abs(delta))}`
-              : peak > 0 && value !== null
-                ? `${window.days[values?.indexOf(peak) ?? -1]?.label ?? ""} led with ${show(peak)} ${names[metric].toLowerCase()}`
-                : value === 0 && covered
-                  ? "A quiet week"
-                  : "Collecting this week’s results"}
+            {finding?.title ??
+              (quietWeek
+                ? "A quiet week"
+                : hasRecordedEngagement
+                  ? "Weekly results"
+                  : "Collecting this week’s results")}
           </h2>
           <p className="text-text-secondary text-sm">
-            {delta !== null && priorTotal !== null && value !== null
-              ? `${show(priorTotal)} in the previous week and ${show(value)} this week in the same measured scope.`
-              : peak > 0 && value !== null
-                ? `${show(peak)} of ${show(value)} ${covered ? "measured" : "recorded"} this week.`
-                : covered
-                  ? "The selected metric recorded zero across the measured week."
-                  : "Measurements appear as NostrMash indexes and verifies the selected window."}
+            {finding?.detail ??
+              (quietWeek
+                ? "The measured week recorded zero interactions."
+                : hasRecordedEngagement
+                  ? "Use the chart to see which days have recorded values."
+                  : "Measurements appear as NostrMash indexes and verifies the selected window.")}
           </p>
-          {regularRepliers != null ? (
+          {finding?.action ? (
             <AnalyticsLink
-              className="text-link focus-ring inline-flex min-h-11 items-center gap-2 text-sm"
-              to="/dashboard/analytics?view=audience"
-              restoreFocusOnBack="overview-regular-repliers"
+              className="text-link focus-ring inline-flex min-h-11 items-center gap-2 text-sm font-medium"
+              to={finding.action.to}
+              restoreFocusOnBack="overview-lead-finding"
             >
-              {show(regularRepliers)} accounts replied across posts and days{" "}
-              <ArrowRight size={14} aria-hidden />
+              {finding.action.label} <ArrowRight size={14} aria-hidden />
             </AnalyticsLink>
-          ) : null}
-          {value !== null ? (
+          ) : finding ? (
             <a
               href="#analytics-engagement-heading"
               className="text-link focus-ring inline-flex min-h-11 w-fit items-center gap-2 text-sm font-medium"
+              onClick={() => {
+                setPicked(finding.metric);
+                setSelected(null);
+              }}
             >
               Explore the daily breakdown <ArrowRight size={14} aria-hidden />
             </a>

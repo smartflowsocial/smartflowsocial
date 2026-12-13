@@ -37,10 +37,14 @@ const formatter = new Intl.NumberFormat();
 const zapSeriesLabel = "Sats in zap receipts by day";
 const replyNoun = "direct reply";
 const repliesNoun = "direct replies";
-const focusOptions = [
-  ["highlights", "Weekly highlights"],
+const familyOptions = [
   ["conversations", "Conversations"],
   ["support", "Support"],
+] as const;
+const focusOptions = [
+  ["highlights", "Weekly highlights"],
+  ...familyOptions,
+  ["distribution", "Grow distribution"],
 ] as const;
 
 function measure(value: number, singular: string, plural = `${singular}s`) {
@@ -434,8 +438,7 @@ function EvidenceLinks({ data }: { data: WeeklyReviewView }) {
       aria-label="Explore weekly analytics"
       className="grid gap-3 sm:grid-cols-3"
     >
-      {focusOptions.slice(1).map(([family, title]) => {
-        if (family === "highlights") return null;
+      {familyOptions.map(([family, title]) => {
         const support = family === "support";
         const detail = support
           ? data.sats === null
@@ -730,6 +733,36 @@ function WeeklyEvidencePage({
               profile={data.supportProfile}
               lookback={data.lookback}
             />
+          ) : null}
+          {data.publicSupporters.length ? (
+            <section
+              className="border-border bg-surface space-y-3 rounded-xl border p-4"
+              aria-labelledby="public-support-ranking"
+            >
+              <h3 id="public-support-ranking" className="text-h3">
+                Recorded public supporters
+              </h3>
+              <p className="text-text-secondary text-sm">
+                Ranked by sats in indexed receipts with a verified public sender
+                and known target.
+              </p>
+              <ol className="divide-border divide-y">
+                {data.publicSupporters.map((person) => (
+                  <li
+                    key={person.actor}
+                    className="flex flex-wrap items-baseline justify-between gap-2 py-2 text-sm"
+                  >
+                    <span className="font-medium">
+                      {formatNpubShort(person.actor)}
+                    </span>
+                    <span className="text-text-secondary tabular-nums">
+                      {measure(person.sats, "sat")} ·{" "}
+                      {measure(person.receipts, "receipt")}
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            </section>
           ) : null}
           <WeeklySupportWorks data={data} />
           <Link
@@ -1091,7 +1124,13 @@ function TopRepliers({ data }: { data: WeeklyReviewView }) {
   );
 }
 
-function AudiencePage({ data }: { data: WeeklyReviewView }) {
+function AudiencePage({
+  data,
+  topAccountsAvailable,
+}: {
+  data: WeeklyReviewView;
+  topAccountsAvailable?: boolean;
+}) {
   return (
     <section className="space-y-4">
       <AnalyticsLink
@@ -1105,6 +1144,15 @@ function AudiencePage({ data }: { data: WeeklyReviewView }) {
       <IndexedFollowers data={data} />
       <ParticipationLookback data={data} view="audience" />
       <CombinedParticipation data={data} />
+      {topAccountsAvailable ? (
+        <AnalyticsLink
+          to={`${ANALYTICS_PATH}?view=accounts`}
+          className="text-link focus-ring inline-flex min-h-11 items-center gap-2 text-sm"
+          restoreFocusOnBack="audience-top-accounts"
+        >
+          Top accounts <ArrowRight size={16} aria-hidden />
+        </AnalyticsLink>
+      ) : null}
       <TopRepliers key={data.window.start} data={data} />
       <AnalyticsLink
         to={`${ANALYTICS_PATH}?view=follower-activity`}
@@ -1317,7 +1365,13 @@ function WeeklyReviewStatus({ data }: { data: WeeklyReviewView }) {
   );
 }
 
-export function WeeklyAnalyticsPage({ data }: { data: WeeklyReviewView }) {
+export function WeeklyAnalyticsPage({
+  data,
+  topAccountsAvailable,
+}: {
+  data: WeeklyReviewView;
+  topAccountsAvailable?: boolean;
+}) {
   const undo = useFetcher();
   const [evidenceOpen, setEvidenceOpen] = useState(false);
   return (
@@ -1330,7 +1384,7 @@ export function WeeklyAnalyticsPage({ data }: { data: WeeklyReviewView }) {
         subtitle={`Weekly review · ${data.window.label} · ${data.window.timezone}`}
       />
       {data.detail === "audience" ? (
-        <AudiencePage data={data} />
+        <AudiencePage data={data} topAccountsAvailable={topAccountsAvailable} />
       ) : data.detail ? (
         <WeeklyEvidencePage data={data} section={data.detail} />
       ) : (
@@ -1351,7 +1405,7 @@ export function WeeklyAnalyticsPage({ data }: { data: WeeklyReviewView }) {
               days: data.overviewTotals?.replyDays,
               covered: data.conversations === "covered",
             }}
-            regularRepliers={data.regularRepliers}
+            repeatAccounts={data.repeatAccounts}
             goal={data.focus}
           />
           <ContentOpportunities

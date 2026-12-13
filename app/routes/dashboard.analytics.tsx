@@ -32,6 +32,7 @@ import { AnalyticsRelayReportPage } from "~/features/analytics/AnalyticsRelayRep
 import { AnalyticsResurfacedPage } from "~/features/analytics/AnalyticsResurfacedPage";
 import { AnalyticsSeriesPage } from "~/features/analytics/AnalyticsSeriesPage";
 import { AnalyticsShareTimelinePage } from "~/features/analytics/AnalyticsShareTimelinePage";
+import { AnalyticsTopAccountsPage } from "~/features/analytics/AnalyticsTopAccountsPage";
 import { AnalyticsTrendsPage } from "~/features/analytics/AnalyticsTrendsPage";
 import { loadNoteComparison } from "~/features/analytics/compare-notes.server";
 import { readContentFilters } from "~/features/analytics/content-catalog";
@@ -57,6 +58,10 @@ import { collectViewerPostAnalytics } from "~/features/analytics/run-sweep.serve
 import { loadSeriesParticipation } from "~/features/analytics/series-participation.server";
 import { loadShareTimeline } from "~/features/analytics/share-timeline.server";
 import { readShareWindow } from "~/features/analytics/share-window";
+import {
+  loadTopAccounts,
+  topAccountsEnabled,
+} from "~/features/analytics/top-accounts.server";
 import {
   recoverWeeklyHistory,
   type WeeklyRecovery,
@@ -104,6 +109,8 @@ export async function loader({ request, url }: LoaderFunctionArgs) {
     engagement: null,
     followerTrends: null,
     followerActivity: null,
+    topAccounts: null,
+    topAccountsAvailable: false,
     metricGuide: null,
     trends: null,
     history: null,
@@ -156,6 +163,16 @@ export async function loader({ request, url }: LoaderFunctionArgs) {
     },
   };
   const selected = url.searchParams.get("event")?.trim() ?? null;
+  if (view === "accounts") {
+    const window = period?.window ?? weeklyWindow(account.timezone, now);
+    return {
+      ...paidViews,
+      topAccounts: {
+        window,
+        rankings: await loadTopAccounts(account.pubkey, window),
+      },
+    };
+  }
   if (view === "shares") {
     const hours = readShareWindow(search.get("hours"));
     const comparison = search.get("compare");
@@ -321,6 +338,7 @@ export async function loader({ request, url }: LoaderFunctionArgs) {
     return {
       ...paidViews,
       weekly: await loadWeeklyReview(userId, account, search, now),
+      topAccountsAvailable: topAccountsEnabled(),
     };
   }
   const indexUnavailable = await collectViewerPostAnalytics(userId, selected);
@@ -421,6 +439,21 @@ export function shouldRevalidate({
   if (
     !formData &&
     currentUrl.pathname === nextUrl.pathname &&
+    currentUrl.search !== nextUrl.search &&
+    currentUrl.searchParams.get("view") === "accounts" &&
+    nextUrl.searchParams.get("view") === "accounts"
+  ) {
+    const currentScope = new URLSearchParams(currentUrl.search);
+    const nextScope = new URLSearchParams(nextUrl.search);
+    currentScope.delete("accountSort");
+    nextScope.delete("accountSort");
+    currentScope.sort();
+    nextScope.sort();
+    if (currentScope.toString() === nextScope.toString()) return false;
+  }
+  if (
+    !formData &&
+    currentUrl.pathname === nextUrl.pathname &&
     currentUrl.searchParams.has("event") &&
     currentUrl.search !== nextUrl.search
   ) {
@@ -497,6 +530,8 @@ function AnalyticsView({
     return <AnalyticsTrendsPage data={data.trends} recovery={recovery} />;
   if (data.followerTrends)
     return <AnalyticsFollowerTrendsPage data={data.followerTrends} />;
+  if (data.topAccounts)
+    return <AnalyticsTopAccountsPage {...data.topAccounts} />;
   if (data.followerActivity)
     return <AnalyticsFollowerActivityPage data={data.followerActivity.data} />;
   if (data.activity) return <AnalyticsConversationsPage data={data.activity} />;
@@ -523,7 +558,13 @@ function AnalyticsView({
   if (data.publishing)
     return <AnalyticsPublishingPage data={data.publishing} />;
   if (data.basic) return <BasicAnalyticsPage data={data.basic} />;
-  if (data.weekly) return <WeeklyAnalyticsPage data={data.weekly} />;
+  if (data.weekly)
+    return (
+      <WeeklyAnalyticsPage
+        data={data.weekly}
+        topAccountsAvailable={data.topAccountsAvailable}
+      />
+    );
   if (!data.posts) return null;
   return (
     <>

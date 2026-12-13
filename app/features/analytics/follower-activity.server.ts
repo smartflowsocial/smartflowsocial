@@ -10,6 +10,10 @@ const response = z.object({
   end: z.int().positive(),
   followers: z.int().nonnegative(),
   limited: z.boolean(),
+  activity_scope: z
+    .enum(["public_activity", "posting", "posting_sample"])
+    .default("public_activity"),
+  sample_size: z.int().positive().nullish(),
   buckets: z
     .array(
       z.object({
@@ -25,7 +29,7 @@ const response = z.object({
 });
 
 export async function loadFollowerActivity(pubkey: string, timezone: string) {
-  const query = new URLSearchParams({ timezone });
+  const query = new URLSearchParams({ timezone, activity_scope: "auto" });
   const result = await nostrmashRequest(
     `/api/v1/authors/${pubkey}/analytics/follower-activity?${query}`,
     { timeoutMs: 5300 }
@@ -33,7 +37,10 @@ export async function loadFollowerActivity(pubkey: string, timezone: string) {
   const parsed = response.safeParse(
     result?.status === 200 ? result.body : null
   ).data;
-  return parsed?.pubkey === pubkey && parsed.timezone === timezone
+  return parsed?.pubkey === pubkey &&
+    parsed.timezone === timezone &&
+    (parsed.activity_scope !== "posting_sample" ||
+      (parsed.sample_size != null && parsed.sample_size <= parsed.followers))
     ? parsed
     : null;
 }

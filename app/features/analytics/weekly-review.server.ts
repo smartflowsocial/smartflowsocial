@@ -84,6 +84,7 @@ import {
 } from "./weekly-performance.server";
 import {
   isFocus,
+  rankPublicSupporters,
   supportByWork,
   supportParticipants,
   weeklyActivities,
@@ -534,6 +535,12 @@ async function loadWeeklySupport(
         target_id,
       })),
     length: evidence.length,
+    publicSupporters:
+      !selected &&
+      profile.attributionAvailable &&
+      data.support.count === receipts.length
+        ? rankPublicSupporters(receipts, data.pubkey)
+        : [],
   };
 }
 
@@ -606,7 +613,8 @@ export async function loadWeeklyReview(
             account.pubkey,
             new Date(window.start * 1000),
             new Date(window.end * 1000),
-            now
+            now,
+            window.timezone
           ),
           isHistorical
             ? []
@@ -742,7 +750,10 @@ export async function loadWeeklyReview(
     queuePerformance,
     opportunities,
     overviewTotals: detail === null && data ? weeklyTotals(data, window) : null,
-    regularRepliers: repliers?.regular ?? null,
+    repeatAccounts:
+      repliers?.regular == null
+        ? null
+        : { active: repliers.count, regular: repliers.regular },
     repliers: detail === "audience" ? repliers : null,
     archivedAt: archive?.checkedAt ?? null,
     isHistorical,
@@ -810,6 +821,7 @@ export async function loadWeeklyReview(
         : (archive?.totals.sats ?? null),
     receiptTotals,
     supportProfile: support?.profile ?? null,
+    publicSupporters: support?.publicSupporters ?? [],
     supportGoal,
     supportedWorks: support?.works ?? null,
     replies:
