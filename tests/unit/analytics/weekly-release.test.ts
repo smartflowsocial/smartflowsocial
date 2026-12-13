@@ -11,6 +11,7 @@ import {
   getAnalyticsUser,
   listDueWeeklyAnalytics,
   listPreviousWeeklyReviews,
+  nextWeeklyCheckAt,
   pruneWeeklyAnalyticsHistory,
   savedFindingPreference,
   saveFindingPreference,
@@ -25,6 +26,7 @@ import { readWeeklyCorrection } from "~/features/analytics/weekly-finding.server
 import { recoverWeeklyHistory } from "~/features/analytics/weekly-history.server";
 import {
   loadAnalyticsTrends,
+  loadBasicAnalytics,
   loadWeeklyReview,
   pruneAnalyticsHistory,
   sweepWeeklyAnalytics,
@@ -77,6 +79,7 @@ vi.mock("~/features/analytics/data/weekly-review-store.server", () => ({
   listDueWeeklyAnalytics: vi.fn(),
   listPreviousWeeklyReviews: vi.fn(),
   listWeeklyDismissals: vi.fn().mockResolvedValue([]),
+  nextWeeklyCheckAt: vi.fn().mockResolvedValue(null),
   pruneWeeklyAnalyticsHistory: vi.fn(),
   requestWeeklyAnalytics: vi.fn(),
   restoreWeeklyDismissals: vi.fn(),
@@ -150,6 +153,7 @@ beforeEach(() => {
   vi.mocked(listWeeklyArchives).mockResolvedValue([]);
   vi.mocked(listPreviousWeeklyReviews).mockResolvedValue([]);
   vi.mocked(savedFindingPreference).mockResolvedValue(false);
+  vi.mocked(nextWeeklyCheckAt).mockResolvedValue(null);
   vi.mocked(getAnalyticsUser).mockResolvedValue({
     npub: pubkey,
     timezone: "UTC",
@@ -189,6 +193,75 @@ beforeEach(() => {
 });
 
 describe("retained analytics release paths", () => {
+  it("shows a known refresh and the next completed local week on both plans while coverage is pending", async () => {
+    const timezone = "Europe/Riga";
+    const check = new Date("2026-03-26T14:00:00Z");
+    const local = weeklyWindow(timezone, check);
+    const scheduled = new Date("2026-03-26T14:30:00Z");
+    const pending = { status: "pending", count: null, items: [] };
+    const row = await findWeeklyReview("user", current, null, true);
+    if (!row) throw new Error("expected weekly evidence fixture");
+    const detail = {
+      ...row,
+      startAt: new Date(local.start * 1000),
+      endAt: new Date(local.end * 1000),
+      timezone,
+      checkedAt: check,
+      capturedAt: check,
+      evidence: {
+        ...body(local),
+        conversations: pending,
+        support: pending,
+        coverage: {
+          retained_from: local.start,
+          conversations_reason: "coverage_unconfirmed",
+          support_reason: "coverage_unconfirmed",
+        },
+      },
+    };
+    vi.mocked(findWeeklyReview).mockImplementation(
+      async (_id, _window, _review, paid) =>
+        paid
+          ? detail
+          : {
+              ...detail,
+              isDetailed: false,
+              evidence: {
+                conversations: "pending",
+                support: "pending",
+                replyDays: null,
+                satsDays: null,
+                replies: null,
+                receipts: null,
+                sats: null,
+              },
+            }
+    );
+    vi.mocked(nextWeeklyCheckAt)
+      .mockResolvedValueOnce(scheduled)
+      .mockResolvedValueOnce(check);
+    const paid = await loadWeeklyReview(
+      "user",
+      { ...account, timezone },
+      new URLSearchParams(),
+      check
+    );
+    expect(paid.reviewState).toBe("pending");
+    expect(paid.firstReviewTiming).toEqual({
+      nextWeekEndsAt: "2026-03-29T21:00:00Z",
+      nextCheckAt: scheduled.toISOString(),
+    });
+    const free = await loadBasicAnalytics(
+      "user",
+      { ...account, paid: false, timezone },
+      check
+    );
+    expect(free.firstReviewTiming).toEqual({
+      nextWeekEndsAt: "2026-03-29T21:00:00Z",
+      nextCheckAt: null,
+    });
+  });
+
   it("keeps whole-thread totals and public goal progress separate from the pinned week", async () => {
     const root = "c".repeat(64);
     const goal = "d".repeat(64);

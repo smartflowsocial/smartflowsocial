@@ -28,6 +28,7 @@ import {
   finishWeeklyAnalytics,
   listDueWeeklyAnalytics,
   listPreviousWeeklyReviews,
+  nextWeeklyCheckAt,
   requestWeeklyAnalytics,
   listWeeklyDismissals,
   pruneWeeklyAnalyticsHistory,
@@ -88,6 +89,7 @@ import {
 import { compareWeeklyTrend, trendLengths } from "./weekly-trends";
 import {
   earlierWeeklyWindows,
+  nextWeeklyReviewBoundary,
   selectedAnalyticsWeek,
   weeklyDates,
   weeklyWindow,
@@ -324,6 +326,18 @@ const basicSchema = z.object({
   sats: instant.nullable(),
 });
 
+async function loadFirstReviewTiming(
+  userId: string,
+  window: ReviewWindow,
+  now: Date
+) {
+  const scheduled = await nextWeeklyCheckAt(userId);
+  return {
+    nextWeekEndsAt: nextWeeklyReviewBoundary(window),
+    nextCheckAt: scheduled && scheduled > now ? scheduled.toISOString() : null,
+  };
+}
+
 export async function loadBasicAnalytics(
   userId: string,
   account: AnalyticsAccount,
@@ -350,6 +364,11 @@ export async function loadBasicAnalytics(
   return {
     window,
     totals,
+    firstReviewTiming:
+      !totals ||
+      (totals.conversations === "pending" && totals.support === "pending")
+        ? await loadFirstReviewTiming(userId, window, now)
+        : null,
     provenance: totals
       ? readWeeklyProvenance(
           basic.success ? stored?.evidence : previous?.evidence,
@@ -644,6 +663,16 @@ export async function loadWeeklyReview(
           past.filter((row) => row.endAt.getTime() >= +now - RETENTION_MS)
         )
       : null;
+  const firstReviewTiming =
+    reviewState === "pending" &&
+    !archive &&
+    !detail &&
+    !isHistorical &&
+    (!data ||
+      (data.conversations.status === "pending" &&
+        data.support.status === "pending"))
+      ? await loadFirstReviewTiming(userId, window, now)
+      : null;
   const root = search.get("thread");
   const filteredReplies = root
     ? allReplies.filter((item) => item.root === root)
@@ -684,6 +713,7 @@ export async function loadWeeklyReview(
           label: weeklyWindow(lastFinding.timezone, lastFinding.endAt).label,
         }
       : null,
+    firstReviewTiming,
     detail,
     lookback,
     participation,

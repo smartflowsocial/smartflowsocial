@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   pruneMobileVitals,
@@ -11,6 +11,7 @@ import {
   readRecentPublicationInventory,
 } from "~/features/analytics/data/post-analytics-store.server";
 import {
+  nextWeeklyCheckAt,
   savedFindingPreference,
   saveFindingPreference,
 } from "~/features/analytics/data/weekly-review-store.server";
@@ -44,6 +45,12 @@ describe.skipIf(
         },
       });
     try {
+      expect(await nextWeeklyCheckAt("nonexistent-account")).toBeNull();
+      await prisma.user.update({
+        where: { id: user.id },
+        data: { analyticsNextCheckAt: now },
+      });
+      expect(await nextWeeklyCheckAt(user.id)).toEqual(now);
       const review = await makeReview(revision, new Date(+now - 1000));
       const current = await makeReview("e".repeat(64), now);
       const input = {
@@ -127,7 +134,7 @@ describe.skipIf(
           currentState: "PUBLISHED",
         },
       });
-      for (const [index, delay] of [15, 16, -1, null].entries()) {
+      for (const [index, delay] of [15, 16, -1, null, null, null].entries()) {
         const nostrEventId = String(index).repeat(64);
         const post = await prisma.post.create({
           data: {
@@ -173,7 +180,88 @@ describe.skipIf(
       await recordMobileVital("LCP", 2499, now);
       await recordMobileVital("LCP", 2500, now);
       await recordMobileVital("INP", 50, expired);
+      const readIndex = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+        Response.json({
+          measured_at: now.toISOString(),
+          measurement: {
+            source: "nostrmash",
+            dictionary_version: "1",
+            projection_version: "note-counts-v1",
+          },
+          items: [
+            {
+              event_id: "2".repeat(64),
+              status: "available",
+              first_indexed_at: yesterday.toISOString(),
+              counts: {
+                reaction_count: 7,
+                reply_count: 0,
+                repost_count: 0,
+                zap_count: 0,
+                zap_msats: 0,
+              },
+            },
+            { event_id: "3".repeat(64), status: "missing" },
+            {
+              event_id: "4".repeat(64),
+              status: "available",
+              first_indexed_at: new Date(+now - 14 * 60_000).toISOString(),
+              counts: {
+                reaction_count: 0,
+                reply_count: 0,
+                repost_count: 0,
+                zap_count: 0,
+                zap_msats: 0,
+              },
+            },
+          ],
+        })
+      );
+      const window = weeklyWindow("UTC", now);
+      const weekly = {
+        startAt: new Date(window.start * 1000),
+        endAt: new Date(window.end * 1000),
+        timezone: "UTC",
+      };
+      for (const [subject, paid, revision, evidence] of [
+        [
+          user.id,
+          true,
+          "earlier",
+          {
+            conversations: { status: "covered" },
+            support: { status: "pending" },
+          },
+        ],
+        [
+          user.id,
+          true,
+          "latest",
+          {
+            conversations: { status: "covered" },
+            support: { status: "covered" },
+          },
+        ],
+        [
+          freeUser.id,
+          false,
+          "free",
+          { conversations: "observed", support: "covered" },
+        ],
+      ] as const) {
+        await prisma.analyticsWeeklyReview.create({
+          data: {
+            ...weekly,
+            userId: subject,
+            isDetailed: paid,
+            revision,
+            evidence,
+            checkedAt: revision === "earlier" ? yesterday : now,
+          },
+        });
+      }
       const result = await readAnalyticsQuality(now);
+      expect(readIndex).toHaveBeenCalledOnce();
       expect(result.mobile.LCP).toEqual({
         samples: 4,
         targetMs: 2500,
@@ -185,17 +273,44 @@ describe.skipIf(
         p75: null,
       });
       expect(result.collection).toMatchObject({
-        total: 4,
+        total: 6,
         canonical: 2,
         timed: 2,
-        onTime: 1,
-        notChecked: 1,
+        notChecked: 3,
         indexMiss: 1,
+        publishP95Seconds: 957,
+        verified: {
+          overdue: 1,
+          notIndexed: 1,
+          withinWindow: 1,
+          unknown: 1,
+          unchecked: 0,
+          untimedCanonical: 0,
+          eligible: 3,
+          onTime: 1,
+        },
       });
+      expect(result.weeklyCoverage).toEqual([
+        {
+          detailed: false,
+          total: 1,
+          conversationsCovered: 0,
+          supportCovered: 1,
+          bothCovered: 0,
+        },
+        {
+          detailed: true,
+          total: 1,
+          conversationsCovered: 1,
+          supportCovered: 1,
+          bothCovered: 1,
+        },
+      ]);
       expect(await readRecentPublicationInventory([], now)).toEqual([]);
       await collectRecentPublicationInventory([user.id], now);
       expect((await pruneMobileVitals(now)).count).toBe(1);
     } finally {
+      vi.restoreAllMocks();
       await prisma.analyticsMobileVitalBucket.deleteMany({
         where: { day: { gte: expired, lte: now } },
       });

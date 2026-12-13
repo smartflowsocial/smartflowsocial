@@ -25,6 +25,14 @@ export function getAnalyticsUser(userId: string) {
 
 const DAY_MS = 86_400_000;
 
+export async function nextWeeklyCheckAt(userId: string) {
+  const account = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { analyticsNextCheckAt: true },
+  });
+  return account?.analyticsNextCheckAt ?? null;
+}
+
 export function requestWeeklyAnalytics(userId: string, key: string, now: Date) {
   return prisma.$transaction([
     prisma.user.updateMany({
