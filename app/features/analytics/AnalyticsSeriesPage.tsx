@@ -22,6 +22,71 @@ function quantity(value: number, singular: string, plural = `${singular}s`) {
   return `${number.format(value)} ${value === 1 ? singular : plural}`;
 }
 
+const acrossStatus = {
+  unavailable: "This comparison falls outside retained reply history.",
+  unconfirmed: "Both periods need confirmed reply coverage.",
+  limited: "A series reached the reply limit for this measurement.",
+  suppressed: "A group is too small to display.",
+  split_withheld: "A small group prevents showing the returning split.",
+};
+
+function AcrossSeries({ data }: { data: SeriesParticipationView }) {
+  const { across, priorInput } = data;
+  if (!priorInput || data.invalidPrior) return null;
+  const message = !across
+    ? "Across-series measurements are unavailable."
+    : across.status === "covered"
+      ? null
+      : acrossStatus[across.status];
+  return (
+    <section
+      className="border-border bg-surface space-y-3 rounded-xl border p-4"
+      aria-labelledby="across-series"
+    >
+      <h2 className="text-h3" id="across-series">
+        Returning across series
+      </h2>
+      <p className="text-text-secondary text-sm wrap-anywhere">
+        #{priorInput} in the previous 14 days · {data.lookbackLabel} · #
+        {data.topic} in the selected week
+      </p>
+      {across && across.accounts !== null && across.prior_accounts !== null ? (
+        <dl className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-3">
+          <div>
+            <dt className="text-muted">Earlier repliers</dt>
+            <dd className="text-h3 tabular-nums">
+              {number.format(across.prior_accounts)}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-muted">This week’s repliers</dt>
+            <dd className="text-h3 tabular-nums">
+              {number.format(across.accounts)}
+            </dd>
+          </div>
+          {across.returning !== null ? (
+            <div>
+              <dt className="text-muted">Replied to both series</dt>
+              <dd className="text-h3 tabular-nums">
+                {number.format(across.returning)}
+              </dd>
+            </div>
+          ) : null}
+        </dl>
+      ) : null}
+      {message ? (
+        <p role="status" className="text-text-secondary text-sm">
+          {message}
+        </p>
+      ) : null}
+      <p className="text-text-secondary text-xs">
+        Counts distinct public accounts that replied directly. A note
+        contributes when it has exactly one of the two hashtags.
+      </p>
+    </section>
+  );
+}
+
 function Participation({ data }: { data: SeriesParticipationView }) {
   const { series } = data;
   if (!series)
@@ -210,8 +275,8 @@ export function AnalyticsSeriesPage({
       />
       <Form
         method="get"
-        className="grid items-end gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"
-        key={`${data.topic}/${scope}`}
+        className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-[repeat(3,minmax(0,1fr))_auto]"
+        key={`${data.topic}/${scope}/${data.priorInput}`}
       >
         <input type="hidden" name="view" value="series" />
         <AnalyticsPeriodField />
@@ -224,6 +289,16 @@ export function AnalyticsSeriesPage({
             maxLength={65}
             placeholder="Enter a hashtag"
             required
+          />
+        </label>
+        <label className="min-w-0 text-sm">
+          Earlier hashtag to compare
+          <input
+            name="prior_topic"
+            className={field}
+            defaultValue={data.priorInput}
+            maxLength={65}
+            placeholder="Optional hashtag"
           />
         </label>
         <label className="min-w-0 text-sm">
@@ -241,6 +316,11 @@ export function AnalyticsSeriesPage({
         <p role="alert" className="text-muted text-sm">
           Choose a hashtag of up to 64 letters, numbers, underscores, or
           hyphens.
+        </p>
+      ) : null}
+      {data.invalidPrior ? (
+        <p role="alert" className="text-muted text-sm">
+          Choose a different valid hashtag for the earlier period.
         </p>
       ) : null}
       {data.suggestions.length > 0 ? (
@@ -261,6 +341,7 @@ export function AnalyticsSeriesPage({
         {data.current.label} · {data.current.timezone}
       </p>
       {data.topic ? <Participation data={data} /> : null}
+      <AcrossSeries data={data} />
     </div>
   );
 }
