@@ -1,9 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { readFollowerObservations } from "~/features/analytics/data/follower-history.server";
+import {
+  readAudienceObservations,
+  readFollowerObservations,
+} from "~/features/analytics/data/follower-history.server";
 import { loadFollowerTrends } from "~/features/analytics/follower-trends.server";
 
+const config = vi.hoisted(() => ({
+  ANALYTICS_VERSIONED_AUDIENCE_ENABLED: "false",
+}));
+vi.mock("~/lib/env.server", () => ({ env: config }));
 vi.mock("~/features/analytics/data/follower-history.server", () => ({
+  readAudienceObservations: vi.fn(),
   readFollowerObservations: vi.fn(),
 }));
 
@@ -14,10 +22,64 @@ const read = (params = "") =>
 
 beforeEach(() => {
   vi.resetAllMocks();
+  config.ANALYTICS_VERSIONED_AUDIENCE_ENABLED = "false";
   vi.mocked(readFollowerObservations).mockResolvedValue([]);
 });
 
 describe("follower trends", () => {
+  it("does not query or display versioned history by default", async () => {
+    expect((await read()).audiencePoints).toBeNull();
+    expect(readAudienceObservations).not.toHaveBeenCalled();
+  });
+
+  it("displays separate last daily evidence without inheriting legacy counts", async () => {
+    config.ANALYTICS_VERSIONED_AUDIENCE_ENABLED = "true";
+    vi.mocked(readFollowerObservations).mockResolvedValue([
+      { checkedAt: new Date("2026-10-25T18:30:00Z"), count: 40 },
+    ]);
+    vi.mocked(readAudienceObservations).mockResolvedValue([
+      {
+        checkedAt: new Date("2026-10-24T22:30:00Z"),
+        observed: { status: "ready", count: 15 },
+        qualified: { status: "ready", count: 11 },
+      },
+      {
+        checkedAt: new Date("2026-10-25T18:30:00Z"),
+        observed: { status: "ready", count: 0 },
+        qualified: { status: "pending", generation: 3 },
+      },
+      {
+        checkedAt: new Date("2026-10-27T18:00:00Z"),
+        observed: { status: "unavailable", reason: "edge_budget" },
+        qualified: { status: "stale", count: 0 },
+      },
+    ]);
+    const result = await read("days=30&through=2026-10-27");
+    expect(readAudienceObservations).toHaveBeenCalledExactlyOnceWith(
+      "owner",
+      new Date("2026-09-27T21:00:00Z"),
+      new Date("2026-10-27T22:00:00Z")
+    );
+    expect(result.audiencePoints).toMatchObject([
+      {
+        checkedAt: "2026-10-25T18:30:00.000Z",
+        observed: { status: "ready", count: 0 },
+        qualified: { status: "pending", generation: 3 },
+      },
+      {
+        checkedAt: "2026-10-27T18:00:00.000Z",
+        observed: { status: "unavailable", reason: "edge_budget" },
+        qualified: { status: "unavailable", reason: "invalid_metric" },
+      },
+    ]);
+    expect(result.audiencePoints?.[0]?.qualified).not.toHaveProperty("count");
+    expect(result.audiencePoints?.[1]?.observed).not.toHaveProperty("count");
+    expect(result.audiencePoints?.[1]?.qualified).not.toHaveProperty("count");
+    expect(result.points).toHaveLength(1);
+    expect(result.latest?.count).toBe(40);
+    expect(result.change).toBeNull();
+  });
+
   it("uses the last snapshot on each local day and leaves missing days at their real distance", async () => {
     vi.mocked(readFollowerObservations).mockResolvedValue([
       { checkedAt: new Date("2026-10-24T22:30:00Z"), count: 15 },
