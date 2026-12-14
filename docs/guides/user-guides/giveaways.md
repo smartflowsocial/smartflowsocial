@@ -264,9 +264,10 @@ instead of a single global winner count. For example:
 The followers-only filter checks whether each participant follows the organizer in NostrMash’s
 locally indexed graph. An old current contact list still counts as evidence. If the result is
 unresolved, the giveaway needs a new check before winners can be locked. An engagement-based
-followers-only filter supports up to 2,000 distinct candidates per decision. Followers and Following
-scopes can check up to 1,000 accounts in one roster. For an oversize or time-limited decision,
-choose a narrower scope.
+followers-only filter supports up to 2,000 distinct candidates in a synchronous check and up to
+4,000 with the [resumable witness integration](#locally-verified-follower-eligibility). Followers
+and Following scopes can check up to 1,000 accounts in one roster. Use a narrower scope if the
+applicable candidate limit is exceeded.
 
 ## Giveaway Filters
 
