@@ -46,6 +46,8 @@ const repo = vi.hoisted(() => ({
 }));
 
 const eligibility = vi.hoisted(() => ({
+  giveawayRelationshipPreview: vi.fn(() => ({})),
+  giveawayUsesRelationships: vi.fn(() => false),
   getEligibleParticipantsForGiveaway: vi.fn(
     async (): Promise<{ relatedEvents: Rel[] }> => ({ relatedEvents: [] })
   ),

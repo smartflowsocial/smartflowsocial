@@ -46,8 +46,8 @@ export function AudienceGraphPanel({
         </span>
       </div>
       <p className="text-text-secondary text-sm">
-        Resolved at send time from mutual follow relationships. Best for direct
-        updates to accounts with a two-way relationship.
+        Uses two-way relationships in the locally indexed NostrMash graph.
+        Membership is checked again when you finalize the broadcast.
       </p>
       <p className="text-sm">
         <span className="text-text-secondary">Estimated audience size: </span>
@@ -63,7 +63,8 @@ export function AudienceGraphPanel({
         {failed ? (
           <span className="text-text-secondary text-xs">
             {" "}
-            (graph cache could not be loaded - try again or use a custom list)
+            The local estimate is incomplete or unavailable. Retry or choose
+            explicit recipients.
           </span>
         ) : null}
       </p>

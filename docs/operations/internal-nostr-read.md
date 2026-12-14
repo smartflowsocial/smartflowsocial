@@ -62,6 +62,34 @@ NostrMash statistics frames are unsigned. They set `synthetic: true`, an empty `
 `sig`. Callers that need a signed Nostr event must ignore those frames. `isSyntheticCacheEvent`
 recognizes them.
 
+## Relationship eligibility
+
+Broadcasts, giveaways and contests that require a follow use the native NostrMash membership API.
+The Primal-compatible cache still serves profile and browse views. It does not provide relationship
+decision evidence. A valid local winner has no publication-age cutoff. Missing lists, an accepted
+replacement awaiting projection, incomplete projections and unavailable reads leave the decision
+unresolved. Coverage is limited to the local graph.
+
+An explicit decision supports at most 2,000 distinct one-way candidates or 1,000 mutual candidates
+after deduplication. The client sends at most 50 pairs per request, runs at most four requests
+concurrently and gives the membership attempt eight seconds. These are service limits and apply
+alongside plan limits on final recipients. Roster decisions use a snapshot limited to 1,000
+accounts. The followers snapshot enumerates projected candidates, and each candidate needs separate
+membership evidence. The mutual snapshot verifies both directions in a single local snapshot.
+Rolling preview pages can be partial.
+
+If a limit is exceeded, narrow the scope or choose an explicit recipient list. Retrying an oversize
+request does not verify its remainder. Time-budget exhaustion ends the attempt without a decision.
+Retry temporary backend failures and pending evidence after the backend recovers or the graph
+catches up. For unsupported routes or credentials, check the deployed API contract and
+authorization. Draft resolution and the final lock or send each read current evidence. Historical
+results remain under their original rules.
+
+Before customer rollout, observe the existing aggregate membership logs by direction, attempted
+accounts, unknown accounts and reason. Verify completed decisions at the upper supported sizes and
+measure deadline exhaustion, upstream request latency, throttling and unknown rates. These logs omit
+candidate identities.
+
 ## Configuration
 
 | Variable                | Default                                          | Role                                                                          |
@@ -205,3 +233,46 @@ does not mean you are operating an independent Nostr indexer. The default intern
 NostrMash and the public Primal caches. An operator can replace either with their own base URL and
 socket list. Direct relay reads remain a separate path, used for mention fallback and for
 publishing. They are not a full replacement for indexed profiles, threads, and notifications.
+
+### Relationship decision verification and rollout
+
+Check participant → organizer for giveaways and contests, and recipient → sender for custom
+broadcasts. Mutual broadcasts need both directions. Locking a giveaway rechecks the participant pool
+against its preview fingerprint. Finalizing a broadcast rechecks the selected recipients before
+accepting the signed batch and handing off to scheduled delivery. Refresh the preview or recipient
+resolution when the set changes. Existing completed campaigns, frozen contests and locked giveaway
+snapshots use their stored decisions. Operators can cancel an unresolved draft with existing
+controls.
+
+Monitor the aggregate reason counts and evaluated denominator from the relationship-read logs. For a
+privacy-preserving initial check use a public fixture cohort with both followed and unfollowed
+directions. Sample workflow batches only as aggregate outcomes without recording candidate or
+organizer keys in the logs. The NostrMash audit's fixed windows found signed current lists for
+29/1,024 metadata accounts and 31/1,019 zero-note accounts. The directed top-follower sample had
+missing local lists for six of twenty sources. These are separate coverage proxies, without a
+representative SmartFlowSocial unknown rate. Record valid, missing, conflicting and timed-out totals
+before approving the customer-facing cutover.
+
+Deploy and verify the backend's additive native relationship route and snapshot behavior before
+enabling these consumer decisions. A missing backend contract leaves these decisions unsupported.
+For a rollback keep affected finalization paused or use a client with equivalent directed checks and
+explicit unknown handling. Legacy compatibility pages are suitable for display only. They do not
+prove complete eligibility.
+
+For the cross-repository contract check, use a local test-only PostgreSQL database. In the NostrMash
+membership branch set `TEST_DATABASE_URL` to that database and run:
+
+```bash
+NOSTRMASH_RELATIONSHIP_TEST_PORT=56392 go test ./internal/api -run '^TestBatchRelationshipsLocalWinner$' -v -count=1
+```
+
+Once the fixture prints “relationship fixture ready”, run this in the SmartFlowSocial checkout
+within one minute:
+
+```bash
+SFS_NOSTRMASH_RELATIONSHIP_TEST_URL=http://127.0.0.1:56392 pnpm exec vitest run tests/integration/nostrmash-relationship-contract.test.ts
+```
+
+The check uses the actual client, native handlers and PostgreSQL fixtures for directed membership
+and reciprocal roster reads. The fixture accepts loopback connections only and shuts down
+automatically.

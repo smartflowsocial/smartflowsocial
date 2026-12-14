@@ -2,6 +2,7 @@
  * Aggregates all data for the contest detail dashboard (loader-friendly JSON).
  */
 
+import { RelationshipEvidencePending } from "~/features/nostr/relationship-evidence.server";
 import { resolveFinalizationCollection } from "~/features/payments/campaign-finalization-charge";
 import { getUserSubscription } from "~/features/payments/data";
 import { getEffectiveGiveawayPlanLimits } from "~/features/payments/entitlements/deployment-mode.server";
@@ -155,46 +156,52 @@ export async function getContestDetailPageData(
 
   let livePreview: ContestDetailPageData["livePreview"] = [];
   let liveStats: ContestDetailPageData["liveStats"] = null;
+  let eligibilityMessage: string | undefined;
 
   if (contest.status === "LIVE" && contest.sourceNoteId) {
     const nowUnix = Math.floor(Date.now() / 1000);
     const endUnix = Math.floor(contest.contestEndAt.getTime() / 1000);
     /** Rank as-of now: replies up to min(now, end)  -  documented product rule. */
     const deadlineUnix = Math.min(nowUnix, endUnix);
-    const resolved = await resolveContestEntries({
-      userId,
-      sourceNoteId: contest.sourceNoteId,
-      metric: contest.rankingMetric,
-      deadlineUnix,
-      filters: fairnessConfig ?? undefined,
-    });
-    const capped = resolved.slice(0, LIVE_PREVIEW_CAP);
-    livePreview = capped.map((row, idx) => ({
-      rank: idx + 1,
-      entryEventId: row.entryEventId,
-      authorPubkey: row.authorPubkey,
-      replySnippet: row.replySnippet ?? null,
-      score: row.score,
-      reactionsCount: row.reactionsCount,
-      zapCount: row.zapCount,
-      satsZapped: row.satsZapped,
-      repliesCount: row.repliesCount,
-      repostsCount: row.repostsCount,
-      createdAtUnix: row.createdAtUnix,
-    }));
-    const pubkeys = capped.map((r) => r.authorPubkey);
-    const uniqueParticipants = new Set(pubkeys).size;
-    const leadingScore = capped.length > 0 ? (capped[0]?.score ?? 0) : 0;
-    let metricSum = 0;
-    for (const r of capped) {
-      metricSum += r.score;
+    try {
+      const resolved = await resolveContestEntries({
+        userId,
+        sourceNoteId: contest.sourceNoteId,
+        metric: contest.rankingMetric,
+        deadlineUnix,
+        filters: fairnessConfig ?? undefined,
+      });
+      const capped = resolved.slice(0, LIVE_PREVIEW_CAP);
+      livePreview = capped.map((row, idx) => ({
+        rank: idx + 1,
+        entryEventId: row.entryEventId,
+        authorPubkey: row.authorPubkey,
+        replySnippet: row.replySnippet ?? null,
+        score: row.score,
+        reactionsCount: row.reactionsCount,
+        zapCount: row.zapCount,
+        satsZapped: row.satsZapped,
+        repliesCount: row.repliesCount,
+        repostsCount: row.repostsCount,
+        createdAtUnix: row.createdAtUnix,
+      }));
+      const pubkeys = capped.map((r) => r.authorPubkey);
+      const uniqueParticipants = new Set(pubkeys).size;
+      const leadingScore = capped.length > 0 ? (capped[0]?.score ?? 0) : 0;
+      let metricSum = 0;
+      for (const r of capped) {
+        metricSum += r.score;
+      }
+      liveStats = {
+        totalEntries: capped.length,
+        uniqueParticipants,
+        leadingScore,
+        metricSum,
+      };
+    } catch (error) {
+      if (!(error instanceof RelationshipEvidencePending)) throw error;
+      eligibilityMessage = error.message;
     }
-    liveStats = {
-      totalEntries: capped.length,
-      uniqueParticipants,
-      leadingScore,
-      metricSum,
-    };
   }
 
   let winnersRaw = await findContestWinnersWithEntries(contestId);
@@ -420,6 +427,7 @@ export async function getContestDetailPageData(
       : null,
     livePreview,
     liveStats,
+    ...(eligibilityMessage ? { eligibilityMessage } : {}),
     winners,
     leaderboardEligible,
     leaderboardExcluded,
@@ -502,25 +510,32 @@ export async function getContestPublicPageData(contestId: string) {
     entryEventId: string;
     replySnippet: string | null;
   }> = [];
+  let eligibilityUnavailable = false;
   if (contest.status === "LIVE" && contest.sourceNoteId) {
-    const resolved = await resolveContestEntries({
-      userId: contest.userId,
-      sourceNoteId: contest.sourceNoteId,
-      metric: contest.rankingMetric,
-      deadlineUnix: Math.min(
-        Math.floor(Date.now() / 1000),
-        Math.floor(contest.contestEndAt.getTime() / 1000)
-      ),
-      filters:
-        (contest.fairnessConfig as Record<string, unknown> | null) ?? undefined,
-    });
-    rows = resolved.slice(0, 10).map((r, idx) => ({
-      rank: idx + 1,
-      authorPubkey: r.authorPubkey,
-      score: r.score,
-      entryEventId: r.entryEventId,
-      replySnippet: r.replySnippet ?? null,
-    }));
+    try {
+      const resolved = await resolveContestEntries({
+        userId: contest.userId,
+        sourceNoteId: contest.sourceNoteId,
+        metric: contest.rankingMetric,
+        deadlineUnix: Math.min(
+          Math.floor(Date.now() / 1000),
+          Math.floor(contest.contestEndAt.getTime() / 1000)
+        ),
+        filters:
+          (contest.fairnessConfig as Record<string, unknown> | null) ??
+          undefined,
+      });
+      rows = resolved.slice(0, 10).map((r, idx) => ({
+        rank: idx + 1,
+        authorPubkey: r.authorPubkey,
+        score: r.score,
+        entryEventId: r.entryEventId,
+        replySnippet: r.replySnippet ?? null,
+      }));
+    } catch (error) {
+      if (!(error instanceof RelationshipEvidencePending)) throw error;
+      eligibilityUnavailable = true;
+    }
   } else {
     const entries = await findContestEntriesForDetail(contest.id, {
       includeExcluded: false,
@@ -580,6 +595,7 @@ export async function getContestPublicPageData(contestId: string) {
     plannedPayoutSats: contest.plannedPayoutSats ?? 0,
     sourceNoteId: contest.sourceNoteId,
     rows,
+    eligibilityUnavailable,
     eligibleEntries,
     publicSummaryLines,
     fairnessProofLines,

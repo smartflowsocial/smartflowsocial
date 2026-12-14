@@ -36,9 +36,8 @@ const boundary = vi.hoisted(() => {
 });
 
 const graph = vi.hoisted(() => ({
-  getFollowedPubkeysGraph: vi.fn(),
-  getFollowerPubkeysGraph: vi.fn(),
-  getMutualPubkeysGraph: vi.fn(),
+  checkAudienceMembership: vi.fn(),
+  readLocalAudienceRoster: vi.fn(),
 }));
 
 const users = vi.hoisted(() => ({
@@ -55,7 +54,13 @@ const subscriptions = vi.hoisted(() => ({
 }));
 
 vi.mock("~/lib/prisma.server", () => ({ prisma: boundary.prismaMock }));
-vi.mock("~/features/nostr/social-graph.server", () => graph);
+vi.mock(
+  import("~/features/nostr/relationship-evidence.server"),
+  async (importOriginal) => ({
+    ...(await importOriginal()),
+    ...graph,
+  })
+);
 vi.mock("~/features/user", () => users);
 vi.mock(
   "~/features/payments/entitlements/deployment-mode.server",
@@ -98,6 +103,20 @@ function campaign(overrides?: Record<string, unknown>) {
   };
 }
 
+function outcome(
+  candidates: string[],
+  present: string[],
+  unavailable: boolean
+) {
+  return unavailable
+    ? { present: [], absent: [], unknown: candidates }
+    : {
+        present: candidates.filter((key) => present.includes(key)),
+        absent: candidates.filter((key) => !present.includes(key)),
+        unknown: [],
+      };
+}
+
 describe("resolveRecipientsForCampaign", () => {
   beforeEach(() => {
     vi.useRealTimers();
@@ -108,9 +127,9 @@ describe("resolveRecipientsForCampaign", () => {
     prismaMock.broadcastSuppression.findMany.mockReset();
     prismaMock.broadcastRecipient.findMany.mockReset();
     prismaMock.broadcastEventLog.create.mockReset();
-    graph.getFollowedPubkeysGraph.mockReset();
-    graph.getFollowerPubkeysGraph.mockReset();
-    graph.getMutualPubkeysGraph.mockReset();
+
+    graph.checkAudienceMembership.mockReset();
+    graph.readLocalAudienceRoster.mockReset();
     users.getUserById.mockReset();
     entitlements.getEffectiveBroadcastPlanLimits.mockReset();
     subscriptions.getSubscriptionData.mockReset();
@@ -123,17 +142,13 @@ describe("resolveRecipientsForCampaign", () => {
     });
     prismaMock.broadcastSuppression.findMany.mockResolvedValue([]);
     prismaMock.broadcastRecipient.findMany.mockResolvedValue([]);
-    graph.getFollowedPubkeysGraph.mockResolvedValue({
-      pubkeys: [],
-      fetchFailed: false,
-    });
-    graph.getFollowerPubkeysGraph.mockResolvedValue({
-      pubkeys: [],
-      fetchFailed: false,
-    });
-    graph.getMutualPubkeysGraph.mockResolvedValue({
+    graph.checkAudienceMembership.mockImplementation(
+      async (_owner: string, candidates: string[]) =>
+        outcome(candidates, candidates, false)
+    );
+    graph.readLocalAudienceRoster.mockResolvedValue({
       pubkeys: [HEX_A],
-      fetchFailed: false,
+      complete: true,
     });
     tx.broadcastRecipient.deleteMany.mockResolvedValue({ count: 0 });
     tx.broadcastRecipient.createMany.mockResolvedValue({ count: 1 });
@@ -177,7 +192,7 @@ describe("resolveRecipientsForCampaign", () => {
     );
     expect(locked.code).toBe("STATE");
     expect(locked.message).toBe("Audience is locked for this campaign");
-    expect(graph.getMutualPubkeysGraph).not.toHaveBeenCalled();
+    expect(graph.readLocalAudienceRoster).not.toHaveBeenCalled();
 
     users.getUserById.mockResolvedValueOnce({
       id: "user-1",
@@ -200,16 +215,20 @@ describe("resolveRecipientsForCampaign", () => {
         status: BroadcastCampaignStatus.AWAITING_SIGNATURE,
       })
     );
-    graph.getMutualPubkeysGraph.mockResolvedValue({
+    graph.readLocalAudienceRoster.mockResolvedValue({
       pubkeys: [HEX_A, HEX_SELF.toUpperCase()],
-      fetchFailed: false,
+      complete: true,
     });
 
     await expect(
       resolveRecipientsForCampaign("user-1", "camp-1")
     ).resolves.toEqual({ total: 1, suppressed: 0, invalidCustom: 0 });
 
-    expect(graph.getMutualPubkeysGraph).toHaveBeenCalledWith(HEX_SELF);
+    expect(graph.readLocalAudienceRoster).toHaveBeenCalledWith(
+      HEX_SELF,
+      "mutuals",
+      "snapshot"
+    );
     expect(tx.broadcastRecipient.deleteMany).toHaveBeenCalledWith({
       where: { campaignId: "camp-1" },
     });
@@ -257,19 +276,19 @@ describe("resolveRecipientsForCampaign", () => {
 
   it("rejects an empty mutual graph, a failed graph, and a fully suppressed graph", async () => {
     prismaMock.broadcastCampaign.findFirst.mockResolvedValue(campaign());
-    graph.getMutualPubkeysGraph.mockResolvedValueOnce({
+    graph.readLocalAudienceRoster.mockResolvedValueOnce({
       pubkeys: [],
-      fetchFailed: true,
+      complete: false,
     });
     const failed = await captureBroadcastActionError(
       resolveRecipientsForCampaign("user-1", "camp-1")
     );
     expect(failed.code).toBe("GRAPH_CACHE");
-    expect(failed.message).toContain("temporary error");
+    expect(failed.message).toContain("incomplete or unavailable");
 
-    graph.getMutualPubkeysGraph.mockResolvedValueOnce({
+    graph.readLocalAudienceRoster.mockResolvedValueOnce({
       pubkeys: [],
-      fetchFailed: false,
+      complete: true,
     });
     const empty = await captureBroadcastActionError(
       resolveRecipientsForCampaign("user-1", "camp-1")
@@ -280,9 +299,9 @@ describe("resolveRecipientsForCampaign", () => {
     prismaMock.broadcastCampaign.findFirst.mockResolvedValue(
       campaign({ audienceType: "FOLLOWING" })
     );
-    graph.getFollowedPubkeysGraph.mockResolvedValue({
+    graph.readLocalAudienceRoster.mockResolvedValue({
       pubkeys: [],
-      fetchFailed: false,
+      complete: true,
     });
     const following = await captureBroadcastActionError(
       resolveRecipientsForCampaign("user-1", "camp-1")
@@ -292,9 +311,9 @@ describe("resolveRecipientsForCampaign", () => {
     );
 
     prismaMock.broadcastCampaign.findFirst.mockResolvedValue(campaign());
-    graph.getMutualPubkeysGraph.mockResolvedValue({
+    graph.readLocalAudienceRoster.mockResolvedValue({
       pubkeys: [HEX_SELF],
-      fetchFailed: false,
+      complete: true,
     });
     const suppressed = await captureBroadcastActionError(
       resolveRecipientsForCampaign("user-1", "camp-1")
@@ -310,20 +329,20 @@ describe("resolveRecipientsForCampaign", () => {
         customNpubLines: [HEX_A, "not-a-pubkey"],
       })
     );
-    graph.getFollowerPubkeysGraph.mockResolvedValueOnce({
-      pubkeys: [],
-      fetchFailed: true,
-    });
+    graph.checkAudienceMembership.mockImplementationOnce(
+      async (_owner: string, candidates: string[]) =>
+        outcome(candidates, [], true)
+    );
     const failed = await captureBroadcastActionError(
       resolveRecipientsForCampaign("user-1", "camp-1")
     );
     expect(failed.code).toBe("GRAPH_CACHE");
-    expect(failed.message).toContain("verify custom recipients");
+    expect(failed.message).toContain("evidence is pending");
 
-    graph.getFollowerPubkeysGraph.mockResolvedValue({
-      pubkeys: [HEX_B],
-      fetchFailed: false,
-    });
+    graph.checkAudienceMembership.mockImplementation(
+      async (_owner: string, candidates: string[]) =>
+        outcome(candidates, [HEX_B], false)
+    );
     prismaMock.broadcastCampaign.findFirst.mockResolvedValue(
       campaign({ audienceType: "CUSTOM", customNpubLines: [HEX_A] })
     );
@@ -331,7 +350,7 @@ describe("resolveRecipientsForCampaign", () => {
       resolveRecipientsForCampaign("user-1", "camp-1")
     );
     expect(nonFollowers.message).toBe(
-      "None of the accounts you listed follow you. You can only message people who follow you."
+      "The locally indexed contact lists for these accounts do not include you."
     );
 
     prismaMock.broadcastCampaign.findFirst.mockResolvedValue(
@@ -341,7 +360,7 @@ describe("resolveRecipientsForCampaign", () => {
       resolveRecipientsForCampaign("user-1", "camp-1")
     );
     expect(invalid.message).toBe(
-      "No valid recipients. Fix invalid lines or add pubkeys that follow you."
+      "No valid recipient keys. Fix invalid lines or add accounts that follow you."
     );
 
     prismaMock.broadcastCampaign.findFirst.mockResolvedValue(
@@ -355,10 +374,10 @@ describe("resolveRecipientsForCampaign", () => {
     prismaMock.broadcastCampaign.findFirst.mockResolvedValue(
       campaign({ audienceType: "CUSTOM", customNpubLines: [HEX_A] })
     );
-    graph.getFollowerPubkeysGraph.mockResolvedValue({
-      pubkeys: [HEX_A],
-      fetchFailed: false,
-    });
+    graph.checkAudienceMembership.mockImplementation(
+      async (_owner: string, candidates: string[]) =>
+        outcome(candidates, [HEX_A], false)
+    );
     prismaMock.broadcastSuppression.findMany.mockResolvedValue([
       { recipientPubkey: HEX_A.toUpperCase() },
     ]);
@@ -381,10 +400,10 @@ describe("resolveRecipientsForCampaign", () => {
         },
       })
     );
-    graph.getFollowerPubkeysGraph.mockResolvedValue({
-      pubkeys: [HEX_A, HEX_B, HEX_C, HEX_E, HEX_SELF],
-      fetchFailed: false,
-    });
+    graph.checkAudienceMembership.mockImplementation(
+      async (_owner: string, candidates: string[]) =>
+        outcome(candidates, [HEX_A, HEX_B, HEX_C, HEX_E, HEX_SELF], false)
+    );
     prismaMock.broadcastSuppression.findMany.mockResolvedValue([
       { recipientPubkey: HEX_B },
     ]);
@@ -445,10 +464,10 @@ describe("resolveRecipientsForCampaign", () => {
         exclusionRulesJson: { excludePriorBroadcastRecipients: true },
       })
     );
-    graph.getFollowerPubkeysGraph.mockResolvedValue({
-      pubkeys: [HEX_A],
-      fetchFailed: false,
-    });
+    graph.checkAudienceMembership.mockImplementation(
+      async (_owner: string, candidates: string[]) =>
+        outcome(candidates, [HEX_A], false)
+    );
     prismaMock.broadcastRecipient.findMany.mockResolvedValue([
       { recipientPubkey: HEX_A },
     ]);
@@ -484,10 +503,10 @@ describe("resolveRecipientsForCampaign", () => {
         exclusionRulesJson: { excludeMessagedWithinDays: 0.2 },
       })
     );
-    graph.getFollowerPubkeysGraph.mockResolvedValue({
-      pubkeys: [HEX_A],
-      fetchFailed: false,
-    });
+    graph.checkAudienceMembership.mockImplementation(
+      async (_owner: string, candidates: string[]) =>
+        outcome(candidates, [HEX_A], false)
+    );
 
     await expect(
       resolveRecipientsForCampaign("user-1", "camp-1")
@@ -509,9 +528,9 @@ describe("resolveRecipientsForCampaign", () => {
   it("rejects a resolved audience over the plan cap", async () => {
     entitlements.getEffectiveBroadcastPlanLimits.mockReturnValue(limits(1));
     prismaMock.broadcastCampaign.findFirst.mockResolvedValue(campaign());
-    graph.getMutualPubkeysGraph.mockResolvedValue({
+    graph.readLocalAudienceRoster.mockResolvedValue({
       pubkeys: [HEX_A, HEX_B],
-      fetchFailed: false,
+      complete: true,
     });
 
     const error = await captureBroadcastActionError(

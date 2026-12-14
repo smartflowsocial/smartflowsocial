@@ -83,6 +83,12 @@ When using custom audiences:
 
 ---
 
+A Custom list supports up to 2,000 distinct candidates for eligibility checks. A Mutuals roster
+supports up to 1,000 accounts in the local snapshot. Your plan may allow fewer final recipients. For
+a roster that exceeds the limit, use a smaller Custom list. Follow eligibility uses the current
+evidence in NostrMash’s locally indexed graph. Unresolved checks block sending until the full
+decision can be verified.
+
 ## Review and Finalize
 
 The review step is your pre-flight safety checkpoint:

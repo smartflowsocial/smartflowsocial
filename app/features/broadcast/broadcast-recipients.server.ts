@@ -1,6 +1,7 @@
 import {
   BroadcastCampaignStatus,
   BroadcastRecipientStatus,
+  type BroadcastCampaign,
   type Prisma,
 } from "@prisma/client";
 
@@ -9,6 +10,7 @@ import {
   applySuppressionAndSelf,
   resolveAudiencePubkeys,
 } from "~/features/broadcast/broadcast-resolve.server";
+import { RelationshipEvidencePending } from "~/features/nostr/relationship-evidence.server";
 import { exceedsCap } from "~/features/payments/entitlements/deployment-mode";
 import { getUserById } from "~/features/user";
 import { prisma } from "~/lib/prisma.server";
@@ -61,151 +63,14 @@ export async function resolveRecipientsForCampaign(
     throw new BroadcastActionError("Invalid account pubkey", "USER");
   }
 
-  const suppressRows = await prisma.broadcastSuppression.findMany({
-    where: {
-      userId,
-      OR: [
-        { permanent: true },
-        { expiresAt: null },
-        { expiresAt: { gt: new Date() } },
-      ],
-    },
-    select: { recipientPubkey: true },
-  });
-  const suppressed = new Set(
-    suppressRows.map((r) => r.recipientPubkey.toLowerCase())
-  );
-
   const {
-    pubkeys,
+    included,
+    suppressedCount,
     invalidCustom,
-    graphFetchFailed,
-    excludedNonFollowers = 0,
-  } = await resolveAudiencePubkeys({
-    audienceType: campaign.audienceType,
-    customLines: campaign.customNpubLines,
-    senderPubkeyHex: senderHex.toLowerCase(),
-  });
-
-  if (campaign.audienceType === "CUSTOM" && graphFetchFailed) {
-    throw new BroadcastActionError(
-      "Could not load your follower list to verify custom recipients. Try again in a few minutes.",
-      "GRAPH_CACHE"
-    );
-  }
-
-  let { included, suppressedCount } = applySuppressionAndSelf({
-    pubkeys,
-    selfPubkeyHex: senderHex,
-    suppressed,
-  });
-  const includedAfterSuppression = included.length;
-
-  let excludedRecentMessaged = 0;
-  const rules = campaign.exclusionRulesJson as
-    | {
-        excludeMessagedWithinDays?: number;
-        excludePriorBroadcastRecipients?: boolean;
-      }
-    | null
-    | undefined;
-  if (
-    rules &&
-    typeof rules.excludeMessagedWithinDays === "number" &&
-    rules.excludeMessagedWithinDays > 0
-  ) {
-    const days = Math.min(
-      365,
-      Math.max(1, Math.floor(rules.excludeMessagedWithinDays))
-    );
-    const since = new Date(Date.now() - days * 86400000);
-    const recentRows = await prisma.broadcastRecipient.findMany({
-      where: {
-        campaign: { userId },
-        sentAt: { gte: since },
-        status: BroadcastRecipientStatus.SENT,
-      },
-      select: { recipientPubkey: true },
-    });
-    const recentSet = new Set(
-      recentRows.map((r) => r.recipientPubkey.toLowerCase())
-    );
-    const before = included.length;
-    included = included.filter((p) => !recentSet.has(p.toLowerCase()));
-    excludedRecentMessaged = before - included.length;
-  }
-
-  let excludedPriorBroadcast = 0;
-  if (rules?.excludePriorBroadcastRecipients === true) {
-    const priorRecipients = await prisma.broadcastRecipient.findMany({
-      where: {
-        campaign: { userId, id: { not: campaignId } },
-        status: BroadcastRecipientStatus.SENT,
-      },
-      select: { recipientPubkey: true },
-    });
-    const priorSet = new Set(
-      priorRecipients.map((r) => r.recipientPubkey.toLowerCase())
-    );
-    const beforePrior = included.length;
-    included = included.filter((p) => !priorSet.has(p.toLowerCase()));
-    excludedPriorBroadcast = beforePrior - included.length;
-  }
-
-  if (included.length === 0 && campaign.audienceType === "CUSTOM") {
-    if (pubkeys.length === 0) {
-      if (excludedNonFollowers > 0) {
-        throw new BroadcastActionError(
-          "None of the accounts you listed follow you. You can only message people who follow you.",
-          "EMPTY_AUDIENCE"
-        );
-      }
-      if (invalidCustom > 0) {
-        throw new BroadcastActionError(
-          "No valid recipients. Fix invalid lines or add pubkeys that follow you.",
-          "EMPTY_AUDIENCE"
-        );
-      }
-      throw new BroadcastActionError(
-        "Add at least one recipient who follows you.",
-        "EMPTY_AUDIENCE"
-      );
-    }
-    if (includedAfterSuppression === 0) {
-      throw new BroadcastActionError(
-        "Everyone in this audience is suppressed or is your own pubkey. Adjust suppression or choose another audience.",
-        "ALL_SUPPRESSED"
-      );
-    }
-    throw new BroadcastActionError(
-      "Everyone in this audience was excluded by your rules (recent messages or prior broadcast). Adjust exclusions or choose another audience.",
-      "EMPTY_AUDIENCE"
-    );
-  }
-
-  if (
-    included.length === 0 &&
-    campaign.audienceType !== "CUSTOM" &&
-    graphFetchFailed
-  ) {
-    throw new BroadcastActionError(
-      "The Nostr cache could not load your social graph (temporary error). Try again in a few minutes, or use a Custom recipient list.",
-      "GRAPH_CACHE"
-    );
-  }
-
-  if (included.length === 0 && campaign.audienceType !== "CUSTOM") {
-    if (pubkeys.length === 0) {
-      throw new BroadcastActionError(
-        emptyGraphAudienceMessage(campaign.audienceType),
-        "EMPTY_AUDIENCE"
-      );
-    }
-    throw new BroadcastActionError(
-      "Everyone in this audience is suppressed or is your own pubkey. Adjust suppression or choose another audience.",
-      "ALL_SUPPRESSED"
-    );
-  }
+    excludedNonFollowers,
+    excludedRecentMessaged,
+    excludedPriorBroadcast,
+  } = await readCampaignRecipientSelection(campaign, senderHex);
 
   if (exceedsCap(included.length, limits.maxRecipientsPerCampaign)) {
     throw new BroadcastActionError(
@@ -261,5 +126,162 @@ export async function resolveRecipientsForCampaign(
     total: included.length,
     suppressed: suppressedCount,
     invalidCustom,
+  };
+}
+
+/** Resolve the same local selection for the draft and at the send boundary.
+ * No recipients are persisted by this read. */
+export async function readCampaignRecipientSelection(
+  campaign: BroadcastCampaign,
+  senderHex: string
+) {
+  const suppressRows = await prisma.broadcastSuppression.findMany({
+    where: {
+      userId: campaign.userId,
+      OR: [
+        { permanent: true },
+        { expiresAt: null },
+        { expiresAt: { gt: new Date() } },
+      ],
+    },
+    select: { recipientPubkey: true },
+  });
+  const suppressed = new Set(
+    suppressRows.map((r) => r.recipientPubkey.toLowerCase())
+  );
+
+  const {
+    pubkeys,
+    invalidCustom,
+    graphFetchFailed,
+    evaluatedCount,
+    unknownCount,
+    issue,
+    excludedNonFollowers = 0,
+  } = await resolveAudiencePubkeys({
+    audienceType: campaign.audienceType,
+    customLines: campaign.customNpubLines,
+    senderPubkeyHex: senderHex.toLowerCase(),
+  });
+
+  if (graphFetchFailed) {
+    throw new BroadcastActionError(
+      new RelationshipEvidencePending(unknownCount, evaluatedCount, issue)
+        .message,
+      "GRAPH_CACHE"
+    );
+  }
+
+  const selected = applySuppressionAndSelf({
+    pubkeys,
+    selfPubkeyHex: senderHex,
+    suppressed,
+  });
+  let { included } = selected;
+  const { suppressedCount } = selected;
+  const includedAfterSuppression = included.length;
+
+  let excludedRecentMessaged = 0;
+  const rules = campaign.exclusionRulesJson as
+    | {
+        excludeMessagedWithinDays?: number;
+        excludePriorBroadcastRecipients?: boolean;
+      }
+    | null
+    | undefined;
+  if (
+    rules &&
+    typeof rules.excludeMessagedWithinDays === "number" &&
+    rules.excludeMessagedWithinDays > 0
+  ) {
+    const days = Math.min(
+      365,
+      Math.max(1, Math.floor(rules.excludeMessagedWithinDays))
+    );
+    const since = new Date(Date.now() - days * 86400000);
+    const recentRows = await prisma.broadcastRecipient.findMany({
+      where: {
+        campaign: { userId: campaign.userId },
+        sentAt: { gte: since },
+        status: BroadcastRecipientStatus.SENT,
+      },
+      select: { recipientPubkey: true },
+    });
+    const recentSet = new Set(
+      recentRows.map((r) => r.recipientPubkey.toLowerCase())
+    );
+    const before = included.length;
+    included = included.filter((p) => !recentSet.has(p.toLowerCase()));
+    excludedRecentMessaged = before - included.length;
+  }
+
+  let excludedPriorBroadcast = 0;
+  if (rules?.excludePriorBroadcastRecipients === true) {
+    const priorRecipients = await prisma.broadcastRecipient.findMany({
+      where: {
+        campaign: { userId: campaign.userId, id: { not: campaign.id } },
+        status: BroadcastRecipientStatus.SENT,
+      },
+      select: { recipientPubkey: true },
+    });
+    const priorSet = new Set(
+      priorRecipients.map((r) => r.recipientPubkey.toLowerCase())
+    );
+    const beforePrior = included.length;
+    included = included.filter((p) => !priorSet.has(p.toLowerCase()));
+    excludedPriorBroadcast = beforePrior - included.length;
+  }
+
+  if (included.length === 0 && campaign.audienceType === "CUSTOM") {
+    if (pubkeys.length === 0) {
+      if (excludedNonFollowers > 0) {
+        throw new BroadcastActionError(
+          "The locally indexed contact lists for these accounts do not include you.",
+          "EMPTY_AUDIENCE"
+        );
+      }
+      if (invalidCustom > 0) {
+        throw new BroadcastActionError(
+          "No valid recipient keys. Fix invalid lines or add accounts that follow you.",
+          "EMPTY_AUDIENCE"
+        );
+      }
+      throw new BroadcastActionError(
+        "Add at least one recipient who follows you.",
+        "EMPTY_AUDIENCE"
+      );
+    }
+    if (includedAfterSuppression === 0) {
+      throw new BroadcastActionError(
+        "Everyone in this audience is suppressed or is your own pubkey. Adjust suppression or choose another audience.",
+        "ALL_SUPPRESSED"
+      );
+    }
+    throw new BroadcastActionError(
+      "Everyone in this audience was excluded by your rules (recent messages or prior broadcast). Adjust exclusions or choose another audience.",
+      "EMPTY_AUDIENCE"
+    );
+  }
+
+  if (included.length === 0 && campaign.audienceType !== "CUSTOM") {
+    if (pubkeys.length === 0) {
+      throw new BroadcastActionError(
+        emptyGraphAudienceMessage(campaign.audienceType),
+        "EMPTY_AUDIENCE"
+      );
+    }
+    throw new BroadcastActionError(
+      "Everyone in this audience is suppressed or is your own pubkey. Adjust suppression or choose another audience.",
+      "ALL_SUPPRESSED"
+    );
+  }
+
+  return {
+    included,
+    suppressedCount,
+    invalidCustom,
+    excludedNonFollowers,
+    excludedRecentMessaged,
+    excludedPriorBroadcast,
   };
 }

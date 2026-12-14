@@ -3,6 +3,8 @@
  * Tests app/features/giveaway/giveaway-actions.server.ts
  */
 
+import { createHash } from "node:crypto";
+
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 const mockGetUserById = vi.fn();
@@ -97,12 +99,14 @@ import {
   getGiveawayById,
   previewGiveaway,
   rerollGiveaway,
+  excludeWinnerAndRedraw,
   lockGiveaway,
   cancelGiveaway,
   deleteGiveaway,
   markGiveawayPaidOut,
   listGiveawaysByUser,
 } from "~/features/giveaway/giveaway-actions.server";
+import { RelationshipEvidencePending } from "~/features/nostr/relationship-evidence.server";
 
 describe("giveaway-actions", () => {
   const userId = "user-1";
@@ -270,6 +274,123 @@ describe("giveaway-actions", () => {
     });
   });
 
+  function relationshipBasedGiveaway() {
+    return {
+      id: giveawayId,
+      userId,
+      status: "PREVIEWED",
+      scopeType: "PERIOD",
+      scopeReference: { days: 7 },
+      winnerCount: 1,
+      engagementTypes: ["REACTION"],
+      selectionMode: "UNIQUE_USER",
+      engagementConfig: null,
+      engagementWeights: null,
+      filters: { excludeNonFollowers: true },
+      winnerSnapshot: [
+        {
+          pubkey: "pk1",
+          npub: "npub1",
+          qualifyingActions: [],
+          satsPerWinner: 0,
+        },
+      ],
+    };
+  }
+
+  describe("relationship-based giveaway decisions", () => {
+    beforeEach(() => {
+      mockGetPostsInScope.mockResolvedValue([{ signedEvent: { id: "ev1" } }]);
+    });
+
+    it.each([
+      ["preview", () => previewGiveaway(userId, giveawayId)],
+      ["reroll", () => rerollGiveaway(userId, giveawayId)],
+      ["redraw", () => excludeWinnerAndRedraw(userId, giveawayId, "pk1")],
+    ] as const)(
+      "preserves the prior draw when %s is pending",
+      async (_name, run) => {
+        mockFindGiveawayByIdAndUser.mockResolvedValue(
+          relationshipBasedGiveaway()
+        );
+        mockProcessGiveawayParticipants.mockRejectedValueOnce(
+          new RelationshipEvidencePending(1, 2)
+        );
+        await expect(run()).resolves.toEqual({
+          winners: [],
+          error:
+            "Relationship evidence is pending for 1 of 2 accounts. Retry before finalizing.",
+        });
+        expect(mockUpdateGiveawayRow).not.toHaveBeenCalled();
+        expect(mockRunGiveawaySelection).not.toHaveBeenCalled();
+      }
+    );
+
+    it("propagates unexpected preview failures without recording a draw", async () => {
+      mockFindGiveawayByIdAndUser.mockResolvedValue(
+        relationshipBasedGiveaway()
+      );
+      mockProcessGiveawayParticipants.mockRejectedValueOnce(
+        new Error("other workflow failure")
+      );
+      await expect(previewGiveaway(userId, giveawayId)).rejects.toThrow(
+        "other workflow failure"
+      );
+      expect(mockUpdateGiveawayRow).not.toHaveBeenCalled();
+    });
+
+    it("records the eligible account set on preview and checks it before locking", async () => {
+      const row = relationshipBasedGiveaway();
+      mockFindGiveawayByIdAndUser.mockResolvedValue(row);
+      const relationshipPolicy = "local-current-contact-list-v1";
+      const relationshipPoolHash = createHash("sha256")
+        .update(JSON.stringify(["pk1", "pk2"]))
+        .digest("hex");
+      await previewGiveaway(userId, giveawayId);
+      const previewCall: unknown[] = mockUpdateGiveawayRow.mock.lastCall ?? [];
+      const [previewedId, previewUpdate] = previewCall;
+      expect(previewedId).toBe(giveawayId);
+      expect(previewUpdate).toMatchObject({
+        lastPreviewMeta: { relationshipPolicy, relationshipPoolHash },
+      });
+      mockUpdateGiveawayRow.mockClear();
+      mockFindGiveawayByIdAndUser.mockResolvedValue({
+        ...row,
+        lastPreviewMeta: { relationshipPolicy, relationshipPoolHash },
+      });
+
+      mockProcessGiveawayParticipants.mockRejectedValueOnce(
+        new RelationshipEvidencePending(1, 2)
+      );
+      await expect(lockGiveaway(userId, giveawayId)).resolves.toEqual({
+        success: false,
+        error:
+          "Relationship evidence is pending for 1 of 2 accounts. Retry before finalizing.",
+      });
+      mockProcessGiveawayParticipants.mockResolvedValueOnce([
+        { id: "ev1", pubkey: "pk1", created_at: 1, kind: 7 },
+      ]);
+      await expect(lockGiveaway(userId, giveawayId)).resolves.toEqual({
+        success: false,
+        error:
+          "The locally indexed eligible audience changed. Preview the giveaway again before locking winners.",
+      });
+      expect(mockUpdateGiveawayRow).not.toHaveBeenCalled();
+
+      mockProcessGiveawayParticipants.mockResolvedValueOnce([
+        { id: "ev2", pubkey: "pk2", created_at: 2, kind: 7 },
+        { id: "ev1", pubkey: "pk1", created_at: 1, kind: 7 },
+      ]);
+      await expect(lockGiveaway(userId, giveawayId)).resolves.toEqual({
+        success: true,
+      });
+      expect(mockUpdateGiveawayRow).toHaveBeenLastCalledWith(
+        giveawayId,
+        expect.objectContaining({ status: "LOCKED" })
+      );
+    });
+  });
+
   describe("previewGiveaway", () => {
     it("returns error when giveaway not found", async () => {
       mockFindGiveawayByIdAndUser.mockResolvedValue(null);
@@ -406,6 +527,22 @@ describe("giveaway-actions", () => {
       const result = await lockGiveaway(userId, giveawayId);
       expect(result.success).toBe(false);
       expect(result.error).toBe("Giveaway not found");
+    });
+
+    it("requires a legacy relationship-based preview to be drawn under the corrected policy before locking", async () => {
+      mockFindGiveawayByIdAndUser.mockResolvedValue({
+        id: giveawayId,
+        userId,
+        status: "PREVIEWED",
+        scopeType: "PERIOD",
+        filters: { excludeNonFollowers: true },
+        winnerSnapshot: [{ pubkey: "pk1" }],
+        lastPreviewMeta: null,
+      });
+      const result = await lockGiveaway(userId, giveawayId);
+      expect(result.success).toBe(false);
+      expect(result.error).toContain("Preview the giveaway again");
+      expect(mockUpdateGiveawayRow).not.toHaveBeenCalled();
     });
 
     it("updates status to LOCKED when PREVIEWED and has winners (no fee)", async () => {

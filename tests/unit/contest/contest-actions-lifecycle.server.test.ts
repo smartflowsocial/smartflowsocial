@@ -90,6 +90,7 @@ import {
   findPaidContestFinalizationForLock,
   listContestFinalizationRecords,
 } from "~/features/contest/repositories/contest-finalization-payment.server";
+import { RelationshipEvidencePending } from "~/features/nostr/relationship-evidence.server";
 import { resolveFinalizationCollection } from "~/features/payments/campaign-finalization-charge";
 import { getUserSubscription } from "~/features/payments/data";
 import { getPlanDisplayName, getUserPlanType } from "~/features/payments/types";
@@ -279,6 +280,22 @@ describe("freezeContestAtDeadline", () => {
     await expect(
       freezeContestAtDeadline("user-1", "contest-1")
     ).rejects.toThrow("relay down");
+  });
+
+  it("blocks freezing with actionable guidance when the eligibility set is unsupported", async () => {
+    vi.mocked(getContestById).mockResolvedValueOnce(
+      buildContest({ status: "LIVE" })
+    );
+    vi.mocked(resolveContestEntries).mockRejectedValueOnce(
+      new RelationshipEvidencePending(2001, 2001, {
+        reason: "candidate_limit",
+        limit: 2000,
+      })
+    );
+    const result = await freezeContestAtDeadline("user-1", "contest-1");
+    expect(result.success).toBe(false);
+    expect(result.error).toContain("at most 2000 distinct candidates");
+    expect(prismaMock.$transaction).not.toHaveBeenCalled();
   });
 
   it("freezes equal rewards, alternates, and a default tie-break", async () => {

@@ -1,14 +1,26 @@
-import type { Prisma } from "./data/giveaway-prisma-types.server";
+import { RelationshipEvidencePending } from "~/features/nostr/relationship-evidence.server";
+
+import type { Giveaway, Prisma } from "./data/giveaway-prisma-types.server";
 import { getGiveawayById } from "./giveaway-actions-crud.server";
 import {
   eligibleAccountCountForPreviewMeta,
   getEligibleParticipantsForGiveaway,
+  giveawayRelationshipPreview,
   runSelectionForGiveaway,
 } from "./giveaway-actions-eligibility.server";
 import { ERROR_GIVEAWAY_NOT_FOUND } from "./giveaway-actions-shared.server";
 import { appendGiveawayActivityLog } from "./giveaway-activity-log.server";
 import { updateGiveaway as updateGiveawayRow } from "./repositories/giveaway-actions-data.server";
 import type { GiveawayWinnerEntry } from "./types";
+
+async function readPreviewParticipants(userId: string, giveaway: Giveaway) {
+  try {
+    return await getEligibleParticipantsForGiveaway(userId, giveaway);
+  } catch (error) {
+    if (error instanceof RelationshipEvidencePending) return error;
+    throw error;
+  }
+}
 
 export async function previewGiveaway(
   userId: string,
@@ -19,7 +31,10 @@ export async function previewGiveaway(
   if (g.status !== "DRAFT" && g.status !== "PREVIEWED")
     return { winners: [], error: "Giveaway cannot be previewed" };
 
-  const { relatedEvents } = await getEligibleParticipantsForGiveaway(userId, g);
+  const participants = await readPreviewParticipants(userId, g);
+  if (participants instanceof RelationshipEvidencePending)
+    return { winners: [], error: participants.message };
+  const { relatedEvents } = participants;
   const winners = runSelectionForGiveaway(g, relatedEvents);
 
   const eligibleAccountCount = eligibleAccountCountForPreviewMeta(
@@ -32,6 +47,7 @@ export async function previewGiveaway(
     computedAt: new Date().toISOString(),
     selectionMode: g.selectionMode,
     filters: g.filters ?? null,
+    ...giveawayRelationshipPreview(g, relatedEvents),
   };
 
   await updateGiveawayRow(giveawayId, {
@@ -56,7 +72,10 @@ export async function rerollGiveaway(
   if (g.status !== "PREVIEWED")
     return { winners: [], error: "Only previewed giveaways can be rerolled" };
 
-  const { relatedEvents } = await getEligibleParticipantsForGiveaway(userId, g);
+  const participants = await readPreviewParticipants(userId, g);
+  if (participants instanceof RelationshipEvidencePending)
+    return { winners: [], error: participants.message };
+  const { relatedEvents } = participants;
   const winners = runSelectionForGiveaway(g, relatedEvents);
 
   const eligibleAccountCount = eligibleAccountCountForPreviewMeta(
@@ -69,6 +88,7 @@ export async function rerollGiveaway(
     computedAt: new Date().toISOString(),
     selectionMode: g.selectionMode,
     filters: g.filters ?? null,
+    ...giveawayRelationshipPreview(g, relatedEvents),
   };
 
   await updateGiveawayRow(giveawayId, {
@@ -98,7 +118,10 @@ export async function excludeWinnerAndRedraw(
   if (without.length === current.length)
     return { winners: current, error: "Winner not in list" };
 
-  const { relatedEvents } = await getEligibleParticipantsForGiveaway(userId, g);
+  const participants = await readPreviewParticipants(userId, g);
+  if (participants instanceof RelationshipEvidencePending)
+    return { winners: [], error: participants.message };
+  const { relatedEvents } = participants;
   const keepWinnerKeys = new Set(without.map((w) => w.pubkey));
   const eligibleEvents = relatedEvents.filter(
     (e) => !keepWinnerKeys.has(e.pubkey)
@@ -117,6 +140,7 @@ export async function excludeWinnerAndRedraw(
     computedAt: new Date().toISOString(),
     selectionMode: g.selectionMode,
     filters: g.filters ?? null,
+    ...giveawayRelationshipPreview(g, relatedEvents),
   };
 
   await updateGiveawayRow(giveawayId, {

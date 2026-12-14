@@ -1,3 +1,4 @@
+import { RelationshipEvidencePending } from "~/features/nostr/relationship-evidence.server";
 import { resolveFinalizationCollection } from "~/features/payments/campaign-finalization-charge";
 import { getUserSubscription } from "~/features/payments/data";
 import type { UserSubscription } from "~/features/payments/types";
@@ -5,6 +6,11 @@ import { getPlanDisplayName, getUserPlanType } from "~/features/payments/types";
 
 import { Prisma } from "./data/giveaway-prisma-types.server";
 import { getGiveawayById } from "./giveaway-actions-crud.server";
+import {
+  getEligibleParticipantsForGiveaway,
+  giveawayRelationshipPreview,
+  giveawayUsesRelationships,
+} from "./giveaway-actions-eligibility.server";
 import { ERROR_GIVEAWAY_NOT_FOUND } from "./giveaway-actions-shared.server";
 import { appendGiveawayActivityLog } from "./giveaway-activity-log.server";
 import { quoteGiveawayFinalization } from "./giveaway-finalization-fee.server";
@@ -39,6 +45,35 @@ export async function lockGiveaway(
 
   const snapshot = g.winnerSnapshot as GiveawayWinnerEntry[] | null;
   if (!snapshot?.length) return { success: false, error: "No winners to lock" };
+
+  if (giveawayUsesRelationships(g)) {
+    const meta = g.lastPreviewMeta as Record<string, unknown> | null;
+    if (typeof meta?.["relationshipPoolHash"] !== "string") {
+      return {
+        success: false,
+        error:
+          "Preview the giveaway again under the current relationship policy before locking winners.",
+      };
+    }
+    try {
+      const current = await getEligibleParticipantsForGiveaway(userId, g);
+      const next = giveawayRelationshipPreview(g, current.relatedEvents);
+      if (
+        meta["relationshipPolicy"] !== next.relationshipPolicy ||
+        meta["relationshipPoolHash"] !== next.relationshipPoolHash
+      ) {
+        return {
+          success: false,
+          error:
+            "The locally indexed eligible audience changed. Preview the giveaway again before locking winners.",
+        };
+      }
+    } catch (error) {
+      if (error instanceof RelationshipEvidencePending)
+        return { success: false, error: error.message };
+      throw error;
+    }
+  }
 
   const subscription = await getUserSubscription(userId);
   const planType = getUserPlanType(subscription as UserSubscription | null);
