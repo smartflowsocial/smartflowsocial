@@ -37,6 +37,7 @@ function recoveryLabel(result: WeeklyRecovery) {
     return "A history check ran recently. Try again in a few minutes.";
   if (result.status === "unavailable")
     return "NostrMash’s history check is unavailable. Try again shortly.";
+  if (result.recovered === 0 && result.performanceRecovered) return "";
   if (result.recovered === 0)
     return result.failed > 0
       ? "Some weeks could not be checked. Try again shortly."
@@ -269,6 +270,14 @@ export function AnalyticsTrendsPage({
       {recovery && !checking ? (
         <p role="status" className="text-muted text-sm">
           {recoveryLabel(recovery)}
+          {recovery.performanceRecovered ? (
+            <>
+              {" "}
+              Added engagement counts for{" "}
+              {formatter.format(recovery.performanceRecovered)}{" "}
+              {recovery.performanceRecovered === 1 ? "week" : "weeks"}.
+            </>
+          ) : null}
         </p>
       ) : null}
       <AnalyticsPerformanceHistory history={data.performanceHistory} />

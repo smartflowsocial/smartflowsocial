@@ -137,9 +137,9 @@ export function nostrmashBaseUrl(): string {
   return base.replace(/\/+$/, "");
 }
 
-function authHeaders(): Record<string, string> {
+function authHeaders(serviceToken?: string): Record<string, string> {
   const headers: Record<string, string> = { Accept: "application/json" };
-  const token = env.NOSTRMASH_API_TOKEN?.trim();
+  const token = serviceToken ?? env.NOSTRMASH_API_TOKEN?.trim();
   if (token) headers["Authorization"] = `Bearer ${token}`;
   return headers;
 }
@@ -158,16 +158,11 @@ export async function nostrmashRequest(
   try {
     const response = await fetch(`${base}${path}`, {
       method: init.method ?? "GET",
+      redirect: init.serviceToken ? "error" : "follow",
       body: init.body,
       signal: AbortSignal.timeout(init.timeoutMs),
-      ...(init.serviceToken ? { redirect: "error" as const } : {}),
       headers: {
-        ...(init.serviceToken
-          ? {
-              Accept: "application/json",
-              Authorization: `Bearer ${init.serviceToken}`,
-            }
-          : authHeaders()),
+        ...authHeaders(init.serviceToken),
         ...(init.body ? { "Content-Type": "application/json" } : {}),
       },
     });
