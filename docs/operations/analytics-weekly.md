@@ -333,3 +333,19 @@ sum(increase(analytics_post_first_collection_seconds_bucket{stage="index_to_snap
 
 Keep the worker on the durable-history release during an API rollback. Earlier workers still apply
 the former age-based cleanup to aggregate history.
+
+### Indexed follower observation provenance
+
+SmartFlowSocial saves daily measurements of the existing NostrMash indexed follower count. A
+response with `stats.availability: ready` can record a verified local zero. A pending or unknown
+projection, an incomplete result or a legacy zero without availability leaves a gap. A positive
+legacy response can still supply the existing series before the availability field is deployed. The
+history export identifies this series as version 1 of the legacy indexed count and identifies
+`checkedAt` as its observation time.
+
+Difference between two saved values describes change in local index size. Follow and unfollow
+activity, graph coverage and repairs can contribute to that change. Preserve the existing stored
+values and dates. A future producer of versioned observed or qualified audience metrics needs its
+own identified series and cutover date. Report comparisons only within one definition, and record
+trust requalification separately from observed follow transitions. No historical recalculation is
+needed for Phase 1 availability.
