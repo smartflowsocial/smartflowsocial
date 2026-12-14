@@ -24,6 +24,37 @@ server, including on CSV downloads and follow-up actions.
 
 ## Collection and troubleshooting
 
+The Overview collector reads NostrMash's `performance-week` projection at eight exact local-midnight
+boundaries. It saves the response by owner, active profile, interval and plan scope. Paid captures
+also check the preceding week when its coverage remains incomplete. Weekly replies and account
+support remain available through the existing weekly contract during source outages. The client
+labels recorded totals and only compares confirmed weeks with matching metric definitions and relay
+scope.
+
+Deploy the NostrMash endpoints `performance-week`, `follower-activity` and `shares/{id}` before
+promoting the SFS release that uses them. Apply the `analytics_performance_weeks` migration through
+the normal SFS deployment. For a signed-in smoke check, select Reposts on Overview and reconcile its
+seven values and ranked works with the source response. Check the free response, the paid top-post
+links and the newest measurement time. Verify the expected revision of both the web service and the
+collection worker.
+
+To check Audience, open Follower activity and compare a covered window with the corresponding public
+activity cohort. Accounts are deduplicated within each window. If two recent shares overlap, their
+individually linked responses remain visible and later account activity is withheld for both shares.
+Check queue medians against covered 24-hour post checkpoints. Confirm that a pending reuse removes
+the recommendation from the next Overview load.
+
+Paid Account trends reads saved weekly performance for up to 52 weeks at a time. The metric selector
+covers interactions, reactions, direct replies, reposts and notes published. The chart leaves gaps
+where captures are unavailable. It shows a change only when every week in both periods is covered
+under the same definition and relay scope.
+
+The queue publication migration records the queue ID and label when a note or article receives its
+final published event ID and time. A queue rename, deletion or later edit to a post preserves that
+historical record. Earlier posts can still use their current queue assignment. The performance view
+labels inferred assignments and includes captured reuse counts. Publication facts stay in
+SmartFlowSocial and participate in history export and clearing.
+
 Opening Analytics schedules an account automatically and allows a short first lookup. The worker
 checks due accounts every minute, with at most 16 accounts per pass and four requests at a time. It
 refreshes active free accounts every six hours and paid accounts hourly when data is available.
@@ -302,3 +333,83 @@ sum(increase(analytics_post_first_collection_seconds_bucket{stage="index_to_snap
 
 Keep the worker on the durable-history release during an API rollback. Earlier workers still apply
 the former age-based cleanup to aggregate history.
+
+### Indexed follower observation provenance
+
+SmartFlowSocial saves daily measurements of the existing NostrMash indexed follower count. A
+response with `stats.availability: ready` can record a verified local zero. A pending or unknown
+projection, an incomplete result or a legacy zero without availability leaves a gap. A positive
+legacy response can still supply the existing series before the availability field is deployed. The
+history export identifies this series as version 1 of the legacy indexed count and identifies
+`checkedAt` as its observation time.
+
+Difference between two saved values describes change in local index size. Follow and unfollow
+activity, graph coverage and repairs can contribute to that change. Preserve the existing stored
+values and dates. A future producer of versioned observed or qualified audience metrics needs its
+own identified series and cutover date. Report comparisons only within one definition, and record
+trust requalification separately from observed follow transitions. No historical recalculation is
+needed for Phase 1 availability.
+
+### Versioned local audience observations
+
+`ANALYTICS_VERSIONED_AUDIENCE_ENABLED=true` is a staging capture flag. It makes one bounded request
+to the native `/api/v1/profiles/{pubkey}/audience` route during an existing paid analytics history
+check. Apply the additive audience observation migration before deployment. Keep the flag off in
+production until the backend route, capacity and customer data policy are approved. With the flag
+on, the paid Follower trends page adds a separate audience history table for the selected dates. It
+shows observed and qualified counts and their gap statuses independently. Legacy history and scoring
+keep their original definitions.
+
+The history export adds a separate audience record with provider version `local-audience-v1`, an
+observation check time, and independent observed and qualified evidence states. A ready count may be
+zero. Pending, stale, unknown and unavailable values retain their own status and have no numeric
+count. The capture keeps provider observation/computation timestamps, policy and generation when
+supplied. A native route failure creates an explicit unavailable record in the versioned series.
+Existing legacy counts continue under their own definition.
+
+Each account has at most one row per version and UTC day, using the latest check. The new relation
+stores evidence for that daily check without individual follower identities. It is included in user
+export and clear-history and cascades on account deletion. Disabling capture hides the versioned
+table and stops new observations. Stored evidence remains exportable within its approved retention
+window.
+
+#### Retention and capacity
+
+`ANALYTICS_VERSIONED_AUDIENCE_RETENTION_DAYS` controls expiry for `local-audience-v1` independently
+of the capture flag. Unset or `0` keeps expiry off. Approve an explicit whole number of at least 366
+days before production activation. The minimum covers the longest 365-day local-date view across UTC
+day boundaries. The UTC cutoff retains that many calendar days including today. Other versions and
+legacy follower observations do not share this expiry policy.
+
+Expiry uses the existing post analytics worker sweep. Each sweep selects up to 1,000 oldest eligible
+rows from the `(version, day, userId)` index, skips row locks, and uses a two-second statement
+timeout and 100-millisecond lock timeout. The next sweep checks the same oldest range. No resume
+cursor is required. The sweep honors `POST_ANALYTICS_INTERVAL_MINUTES`. Unset the retention setting
+or set it to `0` to stop expiry. Deleted observations can only be restored from an approved backup.
+Roll back capture separately to stop new writes.
+
+On PostgreSQL 18.7, an isolated fixture of 1,000 accounts across 366 days used 197,279,744 bytes for
+366,000 mixed ready, pending and unavailable observations, about 539 bytes per row. The expiry index
+cost 28,377,088 bytes. With only the primary key, the expiry query read and sorted 31,000 expired
+candidates before claiming 1,000. With the expiry index it read the first 1,000 candidates directly.
+Five indexed deletes of 1,000 rows took 3.09–3.37 ms and generated 108,000–111,416 bytes of
+statement WAL. A 1,000-row insert generated 483,764 bytes of statement WAL and a same-day update of
+1,000 rows generated 591,544 bytes. These synthetic measurements exclude production concurrency,
+vacuum work, and WAL retention.
+
+Successful paid background history checks generate at most one new row per distinct checked account
+each UTC day. Repeated checks can update that row. A full daily capture over 366 days is about 188
+MiB for 1,000 eligible accounts, 1.84 GiB for 10,000, and 18.37 GiB for 100,000 at the measured
+footprint, before operational headroom. Collect only aggregate active check counts and compare
+actual days with observations, update churn, table and index size, WAL, and vacuum against this
+model before activating.
+
+At the default hourly cadence a single worker can attempt at most 24,000 deletions per day. A full
+batch in the `Versioned audience history expired` log prompts an expiry backlog check. Confirm
+actual expiry throughput exceeds daily insertions after accounting for locks, missed sweeps and
+backlog. An approved retention horizon and bounded expiry capacity are required before opening
+capture to a larger cohort. Keep capture off if retention cannot keep pace.
+
+Counts and daily differences describe the locally indexed graph. These observations contain no
+relationship transition, coverage expansion or trust requalification classification. Do not mix the
+two series or derive gains and losses from their differences.

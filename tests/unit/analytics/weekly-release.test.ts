@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { pruneVersionedAudienceHistory } from "~/features/analytics/audience-retention.server";
 import { pruneMobileVitals } from "~/features/analytics/data/analytics-quality.server";
 import { listTrackedContentPreviews } from "~/features/analytics/data/content-catalog.server";
+import { captureFollowerActivitySnapshot } from "~/features/analytics/data/follower-activity-archive.server";
 import { listWeeklyArchives } from "~/features/analytics/data/weekly-archive.server";
 import {
   claimWeeklyAnalytics,
@@ -40,6 +42,9 @@ import {
 import { nostrmashRequest } from "~/features/nostrmash/api.server";
 import { isSubscriptionActiveForGating } from "~/features/payments";
 
+vi.mock("~/features/analytics/audience-retention.server", () => ({
+  pruneVersionedAudienceHistory: vi.fn(),
+}));
 vi.mock("~/features/analytics/audience-history.server", () => ({
   captureFollowerObservation: vi.fn(),
 }));
@@ -49,12 +54,28 @@ vi.mock("~/features/analytics/data/analytics-quality.server", () => ({
 vi.mock("~/features/analytics/engagement-calendar.server", () => ({
   captureEngagementHistory: vi.fn(),
 }));
+vi.mock("~/features/analytics/weekly-performance.server", () => ({
+  collectRecentPerformance: vi.fn().mockResolvedValue(undefined),
+  collectWeeklyPerformance: vi.fn().mockResolvedValue(undefined),
+  loadPerformanceHistory: vi.fn().mockResolvedValue(null),
+  loadWeeklyPerformance: vi.fn().mockResolvedValue(null),
+  pruneBasicPerformance: vi.fn(),
+}));
 vi.mock("~/features/analytics/data/content-catalog.server", () => ({
   listTrackedContentPreviews: vi.fn(),
+}));
+vi.mock("~/features/analytics/data/follower-activity-archive.server", () => ({
+  captureFollowerActivitySnapshot: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock("~/features/analytics/data/follower-history.server", () => ({
   pruneFollowerHistory: vi.fn(),
   readFollowerHistory: vi.fn().mockResolvedValue([]),
+}));
+vi.mock("~/features/analytics/data/queue-performance.server", () => ({
+  readQueuePerformance: vi.fn().mockResolvedValue([]),
+}));
+vi.mock("~/features/analytics/data/content-opportunities.server", () => ({
+  loadContentOpportunities: vi.fn().mockResolvedValue([]),
 }));
 vi.mock(
   import("~/features/analytics/data/weekly-archive.server"),
@@ -260,6 +281,42 @@ describe("retained analytics release paths", () => {
       nextWeekEndsAt: "2026-03-29T21:00:00Z",
       nextCheckAt: null,
     });
+  });
+
+  it("passes the repeat participation summary to Overview without contributor rows", async () => {
+    const row = await findWeeklyReview("user", current, null, true);
+    if (!row) throw new Error("expected weekly evidence fixture");
+    const id = (value: number) => value.toString(16).padStart(64, "0");
+    const items = Array.from({ length: 10 }, (_, index) =>
+      Array.from({ length: index < 5 ? 2 : 1 }, (_unused, day) => ({
+        id: id(100 + index * 2 + day),
+        actor: id(200 + index),
+        root: id(300 + day),
+        parent: id(300 + day),
+        at: current.start + day * 86400 + index,
+        excerpt: "Public reply",
+        parent_excerpt: "Creator post",
+      }))
+    ).flat();
+    vi.mocked(findWeeklyReview).mockImplementation(async (_id, window) =>
+      window.start === current.start
+        ? {
+            ...row,
+            evidence: {
+              ...body(current),
+              conversations: { status: "covered", count: items.length, items },
+            },
+          }
+        : null
+    );
+    const report = await loadWeeklyReview(
+      "user",
+      account,
+      new URLSearchParams(),
+      now
+    );
+    expect(report.repeatAccounts).toEqual({ active: 10, regular: 5 });
+    expect(report.repliers).toBeNull();
   });
 
   it("keeps whole-thread totals and public goal progress separate from the pinned week", async () => {
@@ -547,6 +604,7 @@ describe("retained analytics release paths", () => {
   it("expires mobile buckets alongside the weekly Analytics retention job", async () => {
     await pruneAnalyticsHistory(now);
     expect(pruneMobileVitals).toHaveBeenCalledExactlyOnceWith(now);
+    expect(pruneVersionedAudienceHistory).toHaveBeenCalledExactlyOnceWith(now);
     expect(pruneWeeklyAnalyticsHistory).toHaveBeenCalledOnce();
   });
 
@@ -649,6 +707,12 @@ describe("retained analytics release paths", () => {
       evidence: retained,
     });
     await sweepWeeklyAnalytics(now);
+    expect(captureFollowerActivitySnapshot).toHaveBeenCalledWith(
+      "user",
+      pubkey,
+      expect.objectContaining({ start: current.start }),
+      expect.any(Date)
+    );
     expect(recoverWeeklyHistory).toHaveBeenCalledWith(
       "user",
       pubkey,

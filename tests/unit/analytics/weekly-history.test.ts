@@ -6,6 +6,7 @@ import {
   saveWeeklyReview,
 } from "~/features/analytics/data/weekly-review-store.server";
 import { recoverWeeklyHistory } from "~/features/analytics/weekly-history.server";
+import { recoverMissingPerformance } from "~/features/analytics/weekly-performance.server";
 import type { ReviewWindow } from "~/features/analytics/weekly-review";
 import {
   earlierWeeklyWindows,
@@ -17,6 +18,9 @@ vi.mock("~/features/analytics/data/weekly-review-store.server", () => ({
   claimWeeklyHistoryCheck: vi.fn(),
   findWeeklyReview: vi.fn(),
   saveWeeklyReview: vi.fn(),
+}));
+vi.mock("~/features/analytics/weekly-performance.server", () => ({
+  recoverMissingPerformance: vi.fn(),
 }));
 vi.mock("~/features/nostrmash/api.server", () => ({
   nostrmashRequest: vi.fn(),
@@ -82,6 +86,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   vi.mocked(claimWeeklyHistoryCheck).mockResolvedValue(true);
   vi.mocked(findWeeklyReview).mockResolvedValue(null);
+  vi.mocked(recoverMissingPerformance).mockResolvedValue(0);
   serve();
 });
 
@@ -123,6 +128,18 @@ describe("retained weekly history", () => {
       expect.stringContaining(`start=${last.start}&end=${last.end}`),
       { timeoutMs: 2300 }
     );
+  });
+
+  it("can recover performance counts when conversation and support evidence is unavailable", async () => {
+    vi.mocked(nostrmashRequest).mockResolvedValue(null);
+    vi.mocked(recoverMissingPerformance).mockResolvedValue(2);
+    const result = await recoverWeeklyHistory("user", pubkey, current, now);
+    expect(result).toMatchObject({ status: "done", performanceRecovered: 2 });
+    expect(recoverMissingPerformance).toHaveBeenCalledWith("user", pubkey, [
+      last,
+      earlier,
+      oldest,
+    ]);
   });
 
   it("does not fetch when another manual or worker check owns the account", async () => {

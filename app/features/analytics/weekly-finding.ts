@@ -3,6 +3,7 @@ import { z } from "zod";
 import {
   selectWeeklyInsight,
   WEEKLY_RULE_VERSION,
+  weeklyFocusOptions,
   type Activity,
   type Focus,
 } from "./weekly-review";
@@ -11,7 +12,7 @@ const candidate = z.string().regex(/^(?:[0-9a-f]{64}|support)$/);
 const storedDecision = z.object({
   revision: z.string().regex(/^[0-9a-f]{64}$/),
   rule: z.int().positive(),
-  focus: z.enum(["highlights", "conversations", "support"]),
+  focus: z.enum(weeklyFocusOptions),
   ranked: z.array(candidate).max(1001),
   recency: candidate.nullable(),
   reason: z.enum(["focus", "days", "recent", "tie", "eligible", "none"]),
