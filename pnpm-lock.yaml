@@ -477,7 +477,7 @@ importers:
         version: 4.3.5
       '@testing-library/cypress':
         specifier: ^10.1.0
-        version: 10.1.3(cypress@16.5.0(bufferutil@4.1.0)(utf-8-validate@5.0.10))
+        version: 10.1.3(cypress@16.5.1(bufferutil@4.1.0)(utf-8-validate@5.0.10))
       '@testing-library/jest-dom':
         specifier: ^8.0.0
         version: 8.0.0(@testing-library/dom@10.4.2)(vitest@5.1.2)
@@ -542,8 +542,8 @@ importers:
         specifier: ^2.0.2
         version: 2.0.2
       cypress:
-        specifier: ^16.5.0
-        version: 16.5.0(bufferutil@4.1.0)(utf-8-validate@5.0.10)
+        specifier: ^16.5.1
+        version: 16.5.1(bufferutil@4.1.0)(utf-8-validate@5.0.10)
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2
@@ -4200,8 +4200,8 @@ packages:
   csstype@3.2.4:
     resolution: {integrity: sha512-PoKaoPzQapnEoqUSnHx1u6W6ku8CVEgKsnpmmzU3m1nwkidpPBQ8V/Zq2+bWNrsOKoKLwTGdbx6xF7BXP1zLVQ==}
 
-  cypress@16.5.0:
-    resolution: {integrity: sha512-Xteueb/7sei1XpovPoCgvCV1l8gcPFYeAjcjKLCVUttwniyI+5fsGgUGF3APyN5lmZ8WMcGue8mWVI5PuTYOAg==}
+  cypress@16.5.1:
+    resolution: {integrity: sha512-zKJQmgiF8ADn6i9kzgv2RaJqUr26JIEWNk/MwcPXE9Wnv1Ekq43oTvT/FGnrcEBCgez5Y+GGDzmvdUpZWiJ2xg==}
     engines: {node: ^22.0.0 || ^24.0.0 || >=26.0.0}
     hasBin: true
 
@@ -9575,11 +9575,11 @@ snapshots:
 
   '@tanstack/virtual-core@3.19.17': {}
 
-  '@testing-library/cypress@10.1.3(cypress@16.5.0(bufferutil@4.1.0)(utf-8-validate@5.0.10))':
+  '@testing-library/cypress@10.1.3(cypress@16.5.1(bufferutil@4.1.0)(utf-8-validate@5.0.10))':
     dependencies:
       '@babel/runtime': 7.29.10
       '@testing-library/dom': 10.4.2
-      cypress: 16.5.0(bufferutil@4.1.0)(utf-8-validate@5.0.10)
+      cypress: 16.5.1(bufferutil@4.1.0)(utf-8-validate@5.0.10)
 
   '@testing-library/dom@10.4.2':
     dependencies:
@@ -10864,7 +10864,7 @@ snapshots:
 
   csstype@3.2.4: {}
 
-  cypress@16.5.0(bufferutil@4.1.0)(utf-8-validate@5.0.10):
+  cypress@16.5.1(bufferutil@4.1.0)(utf-8-validate@5.0.10):
     dependencies:
       '@cypress/request': 4.0.1
       '@cypress/xvfb': 1.2.4(supports-color@8.1.1)
