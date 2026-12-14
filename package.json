@@ -207,7 +207,7 @@
     "@types/eslint": "^9.6.1",
     "@types/express": "^5.0.6",
     "@types/morgan": "^1.9.10",
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "@types/pg": "^8.16.0",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.2.3",
