@@ -28,15 +28,23 @@ import {
 } from "./data/content-catalog.server";
 import {
   loadContentCheckpoints,
+  loadFollowUpCheckpoints,
   mergeContentCheckpoints,
   saveContentCheckpoints,
 } from "./data/content-checkpoints.server";
+import { loadContentOpportunities } from "./data/content-opportunities.server";
+import { loadDecliningReuses } from "./data/declining-reuses.server";
 import {
   listPerformanceLatest,
   listPerformanceObservations,
   notesBackfillComplete,
 } from "./data/post-analytics-store.server";
 import { originalNoteQueue } from "./data/queue-cohort.server";
+import {
+  loadWorkActivityHistory,
+  type WorkActivityHistory,
+} from "./data/work-activity.server";
+import { summarizeFollowUp } from "./follow-up-outcomes";
 import type { Milestone } from "./milestones";
 import { latestAgeCheckpoints } from "./post-age";
 import { notePerformanceStatus, type NotePerformanceStatus } from "./status";
@@ -87,8 +95,12 @@ export interface PostAnalyticsPageData {
   hasMore: boolean;
   ideas: Awaited<ReturnType<typeof loadContentIdeas>>;
   risingTopics: Awaited<ReturnType<typeof loadRisingContentTopics>>;
+  archiveIdeas: Awaited<ReturnType<typeof loadContentOpportunities>>;
+  resting: Awaited<ReturnType<typeof loadDecliningReuses>>;
+  timezone: string;
   showIdeas: boolean;
   selectionMissing: boolean;
+  archivedWork?: { eventId: string; data: WorkActivityHistory };
   history: {
     nostrEventId: string;
     latest: AnalyticsNoteView;
@@ -98,6 +110,7 @@ export interface PostAnalyticsPageData {
     firstCanonicalSnapshotAt: string | null;
     reactions: Awaited<ReturnType<typeof readContentReactionBreakdown>>;
     publicBookmarks?: Awaited<ReturnType<typeof readAnalyticsPublicBookmarks>>;
+    workActivity?: WorkActivityHistory | null;
     milestones: Milestone[];
     postAge: Awaited<ReturnType<typeof readContentPostAge>>;
     canRecycle: boolean;
@@ -109,6 +122,9 @@ export interface PostAnalyticsPageData {
       goalHours: number;
       goalMetric: string;
       result: number | null;
+      measuredAt: string | null;
+      covered: boolean;
+      sourceResult: number | null;
     }>;
   } | null;
 }
@@ -207,22 +223,39 @@ export async function loadPostAnalyticsPage(args: {
 }): Promise<PostAnalyticsPageData> {
   const filters = args.filters ?? readContentFilters(new URLSearchParams());
   const range = contentDateRange(args.timezone ?? null, filters);
-  const [page, notesChecked, selected, queues, ideas, risingTopics] =
-    await Promise.all([
-      listContentPage(
-        args.userId,
-        filters,
-        undefined,
-        range?.error ? null : range
-      ),
-      notesBackfillComplete(args.userId),
-      args.selectedEventId
-        ? getTrackedContent(args.userId, args.selectedEventId)
-        : null,
-      listContentQueues(args.userId),
-      args.ideasPubkey ? loadContentIdeas(args.userId, args.ideasPubkey) : null,
-      args.ideasPubkey ? loadRisingContentTopics(args.ideasPubkey) : null,
-    ]);
+  const [
+    page,
+    notesChecked,
+    selected,
+    queues,
+    ideas,
+    risingTopics,
+    archiveIdeas,
+    resting,
+  ] = await Promise.all([
+    listContentPage(
+      args.userId,
+      filters,
+      undefined,
+      range?.error ? null : range
+    ),
+    notesBackfillComplete(args.userId),
+    args.selectedEventId
+      ? getTrackedContent(args.userId, args.selectedEventId)
+      : null,
+    listContentQueues(args.userId),
+    args.ideasPubkey ? loadContentIdeas(args.userId, args.ideasPubkey) : null,
+    args.ideasPubkey ? loadRisingContentTopics(args.ideasPubkey) : null,
+    args.ideasPubkey
+      ? loadContentOpportunities(
+          args.userId,
+          args.ideasPubkey,
+          new Date(),
+          args.timezone ?? null
+        )
+      : [],
+    args.ideasPubkey ? loadDecliningReuses(args.userId, args.ideasPubkey) : [],
+  ]);
   const notes = page.slice(0, CONTENT_PAGE_SIZE);
   const previews = args.pubkey
     ? readContentPreviews(
@@ -245,34 +278,58 @@ export async function loadPostAnalyticsPage(args: {
   let history: PostAnalyticsPageData["history"] = null;
   if (selected) {
     const latest = noteView(selected, latestById.get(selected.nostrEventId));
-    const [points, distribution, age, linked, reactions, publicBookmarks] =
-      await Promise.all([
-        listPerformanceObservations(args.userId, selected.nostrEventId),
-        readContentDistribution(args.userId, selected.nostrEventId),
-        loadAgeHistory(
-          args.userId,
-          args.pubkey,
-          selected,
-          args.collectionActive
-        ),
-        listAnalyticsFollowUps(args.userId, selected.nostrEventId),
-        args.collectionActive && latest.status !== "missing"
-          ? readContentReactionBreakdown(
-              selected.nostrEventId,
-              latest.countSource === "NOSTRMASH" &&
-                latest.counts?.reactions === 0
-            )
-          : null,
-        args.collectionActive &&
-        (selected.kind === 1 || selected.kind === 30023) &&
-        latest.status !== "missing"
-          ? readAnalyticsPublicBookmarks(selected.nostrEventId)
-          : null,
-      ]);
+    const [
+      points,
+      distribution,
+      age,
+      linked,
+      reactions,
+      publicBookmarks,
+      workActivity,
+    ] = await Promise.all([
+      listPerformanceObservations(args.userId, selected.nostrEventId),
+      readContentDistribution(args.userId, selected.nostrEventId),
+      loadAgeHistory(args.userId, args.pubkey, selected, args.collectionActive),
+      listAnalyticsFollowUps(args.userId, selected.nostrEventId),
+      args.collectionActive && latest.status !== "missing"
+        ? readContentReactionBreakdown(
+            selected.nostrEventId,
+            latest.countSource === "NOSTRMASH" && latest.counts?.reactions === 0
+          )
+        : null,
+      args.collectionActive &&
+      (selected.kind === 1 || selected.kind === 30023) &&
+      latest.status !== "missing"
+        ? readAnalyticsPublicBookmarks(selected.nostrEventId)
+        : null,
+      args.pubkey && (selected.kind === 1 || selected.kind === 30023)
+        ? loadWorkActivityHistory(
+            { userId: args.userId, pubkey: args.pubkey },
+            selected.nostrEventId,
+            args.timezone ?? null,
+            filters,
+            new Date()
+          )
+        : null,
+    ]);
+    const linkedIds = linked.flatMap((post) =>
+      post.currentState === "PUBLISHED" && post.nostrEventId
+        ? [post.nostrEventId]
+        : []
+    );
     const linkedMeasurements =
-      args.pubkey && linked.some((post) => post.nostrEventId)
-        ? await readContentMilestones(args.pubkey)
+      args.pubkey && linkedIds.length
+        ? mergeContentCheckpoints(
+            ...(await Promise.all([
+              loadFollowUpCheckpoints(args.userId, args.pubkey, linkedIds),
+              readContentMilestones(args.pubkey),
+            ]))
+          )
         : [];
+    const outcomeCheckpoints = mergeContentCheckpoints(
+      age.milestones,
+      linkedMeasurements
+    );
     history = {
       nostrEventId: selected.nostrEventId,
       latest,
@@ -284,38 +341,18 @@ export async function loadPostAnalyticsPage(args: {
       ),
       reactions,
       publicBookmarks,
+      workActivity,
       ...age,
       canRecycle: selected.post?.isRecyclable === true,
       canCompareQueue:
         Boolean(args.pubkey) &&
         Boolean(originalNoteQueue(args.userId, selected)),
-      followUps: linked.map((post) => {
-        const observed = post.nostrEventId
-          ? linkedMeasurements.find(
-              (point) =>
-                point.id === post.nostrEventId && point.hours === post.goalHours
-            )
-          : undefined;
-        const metric = post.goalMetric ?? "replies";
-        const result =
-          metric === "reactions"
-            ? observed?.reactions
-            : metric === "reposts"
-              ? observed?.reposts
-              : metric === "zaps"
-                ? observed?.zaps
-                : metric === "sats"
-                  ? observed?.sats
-                  : observed?.replies;
-        return {
-          id: post.id,
-          eventId: post.nostrEventId,
-          state: post.currentState,
-          goalHours: post.goalHours ?? 24,
-          goalMetric: metric,
-          result: result ?? null,
-        };
-      }),
+      followUps: linked.map((post) => ({
+        id: post.id,
+        eventId: post.nostrEventId,
+        state: post.currentState,
+        ...summarizeFollowUp(post, outcomeCheckpoints, selected.nostrEventId),
+      })),
       points: points.map((point) => ({
         id: point.id,
         checkedAt: formatUtc(point.checkedAt) ?? "",
@@ -327,6 +364,17 @@ export async function loadPostAnalyticsPage(args: {
     };
   }
 
+  const missingId = !selected && args.selectedEventId;
+  const archived =
+    args.pubkey && missingId && /^[0-9a-f]{64}$/.test(missingId)
+      ? await loadWorkActivityHistory(
+          { userId: args.userId, pubkey: args.pubkey },
+          missingId,
+          args.timezone ?? null,
+          filters,
+          new Date()
+        )
+      : null;
   return {
     collectionActive: args.collectionActive,
     notesIndexChecked: noteViews.length > 0 || notesChecked,
@@ -337,10 +385,20 @@ export async function loadPostAnalyticsPage(args: {
     dateError: range?.error ?? null,
     queues,
     hasMore: page.length > CONTENT_PAGE_SIZE,
-    ideas,
+    ideas:
+      ideas?.filter(
+        (idea) => !resting.some((row) => row.events.includes(idea.event_id))
+      ) ?? null,
     risingTopics,
+    archiveIdeas,
+    resting: resting.slice(0, 5),
+    timezone: args.timezone ?? "UTC",
     showIdeas: Boolean(args.ideasPubkey),
     selectionMissing: Boolean(args.selectedEventId && !selected),
+    archivedWork:
+      archived?.knownWork && missingId
+        ? { eventId: missingId, data: archived }
+        : undefined,
     history,
   };
 }

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { loadContentCohort } from "~/features/analytics/content-cohort.server";
 import { clearAnalyticsHistory } from "~/features/analytics/data/clear-history.server";
+import { loadPublishingAnalytics } from "~/features/analytics/publishing-analytics.server";
 import { prisma } from "~/lib/prisma.server";
 import { explicitTestDatabaseUrl } from "~/lib/test-database-target";
 
@@ -150,6 +151,73 @@ describe.skipIf(
       await prisma.user.deleteMany({
         where: { id: { in: [owner.id, other.id] } },
       });
+    }
+  });
+
+  it("reports article versions and consistent first-day queue cohorts", async () => {
+    const owner = await prisma.user.create({
+      data: { npub: `queue-analytics-${crypto.randomUUID()}` },
+    });
+    try {
+      const queue = await prisma.queueType.create({
+        data: { userId: owner.id, name: "Evening", scheduleConfig: {} },
+      });
+      const works = Array.from({ length: 22 }, (_, index) => ({
+        eventId: (index + 200).toString(16).padStart(64, "0"),
+        recycled: index >= 10 && index < 21,
+        article: index === 21,
+        covered: index !== 20,
+      }));
+      await prisma.analyticsQueuePublication.createMany({
+        data: works.map(({ eventId, recycled, article }) => ({
+          userId: owner.id,
+          eventId,
+          kind: article ? 30023 : 1,
+          queueId: queue.id,
+          queueName: "Evening",
+          publishedAt,
+          recycled,
+        })),
+      });
+      await prisma.analyticsContentCheckpoint.createMany({
+        data: works.map(({ eventId, article, recycled, covered }) => ({
+          userId: owner.id,
+          pubkey,
+          eventId,
+          hours: 24,
+          format: article ? "article" : "image",
+          publishedAt,
+          capturedAt: new Date(+publishedAt + day),
+          covered,
+          counts: { reactions: recycled ? 16 : 6, replies: 0, reposts: 0 },
+        })),
+      });
+      const { queuePerformance } = await loadPublishingAnalytics(
+        owner.id,
+        "Europe/Riga",
+        new URLSearchParams({ from: "2026-03-01", to: "2026-03-03" }),
+        new Date("2026-03-04T10:00:00Z"),
+        pubkey
+      );
+      expect(
+        queuePerformance.find((row) => row.format === "image")
+      ).toMatchObject({
+        published: 21,
+        measured: 20,
+        originalsMeasured: 10,
+        reuseMeasured: 10,
+        originalsMedian: 6,
+        reuseMedian: 16,
+      });
+      expect(
+        queuePerformance.find((row) => row.format === "article")
+      ).toMatchObject({
+        published: 1,
+        measured: 1,
+        interactions: null,
+      });
+    } finally {
+      await prisma.user.delete({ where: { id: owner.id } });
     }
   });
 });
