@@ -35,6 +35,22 @@ async function* exportHistory(userId: string) {
     type: "smartflowsocial.analytics",
     version: 1,
     exportedAt: new Date().toISOString(),
+    metricDefinitions: {
+      followers: {
+        source: "nostrmash",
+        definition: "legacy-indexed-follower-count",
+        version: 1,
+        coverage: "locally_indexed",
+        observedAtField: "checkedAt",
+      },
+      audience: {
+        source: "nostrmash",
+        definition: "local-audience-v1",
+        coverage: "locally_indexed",
+        observedAtField: "observed_at",
+        checkedAtField: "checkedAt",
+      },
+    },
   };
   const page = {
     where: { userId },
@@ -135,6 +151,18 @@ async function* exportHistory(userId: string) {
         skip: day ? 1 : 0,
       }),
     ({ day }) => day
+  );
+
+  yield* records(
+    "audience",
+    (id: { version: string; day: Date } | undefined) =>
+      prisma.analyticsAudienceObservation.findMany({
+        ...page,
+        orderBy: [{ version: "asc" }, { day: "asc" }],
+        cursor: id ? { userId_version_day: { userId, ...id } } : undefined,
+        skip: id ? 1 : 0,
+      }),
+    ({ version, day }) => ({ version, day })
   );
 
   yield* records(
