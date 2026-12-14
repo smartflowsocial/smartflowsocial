@@ -10,7 +10,7 @@
  * before storing them or attempting to publish them.
  */
 
-import { validateEvent } from "nostr-tools";
+import { verifyEvent } from "nostr-tools";
 
 import type { SignedEvent } from "~/features/nostr/types";
 import { logError } from "~/lib/error-logger.server";
@@ -57,12 +57,9 @@ export function validateSignedEventCryptographically(
     });
   }
 
-  // Step 2: Cryptographic validation (nostr-tools)
-  // validateEvent checks both:
-  // - Event ID matches the hash of [0, pubkey, created_at, kind, tags, content]
-  // - Signature is cryptographically valid for the event
-  const isValid = validateEvent(parsedEvent);
-  if (!isValid) {
+  // The parsed fields discard any caller-supplied verification cache. Verify a
+  // copy because nostr-tools memoizes the result on its input.
+  if (!verifyEvent({ ...parsedEvent })) {
     const errorMessage =
       "SignedEvent failed cryptographic validation: invalid signature or event structure";
     logError(new Error(errorMessage), {

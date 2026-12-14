@@ -20,6 +20,7 @@ export type OutboxEventType =
   | "LONGFORM_SCHEDULED"
   | "POST_CANCELLED"
   | "LONGFORM_CANCELLED"
+  | "BROADCAST_DISPATCH_REQUESTED"
   // Nostr relay side-effects
   | "POST_DELETE_REQUESTED"
   | "LONGFORM_DELETE_REQUESTED"

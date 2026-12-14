@@ -543,7 +543,7 @@ async function handleLongFormDeleteRequested(
  */
 export async function processOutboxEvent(
   event: ProcessableOutboxEvent
-): Promise<void> {
+): Promise<"continued" | void> {
   switch (event.eventType) {
     case "POST_SCHEDULED":
       await handlePostScheduled(event);
@@ -551,6 +551,14 @@ export async function processOutboxEvent(
     case "LONGFORM_SCHEDULED":
       await handleLongFormScheduled(event);
       break;
+    case "BROADCAST_DISPATCH_REQUESTED": {
+      const { dispatchBroadcastRecipientBatch } =
+        await import("~/features/broadcast/broadcast-dispatch.server");
+      if (await dispatchBroadcastRecipientBatch(event.aggregateId)) {
+        return "continued";
+      }
+      break;
+    }
     case "POST_CANCELLED":
     case "LONGFORM_CANCELLED":
       await handleCancelledEvent(event);

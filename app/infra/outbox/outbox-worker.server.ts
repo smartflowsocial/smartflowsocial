@@ -47,6 +47,7 @@ import {
   getUnprocessedOutboxEvents,
   getOutboxBacklogCounts,
   getOldestReadyOutboxAgeSeconds,
+  deferOutboxEvent,
   type OutboxEventType,
 } from "./outbox.server";
 import { updateReadModels } from "./read-model-worker.server";
@@ -96,12 +97,25 @@ export async function processOutboxEvents(): Promise<{
         scheduledFor: event.scheduledFor,
         correlationId: event.correlationId ?? undefined,
       };
-      await processOutboxEvent(processable);
+      const progress = await processOutboxEvent(processable);
 
       if (lockState.refreshFailed) {
         throw new Error(
           `Outbox lock lost before finalize for event ${event.id}`
         );
+      }
+      if (progress === "continued") {
+        const deferred = await deferOutboxEvent({
+          eventId: event.id,
+          lockId: lock.lockId,
+          nextAttemptAt: new Date(Date.now() + POLL_INTERVAL_MS),
+        });
+        if (!deferred) {
+          throw new Error(
+            `Outbox lock lost before continuation for event ${event.id}`
+          );
+        }
+        continue;
       }
       const finalizeSucceeded = await finalizeOutboxSuccess({
         eventId: event.id,

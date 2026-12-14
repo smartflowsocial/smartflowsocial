@@ -104,7 +104,10 @@ When ready:
 - **Sign and send now** for immediate delivery
 - **Sign and schedule** for future delivery
 
-Delivery only starts after a successful finalize/sign step.
+Delivery only starts after a successful finalize/sign step. Finalization saves the signed batch and
+the dispatch request together. If background dispatch is delayed, check the campaign status. The
+existing finalization request supports up to 500 signed recipients, subject to your plan's lower
+limits.
 
 ---
 
