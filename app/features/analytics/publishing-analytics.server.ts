@@ -38,7 +38,14 @@ export async function loadPublishingAnalytics(
       ...filter,
     }),
     pubkey
-      ? readQueuePerformance(userId, pubkey, range.start, range.end, now)
+      ? readQueuePerformance(
+          userId,
+          pubkey,
+          range.start,
+          range.end,
+          now,
+          range.timezone
+        )
       : [],
   ]);
   return {

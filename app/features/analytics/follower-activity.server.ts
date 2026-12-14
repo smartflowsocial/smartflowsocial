@@ -10,6 +10,10 @@ const response = z.object({
   end: z.int().positive(),
   followers: z.int().nonnegative(),
   limited: z.boolean(),
+  activity_scope: z
+    .enum(["public_activity", "posting", "posting_sample"])
+    .default("public_activity"),
+  sample_size: z.int().positive().nullish(),
   buckets: z
     .array(
       z.object({
@@ -24,18 +28,42 @@ const response = z.object({
     .max(56),
 });
 
+export function parseFollowerActivity(
+  value: unknown,
+  pubkey: string,
+  timezone: string
+) {
+  const parsed = response.safeParse(value).data;
+  return parsed?.pubkey === pubkey &&
+    parsed.timezone === timezone &&
+    parsed.start < parsed.end &&
+    Date.parse(parsed.measured_at) >= parsed.end * 1000 &&
+    new Set(parsed.buckets.map(({ weekday, hour }) => `${weekday}/${hour}`))
+      .size === parsed.buckets.length &&
+    (parsed.activity_scope !== "posting_sample" ||
+      (parsed.sample_size != null && parsed.sample_size <= parsed.followers)) &&
+    parsed.buckets.every((bucket) => {
+      if (bucket.status === "covered")
+        return bucket.occurrences >= 3 && bucket.active !== null;
+      if (bucket.status === "observed")
+        return bucket.observed > 0 && (bucket.active ?? 0) > 0;
+      return bucket.active === null;
+    })
+    ? parsed
+    : null;
+}
+
 export async function loadFollowerActivity(pubkey: string, timezone: string) {
-  const query = new URLSearchParams({ timezone });
+  const query = new URLSearchParams({ timezone, activity_scope: "auto" });
   const result = await nostrmashRequest(
     `/api/v1/authors/${pubkey}/analytics/follower-activity?${query}`,
     { timeoutMs: 5300 }
   );
-  const parsed = response.safeParse(
-    result?.status === 200 ? result.body : null
-  ).data;
-  return parsed?.pubkey === pubkey && parsed.timezone === timezone
-    ? parsed
-    : null;
+  return parseFollowerActivity(
+    result?.status === 200 ? result.body : null,
+    pubkey,
+    timezone
+  );
 }
 
 export type FollowerActivityView = NonNullable<
