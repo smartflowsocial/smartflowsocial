@@ -83,6 +83,13 @@ function refreshUserProfileInBackground(pubkey: string): void {
 export async function getUserProfileWithCache(
   pubkey: string
 ): Promise<unknown[]> {
+  return (await readUserProfileWithCache(pubkey)).data;
+}
+
+/** Identify when this call ran the shared profile lookup rather than reading the outer cache. */
+export async function readUserProfileWithCache(
+  pubkey: string
+): Promise<{ data: unknown[]; fromCurrentLookup: boolean }> {
   const cacheKey = buildCacheKey({
     namespace: USER_PROFILE_CACHE,
     parts: { pubkey },
@@ -103,21 +110,23 @@ export async function getUserProfileWithCache(
       refreshUserProfileInBackground(pubkey);
     }
 
-    return cachedResult.value.data;
+    return { data: cachedResult.value.data, fromCurrentLookup: false };
   }
 
   // Cache miss - fetch and cache
+  let fromCurrentLookup = false;
   const cachedValue = await getOrSetJson<CachedUserProfile>({
     cache: USER_PROFILE_CACHE,
     key: cacheKey,
     ttlSeconds: USER_PROFILE_TTL_SECONDS,
     compute: async () => {
       const data = await fetchUserProfileFromAPI(pubkey);
+      fromCurrentLookup = true;
       return {
         data,
         cachedAt: Date.now(),
       } satisfies CachedUserProfile;
     },
   });
-  return cachedValue.data;
+  return { data: cachedValue.data, fromCurrentLookup };
 }

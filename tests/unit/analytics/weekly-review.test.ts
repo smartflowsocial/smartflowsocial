@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  rankPublicSupporters,
   selectWeeklyInsight,
   weeklyActivities,
   weeklyAudience,
@@ -69,6 +70,36 @@ function fixture() {
 const covered = { conversations: true, support: true };
 
 describe("weekly analytics", () => {
+  it("ranks only deduplicated public support with a known target", () => {
+    const sample = {
+      id: "x",
+      at: 20,
+      sats: 13,
+      target: "work",
+      target_id: "post",
+      public_sender: "reader",
+    } as const;
+    expect(
+      rankPublicSupporters(
+        [
+          sample,
+          sample,
+          {
+            ...sample,
+            id: "profile",
+            target: "profile",
+            target_id: "",
+            sats: 5,
+          },
+          { ...sample, id: "anonymous", public_sender: undefined, sats: 100 },
+          { ...sample, id: "unknown", target: "unknown", sats: 100 },
+          { ...sample, id: "self", public_sender: "owner", sats: 100 },
+        ],
+        "owner"
+      )
+    ).toEqual([{ actor: "reader", receipts: 2, sats: 18 }]);
+  });
+
   it("uses the last completed local week across a daylight-saving transition", () => {
     expect(window.days).toHaveLength(7);
     expect(window.days.map((day) => day.label)).toEqual([

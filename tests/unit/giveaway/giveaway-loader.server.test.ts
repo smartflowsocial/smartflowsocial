@@ -102,6 +102,7 @@ const profileCache = vi.hoisted(() => ({
   getUserProfileWithCache: vi.fn(
     async (_pubkey: string): Promise<unknown> => []
   ),
+  fromCurrentLookup: new Set<string>(),
 }));
 
 const logs = vi.hoisted(() => ({
@@ -156,10 +157,12 @@ vi.mock("~/features/posts/stats.server", () => statsApi);
 vi.mock("~/features/posts/types", () => postTypes);
 vi.mock("~/features/user", () => userApi);
 vi.mock("~/features/user/services/user-cache.server", () => queueCache);
-vi.mock(
-  "~/features/user/services/user-profile-cache.server",
-  () => profileCache
-);
+vi.mock("~/features/user/services/user-profile-cache.server", () => ({
+  readUserProfileWithCache: async (pubkey: string) => ({
+    data: await profileCache.getUserProfileWithCache(pubkey),
+    fromCurrentLookup: profileCache.fromCurrentLookup.has(pubkey),
+  }),
+}));
 vi.mock("~/lib/error-logger.server", () => logs);
 vi.mock("~/lib/helpers", () => helpers);
 vi.mock("~/lib/nostr-adapter.server", () => nostr);
@@ -291,6 +294,7 @@ function primalPayload(options?: {
 describe("giveaway-loader.server", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    profileCache.fromCurrentLookup.clear();
     cache.connectToPrimalCache.mockImplementation(async () => primalPayload());
     trust.calculateTrustScore.mockReturnValue(80);
     social.readLocalAudienceRoster.mockResolvedValue({
@@ -786,6 +790,91 @@ describe("giveaway-loader.server", () => {
       );
       expect(scored).not.toContain("ghost");
       expect(scored).not.toContain("down");
+    });
+
+    it("keeps the trust lookup for outer cache hits and reuses the current profile lookup", async () => {
+      profileCache.fromCurrentLookup.add("cold");
+      profileCache.getUserProfileWithCache.mockImplementation(async () =>
+        participantEvents({ followers: 42, joined: 1_000_000_000, zaps: 7 })
+      );
+      cache.connectToPrimalCache.mockResolvedValue(
+        primalPayload({ stats: { followers_count: 81 } })
+      );
+      const relatedEvents = [related("cold"), related("warm")];
+      await expect(
+        processGiveawayParticipants(relatedEvents, "u1", loaderUser(), {
+          filters: {
+            excludeLowTrust: true,
+            minFollowers: 40,
+            minAccountAgeDays: 30,
+          },
+        })
+      ).resolves.toEqual(relatedEvents);
+
+      expect(cache.connectToPrimalCache).toHaveBeenCalledExactlyOnceWith(
+        "user_profile",
+        { pubkey: "warm" }
+      );
+      expect(trust.calculateTrustScore).toHaveBeenCalledWith(
+        expect.objectContaining({
+          pubkey: "cold",
+          lud16: "alice@pay.com",
+          followersCount: 42,
+          timeJoined: 1_000_000_000,
+          zapCount: 7,
+        })
+      );
+      expect(trust.calculateTrustScore).toHaveBeenCalledWith(
+        expect.objectContaining({ pubkey: "warm", followersCount: 81 })
+      );
+    });
+
+    it("halves profile requests for 2001 cold candidates without changing the pool or concurrency", async () => {
+      const events = Array.from({ length: 2001 }, (_, index) =>
+        related(`candidate-${index}`)
+      );
+      const filters = { excludeLowTrust: true };
+      let allowReuse = false;
+      let active = 0;
+      let peak = 0;
+      const frames = participantEvents({ zaps: 7 });
+      cache.connectToPrimalCache.mockImplementation(async () => {
+        peak = Math.max(peak, ++active);
+        await Promise.resolve();
+        active--;
+        return frames;
+      });
+      profileCache.getUserProfileWithCache.mockImplementation(
+        async (pubkey) => {
+          if (allowReuse) profileCache.fromCurrentLookup.add(pubkey);
+          return cache.connectToPrimalCache("user_profile", { pubkey });
+        }
+      );
+
+      const before = await processGiveawayParticipants(
+        events,
+        "u1",
+        loaderUser(),
+        { filters }
+      );
+      expect(before).toEqual(events);
+      expect(cache.connectToPrimalCache).toHaveBeenCalledTimes(4002);
+      expect(peak).toBe(10);
+
+      allowReuse = true;
+      peak = 0;
+      cache.connectToPrimalCache.mockClear();
+      trust.calculateTrustScore.mockClear();
+      const after = await processGiveawayParticipants(
+        events,
+        "u1",
+        loaderUser(),
+        { filters }
+      );
+      expect(after).toEqual(before);
+      expect(cache.connectToPrimalCache).toHaveBeenCalledTimes(2001);
+      expect(trust.calculateTrustScore).toHaveBeenCalledTimes(2001);
+      expect(peak).toBe(10);
     });
 
     it("filters low trust from the user setting without a giveaway filter", async () => {

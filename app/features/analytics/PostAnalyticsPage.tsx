@@ -26,6 +26,7 @@ import {
 } from "./milestones";
 import { latestAgeCheckpoints } from "./post-age";
 import { CorrectionTime, PostAgeCurve } from "./PostAgeCurve";
+import { WorkActivityHistory } from "./WorkActivityHistory";
 
 function kindLabel(kind: number): string {
   if (kind === 1) return "Note";
@@ -275,6 +276,27 @@ function PublicBookmarks({
 }
 
 export function PostAnalyticsPage({ data }: { data: PostAnalyticsPageData }) {
+  if (data.archivedWork) {
+    return (
+      <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-6">
+        <AnalyticsLink
+          className="text-link focus-ring inline-flex min-h-11 w-fit items-center text-sm"
+          to={contentUrl(data.filters)}
+        >
+          Back to Content
+        </AnalyticsLink>
+        <PageHeader
+          variant="library"
+          title="Saved post history"
+          subtitle="Recorded measurements for this work"
+        />
+        <WorkActivityHistory
+          data={data.archivedWork.data}
+          eventId={data.archivedWork.eventId}
+        />
+      </div>
+    );
+  }
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-6">
       <PageHeader
@@ -289,6 +311,12 @@ export function PostAnalyticsPage({ data }: { data: PostAnalyticsPageData }) {
             to="/dashboard/analytics?view=compare"
           >
             Compare two notes
+          </AnalyticsLink>
+          <AnalyticsLink
+            className="text-link focus-ring inline-flex min-h-11 w-fit items-center text-sm font-medium"
+            to="/dashboard/analytics?view=content-performance"
+          >
+            Content performance patterns
           </AnalyticsLink>
           <AnalyticsLink
             className="text-link focus-ring inline-flex min-h-11 w-fit items-center text-sm font-medium"
@@ -318,6 +346,7 @@ export function PostAnalyticsPage({ data }: { data: PostAnalyticsPageData }) {
             items={data.archiveIdeas}
             timezone={data.timezone}
           />
+          <RestingContent data={data} />
           <RecycleIdeas data={data} />
         </>
       ) : null}
@@ -363,6 +392,10 @@ export function PostAnalyticsPage({ data }: { data: PostAnalyticsPageData }) {
             ) : null}
           </div>
           <LifetimeTotals note={data.history.latest} />
+          <WorkActivityHistory
+            data={data.history.workActivity}
+            eventId={data.history.nostrEventId}
+          />
           <PublicBookmarks bookmarks={data.history.publicBookmarks} />
           {data.collectionActive && data.history.latest.status !== "missing" ? (
             <ContentReactionBreakdown
@@ -667,6 +700,62 @@ function ContentPagination({ data }: { data: PostAnalyticsPageData }) {
         </AnalyticsLink>
       ) : null}
     </nav>
+  );
+}
+
+function RestingContent({ data }: { data: PostAnalyticsPageData }) {
+  if (!data.resting.length) return null;
+  const date = new Intl.DateTimeFormat(undefined, {
+    dateStyle: "medium",
+    timeZone: data.timezone,
+  });
+  const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
+  return (
+    <section
+      className="border-border bg-surface space-y-3 rounded-xl border p-4"
+      aria-labelledby="analytics-rest-content"
+    >
+      <h2 className="text-h3" id="analytics-rest-content">
+        Rest this content
+      </h2>
+      <p className="text-text-secondary text-sm">
+        These posts received fewer first-day reposts in two successive reuses.
+        The latest reuse also fell below the lower quartile for similar posts.
+      </p>
+      <ul className="grid gap-3 md:grid-cols-2">
+        {data.resting.map((work) => (
+          <li
+            key={work.events[0]}
+            className="border-border rounded-lg border p-3"
+          >
+            <ol className="space-y-1">
+              {work.editions.map((edition) => (
+                <li
+                  key={edition.event}
+                  className="flex flex-wrap items-center justify-between gap-x-2"
+                >
+                  <AnalyticsLink
+                    className="text-link focus-ring inline-flex min-h-11 items-center gap-1 text-sm font-medium"
+                    to={`${contentUrl(data.filters, { event: edition.event })}&compareMetric=reposts&compareAge=24`}
+                    restoreFocusOnBack={`reuse-edition-${edition.event}`}
+                  >
+                    {date.format(Date.parse(edition.date))}
+                  </AnalyticsLink>
+                  <span className="text-sm tabular-nums">
+                    {number.format(edition.reposts)}{" "}
+                    {edition.reposts === 1 ? "repost" : "reposts"}
+                  </span>
+                </li>
+              ))}
+            </ol>
+            <p className="text-text-secondary mt-2 text-sm">
+              Lower quartile {number.format(work.lower)} reposts across{" "}
+              {number.format(work.peers)} covered same-format posts.
+            </p>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
@@ -1138,6 +1227,13 @@ function ContentMilestones({
         className="flex flex-wrap gap-2"
       >
         <input type="hidden" name="event" value={history.nostrEventId} />
+        {params.has("opportunity") ? (
+          <input
+            type="hidden"
+            name="opportunity"
+            value={params.get("opportunity") ?? ""}
+          />
+        ) : null}
         <input type="hidden" name="hours" value={hours} />
         <input type="hidden" name="metric" value={metric} />
         <Button

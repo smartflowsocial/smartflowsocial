@@ -10,6 +10,20 @@ const topicSchema = z
   .regex(/^[a-z0-9][a-z0-9_-]{0,63}$/)
   .refine((value) => !/^\d+$/.test(value));
 const count = z.int().min(0).max(10_000);
+const acrossResponse = z.object({
+  prior_topic: topicSchema,
+  status: z.enum([
+    "covered",
+    "unconfirmed",
+    "unavailable",
+    "limited",
+    "suppressed",
+    "split_withheld",
+  ]),
+  prior_accounts: count.nullable(),
+  accounts: count.nullable(),
+  returning: count.nullable(),
+});
 const status = z.enum([
   "covered",
   "observed",
@@ -51,9 +65,39 @@ const seriesResponse = z.object({
       })
     )
     .max(8),
+  across_series: acrossResponse.optional().catch(undefined),
 });
 
 type Series = z.infer<typeof seriesResponse>;
+
+function verifiedAcross(
+  series: Series | null | undefined,
+  target: string | undefined
+) {
+  const across = series?.across_series;
+  if (!across || across.prior_topic !== target) return null;
+  const { accounts, prior_accounts: prior, returning, status } = across;
+  if (status !== "covered" && status !== "split_withheld") {
+    return accounts === null && prior === null && returning === null
+      ? across
+      : null;
+  }
+  const visible = (count: number) => count === 0 || count >= 5;
+  if (
+    accounts === null ||
+    prior === null ||
+    !visible(accounts) ||
+    !visible(prior)
+  )
+    return null;
+  if (status === "split_withheld") return returning === null ? across : null;
+  return returning !== null &&
+    visible(returning) &&
+    visible(accounts - returning) &&
+    visible(prior - returning)
+    ? across
+    : null;
+}
 
 function isCoherent(series: Series) {
   const {
@@ -133,10 +177,18 @@ export async function loadSeriesParticipation(
     params.get("topic")?.trim().replace(/^#/, "").trim().toLowerCase() ?? "";
   const requested = topicSchema.safeParse(input).data;
   const invalid = input !== "" && !requested;
+  const priorInput =
+    params.get("prior_topic")?.trim().replace(/^#/, "").trim().toLowerCase() ??
+    "";
+  const prior = topicSchema.safeParse(priorInput).data;
   const base = `/api/v1/authors/${pubkey}/analytics`;
-  const read = async <T>(tail: string, schema: z.ZodType<T>) => {
+  const read = async <T>(
+    tail: string,
+    schema: z.ZodType<T>,
+    timeoutMs = 2000
+  ) => {
     const result = await nostrmashRequest(`${base}/${tail}`, {
-      timeoutMs: 2000,
+      timeoutMs,
     });
     return schema.safeParse(result?.status === 200 ? result.body : null).data;
   };
@@ -147,7 +199,13 @@ export async function loadSeriesParticipation(
       end: String(current.end),
       lookback_start: String(lookback.start),
     });
-    const series = await read(`series-participation?${query}`, seriesResponse);
+    const compare = prior && prior !== topic;
+    if (compare) query.set("prior_topic", prior);
+    const series = await read(
+      `series-participation?${query}`,
+      seriesResponse,
+      compare ? 5300 : 2000
+    );
     return series?.pubkey === pubkey &&
       series.topic === topic &&
       series.start === current.start &&
@@ -198,6 +256,9 @@ export async function loadSeriesParticipation(
     ),
     topic,
     invalid,
+    priorInput,
+    invalidPrior: Boolean(priorInput && (!prior || prior === topic)),
+    across: verifiedAcross(series, prior),
     suggestions,
     series,
   };
