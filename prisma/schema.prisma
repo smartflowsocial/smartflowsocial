@@ -361,6 +361,8 @@ model BroadcastCampaign {
   parseSnapshotJson   Json?
   /** Optional exclusion rules, e.g. { excludeMessagedWithinDays: 7 } */
   exclusionRulesJson  Json?
+  /// Private bounded relationship evidence. Read and updated only by checkpoint queries.
+  relationshipCheckpoint Json?             @ignore
   archivedAt       DateTime?
   /** When duplicated from another campaign */
   duplicatedFromId String?

@@ -89,6 +89,11 @@ a roster that exceeds the limit, use a smaller Custom list. Follow eligibility u
 evidence in NostrMash’s locally indexed graph. Unresolved checks block sending until the full
 decision can be verified.
 
+When native witness verification is configured, a Custom campaign can resume a partial relationship
+check for up to 30 minutes. Use **Resolve audience** again to continue a pending review. If the send
+step reports pending evidence or a changed audience, resolve and review the current recipients
+before signing again. The campaign sends only after you explicitly finalize a verified batch.
+
 ## Review and Finalize
 
 The review step is your pre-flight safety checkpoint:

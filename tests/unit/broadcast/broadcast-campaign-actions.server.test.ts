@@ -7,7 +7,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const boundary = vi.hoisted(() => {
   const tx = {
-    broadcastCampaign: { create: vi.fn(), updateMany: vi.fn() },
+    $executeRaw: vi.fn(),
+    broadcastCampaign: {
+      create: vi.fn(),
+      updateMany: vi.fn(),
+      update: vi.fn(),
+    },
     broadcastRecipient: { updateMany: vi.fn() },
     broadcastEventLog: { create: vi.fn() },
     outboxEvent: { create: vi.fn() },
@@ -47,12 +52,14 @@ const subscriptions = vi.hoisted(() => ({
 
 const recipientsApi = vi.hoisted(() => ({
   resolveRecipientsForCampaign: vi.fn(),
-  readCampaignRecipientSelection:
-    vi.fn<
-      (campaign: {
-        recipients?: Array<{ status: string; recipientPubkey: string }>;
-      }) => Promise<{ included: string[] }>
-    >(),
+  readCampaignRecipientSelection: vi.fn<
+    (campaign: {
+      recipients?: Array<{ status: string; recipientPubkey: string }>;
+    }) => Promise<{
+      included: string[];
+      decision?: { asOf: string; startedAt: number };
+    }>
+  >(),
 }));
 
 vi.mock("~/lib/prisma.server", () => ({ prisma: boundary.prismaMock }));
@@ -169,7 +176,9 @@ function signedPayload(
 
 describe("broadcast campaign actions", () => {
   beforeEach(() => {
+    tx.$executeRaw.mockReset().mockResolvedValue(0);
     tx.broadcastCampaign.create.mockReset();
+    tx.broadcastCampaign.update.mockReset();
     tx.broadcastCampaign.updateMany.mockReset().mockResolvedValue({ count: 1 });
     tx.broadcastRecipient.updateMany
       .mockReset()
@@ -913,6 +922,28 @@ describe("broadcast campaign actions", () => {
       expect(tx.broadcastEventLog.create).not.toHaveBeenCalled();
     });
 
+    it("does not start the signed send when the verified audience decision has expired", async () => {
+      prismaMock.broadcastCampaign.findFirst.mockResolvedValue(
+        pendingCampaign({ audienceType: "CUSTOM" })
+      );
+      recipientsApi.readCampaignRecipientSelection.mockResolvedValueOnce({
+        included: [HEX_A],
+        decision: {
+          asOf: new Date().toISOString(),
+          startedAt: performance.now() - 6000,
+        },
+      });
+      const error = await captureBroadcastActionError(
+        finalizeBroadcastCampaign("user-1", SENDER, {
+          campaignId: "camp-1",
+          recipients: [signedPayload("rec-1", HEX_A)],
+        })
+      );
+      expect(error.code).toBe("GRAPH_CACHE");
+      expect(tx.broadcastCampaign.updateMany).not.toHaveBeenCalled();
+      expect(tx.outboxEvent.create).not.toHaveBeenCalled();
+    });
+
     it("schedules a campaign that is still awaiting signature", async () => {
       const scheduledFor = new Date(Date.now() + 86_400_000);
       prismaMock.broadcastCampaign.findFirst.mockResolvedValue(
@@ -969,12 +1000,13 @@ describe("broadcast campaign actions", () => {
         cancelBroadcastCampaign("user-1", "camp-1")
       ).resolves.toBeUndefined();
       expect(queue.cancelBroadcastRecipientJob).not.toHaveBeenCalled();
-      expect(prismaMock.broadcastCampaign.update).not.toHaveBeenCalled();
+      expect(tx.broadcastCampaign.update).not.toHaveBeenCalled();
     });
 
     it("cancels queued and ready jobs", async () => {
       prismaMock.broadcastCampaign.findFirst.mockResolvedValue({
         id: "camp-1",
+        audienceType: "CUSTOM",
         status: BroadcastCampaignStatus.SENDING,
         recipients: [
           { id: "rec-q", status: BroadcastRecipientStatus.QUEUED },
@@ -995,13 +1027,14 @@ describe("broadcast campaign actions", () => {
         "camp-1",
         "rec-r"
       );
-      expect(prismaMock.broadcastCampaign.update).toHaveBeenCalledWith({
+      expect(tx.broadcastCampaign.update).toHaveBeenCalledWith({
         where: { id: "camp-1" },
         data: {
           status: BroadcastCampaignStatus.CANCELLED,
           cancelledAt: anyDate(),
         },
       });
+      expect(tx.$executeRaw).toHaveBeenCalledTimes(1);
       expect(prismaMock.broadcastEventLog.create).toHaveBeenCalledWith({
         data: {
           campaignId: "camp-1",

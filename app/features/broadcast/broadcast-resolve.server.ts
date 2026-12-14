@@ -9,6 +9,14 @@ import { nostrAdapter } from "~/lib/nostr-adapter.server";
 
 const HEX64 = /^[0-9a-f]{64}$/i;
 
+interface CustomMembership {
+  present: string[];
+  absent: string[];
+  unknown: string[];
+  issue?: RelationshipIssue;
+  decision?: { asOf: string; startedAt: number };
+}
+
 export function normalizePubkeyInput(line: string): string | null {
   const s = line.trim();
   if (!s) return null;
@@ -42,6 +50,7 @@ export async function resolveAudiencePubkeys(input: {
   audienceType: BroadcastAudienceType;
   customLines: string[];
   senderPubkeyHex: string;
+  checkCustom?: (owner: string, keys: string[]) => Promise<CustomMembership>;
 }): Promise<{
   pubkeys: string[];
   invalidCustom: number;
@@ -50,11 +59,14 @@ export async function resolveAudiencePubkeys(input: {
   evaluatedCount: number;
   graphFetchFailed: boolean;
   issue?: RelationshipIssue;
+  decision?: CustomMembership["decision"];
 }> {
   const owner = input.senderPubkeyHex.toLowerCase();
   if (input.audienceType === "CUSTOM") {
     const { valid, invalid } = parseCustomNpubLines(input.customLines);
-    const membership = await checkAudienceMembership(owner, valid, "incoming");
+    const membership: CustomMembership = input.checkCustom
+      ? await input.checkCustom(owner, valid)
+      : await checkAudienceMembership(owner, valid, "incoming");
     return {
       pubkeys: membership.present,
       invalidCustom: invalid,
@@ -63,6 +75,7 @@ export async function resolveAudiencePubkeys(input: {
       evaluatedCount: valid.filter((key) => key !== owner).length,
       graphFetchFailed: membership.unknown.length > 0 || !!membership.issue,
       ...(membership.issue ? { issue: membership.issue } : {}),
+      ...(membership.decision ? { decision: membership.decision } : {}),
     };
   }
   const direction =

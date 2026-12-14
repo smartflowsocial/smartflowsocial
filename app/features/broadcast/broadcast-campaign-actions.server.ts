@@ -22,6 +22,8 @@ import {
   MSG_FOLLOWERS_AUDIENCE_REMOVED,
   toSignedEventShape,
 } from "./broadcast-actions-shared.server";
+import { clearBroadcastAudienceCheckpoint } from "./broadcast-audience-checkpoint-data.server";
+import { broadcastAudienceDecisionLeaseMs } from "./broadcast-audience-checkpoint.server";
 import {
   readCampaignRecipientSelection,
   resolveRecipientsForCampaign,
@@ -276,6 +278,17 @@ export async function finalizeBroadcastCampaign(
     campaign,
     sessionPubkeyHex.toLowerCase()
   );
+  function requireCurrentDecision() {
+    if (
+      selection.decision &&
+      performance.now() >=
+        selection.decision.startedAt + broadcastAudienceDecisionLeaseMs
+    )
+      throw new BroadcastActionError(
+        "The audience check expired before the signed draft could commit. Retry finalization.",
+        "GRAPH_CACHE"
+      );
+  }
   const current = new Set(selection.included);
   if (
     current.size !== pendingRecipients.length ||
@@ -295,6 +308,8 @@ export async function finalizeBroadcastCampaign(
       : BroadcastCampaignStatus.QUEUED;
 
   await prisma.$transaction(async (tx) => {
+    requireCurrentDecision();
+    if (selection.decision) await tx.$executeRaw`SET LOCAL lock_timeout = '1s'`;
     const updated = await tx.broadcastCampaign.updateMany({
       where: {
         id: campaign.id,
@@ -340,6 +355,8 @@ export async function finalizeBroadcastCampaign(
         );
       }
     }
+    if (campaign.audienceType === "CUSTOM")
+      await clearBroadcastAudienceCheckpoint(tx, campaign.id);
     await tx.outboxEvent.create({
       data: {
         eventType: "BROADCAST_DISPATCH_REQUESTED",
@@ -354,10 +371,16 @@ export async function finalizeBroadcastCampaign(
         campaignId: campaign.id,
         eventType: "finalized",
         message: "Signed events and dispatch request committed",
-        metadataJson: { count: validated.length },
+        metadataJson: {
+          count: validated.length,
+          ...(selection.decision && {
+            relationshipAsOf: selection.decision.asOf,
+          }),
+        },
       },
       { tx }
     );
+    requireCurrentDecision();
   });
 
   return { enqueued: validated.length };
@@ -393,12 +416,16 @@ export async function cancelBroadcastCampaign(
     }
   }
 
-  await prisma.broadcastCampaign.update({
-    where: { id: campaignId },
-    data: {
-      status: BroadcastCampaignStatus.CANCELLED,
-      cancelledAt: new Date(),
-    },
+  await prisma.$transaction(async (tx) => {
+    await tx.broadcastCampaign.update({
+      where: { id: campaignId },
+      data: {
+        status: BroadcastCampaignStatus.CANCELLED,
+        cancelledAt: new Date(),
+      },
+    });
+    if (campaign.audienceType === "CUSTOM")
+      await clearBroadcastAudienceCheckpoint(tx, campaignId);
   });
   await appendBroadcastEventLog({
     campaignId,
