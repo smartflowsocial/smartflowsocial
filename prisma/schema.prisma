@@ -85,12 +85,19 @@ model User {
   analyticsWeeklyParticipation AnalyticsWeeklyParticipation[]
   analyticsContentCheckpoints AnalyticsContentCheckpoint[]
   analyticsEngagementDays AnalyticsEngagementDay[]
+  analyticsPerformanceWeeks AnalyticsPerformanceWeek[]
+  analyticsWorkActivityDays AnalyticsWorkActivityDay[]
+  analyticsQueuePublications AnalyticsQueuePublication[]
   analyticsPublishingWeeks AnalyticsPublishingWeek[]
+  analyticsPublishingExperiments AnalyticsPublishingExperiment[]
   analyticsHistoryCorrections AnalyticsHistoryCorrection[]
   analyticsWeeklyDismissals AnalyticsWeeklyDismissal[]
   analyticsFindingPreferences AnalyticsFindingPreference[]
   analyticsFollowerObservations AnalyticsFollowerObservation[]
+  analyticsFollowerActivityArchives AnalyticsFollowerActivityArchive[]
   analyticsFollowUps AnalyticsFollowUp[]
+  analyticsOpportunityPreferences AnalyticsOpportunityPreference[]
+  analyticsOpportunityObservations AnalyticsOpportunityObservation[]
   hashTagPresets HashTagPreset[]
   longFormPosts  LongFormPost[]
   Payment        Payment[]
@@ -1798,6 +1805,95 @@ model AnalyticsEngagementDay {
   @@id([userId, pubkey, metric, startAt, endAt])
 }
 
+model AnalyticsPerformanceWeek {
+  userId     String
+  pubkey     String
+  startAt    DateTime
+  endAt      DateTime
+  detailed   Boolean
+  timezone   String
+  checkedAt  DateTime
+  projection Json
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, pubkey, startAt, endAt, detailed])
+  @@index([detailed, endAt])
+}
+
+model AnalyticsWorkActivityDay {
+  userId      String
+  pubkey      String
+  startAt     DateTime
+  endAt       DateTime
+  timezone    String
+  coverage    String
+  targets     Int
+  relays      String[]
+  digest      String
+  capturedAt  DateTime
+  correctedAt DateTime?
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  works       AnalyticsWorkActivity[]
+
+  @@id([userId, pubkey, startAt, endAt])
+}
+
+model AnalyticsWorkActivity {
+  userId      String
+  pubkey      String
+  startAt     DateTime
+  endAt       DateTime
+  eventId     String
+  kind        Int
+  publishedAt DateTime
+  replies     BigInt
+  reactions   BigInt
+  reposts     BigInt
+  day         AnalyticsWorkActivityDay @relation(fields: [userId, pubkey, startAt, endAt], references: [userId, pubkey, startAt, endAt], onDelete: Cascade)
+
+  @@id([userId, pubkey, startAt, endAt, eventId])
+  @@index([userId, pubkey, eventId, startAt])
+}
+
+model AnalyticsQueuePublication {
+  userId      String
+  eventId     String
+  kind        Int
+  queueId     String?
+  queueName   String?
+  publishedAt DateTime
+  recycled    Boolean
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, eventId])
+  @@index([userId, publishedAt, eventId])
+}
+
+model AnalyticsPublishingExperiment {
+  id            String    @id @default(cuid())
+  userId        String
+  pubkey        String
+  queueId       String
+  queueName     String
+  timezone      String
+  mode          String
+  format        String
+  metric        String
+  slot          Int
+  target        Int
+  baselineStart DateTime
+  baselineEnd   DateTime
+  baseline      Json
+  startsAt      DateTime
+  endsAt        DateTime
+  reviewAt      DateTime
+  cancelledAt   DateTime?
+  createdAt     DateTime  @default(now())
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, pubkey, reviewAt])
+}
+
 model AnalyticsPublishingWeek {
   userId        String
   pubkey        String
@@ -1894,16 +1990,64 @@ model AnalyticsFollowerObservation {
   @@index([day])
 }
 
+model AnalyticsFollowerActivityArchive {
+  id         String @id @default(cuid())
+  userId     String
+  pubkey     String
+  timezone   String
+  windowEnd  DateTime
+  observedAt DateTime
+  projection Json
+  user       User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, pubkey, timezone, windowEnd], map: "AnalyticsFollowerActivityArchive_scope_key")
+  @@index([userId, pubkey, id])
+}
+
+model AnalyticsOpportunityPreference {
+  userId       String
+  pubkey       String
+  sourcePostId String
+  hiddenUntil  DateTime?
+  changedAt    DateTime
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, pubkey, sourcePostId])
+}
+
+model AnalyticsOpportunityObservation {
+  id           String   @id @default(uuid())
+  userId       String
+  pubkey       String
+  localWeek    String
+  sourcePostId String
+  sourceEventId String
+  rule         String
+  evidence     Json
+  eligibleAt   DateTime
+  viewedAt     DateTime?
+  openedAt     DateTime?
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  drafts       AnalyticsFollowUp[]
+
+  @@unique([userId, pubkey, localWeek, sourcePostId], map: "AnalyticsOpportunityObservation_scope_key")
+  @@index([userId, pubkey, eligibleAt], map: "AnalyticsOpportunityObservation_period_idx")
+}
+
 model AnalyticsFollowUp {
   draftId       String @id
   userId        String
+  pubkey        String?
   sourceEventId String
   goalHours     Int
   goalMetric    String
+  opportunityId String?
+  opportunity   AnalyticsOpportunityObservation? @relation(fields: [opportunityId], references: [id], onDelete: SetNull)
   draft         Post   @relation(fields: [draftId], references: [id], onDelete: Cascade)
   user          User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, sourceEventId])
+  @@index([opportunityId])
 }
 
 model PushSubscription {

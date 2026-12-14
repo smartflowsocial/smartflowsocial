@@ -64,6 +64,20 @@ async function* exportHistory(userId: string) {
   );
 
   yield* records(
+    "performance-week",
+    (id: WeekCursor | undefined) =>
+      prisma.analyticsPerformanceWeek.findMany({
+        ...page,
+        where: { userId, detailed: true },
+        orderBy: [{ pubkey: "asc" }, { startAt: "asc" }, { endAt: "asc" }],
+        cursor: id
+          ? { userId_pubkey_startAt_endAt_detailed: { ...id, detailed: true } }
+          : undefined,
+        skip: id ? 1 : 0,
+      }),
+    ({ pubkey, startAt, endAt }) => ({ userId, pubkey, startAt, endAt })
+  );
+  yield* records(
     "participation",
     (id: (WeekCursor & { lookback: number }) | undefined) =>
       prisma.analyticsWeeklyParticipation.findMany({
@@ -83,6 +97,40 @@ async function* exportHistory(userId: string) {
       startAt,
       endAt,
       lookback,
+    })
+  );
+  yield* records(
+    "work-activity-day",
+    (id: WeekCursor | undefined) =>
+      prisma.analyticsWorkActivityDay.findMany({
+        ...page,
+        omit: { userId: true, digest: true },
+        orderBy: [{ pubkey: "asc" }, { startAt: "asc" }, { endAt: "asc" }],
+        cursor: id ? { userId_pubkey_startAt_endAt: id } : undefined,
+        skip: id ? 1 : 0,
+      }),
+    ({ pubkey, startAt, endAt }) => ({ userId, pubkey, startAt, endAt })
+  );
+  yield* records(
+    "work-activity",
+    (id: (WeekCursor & { eventId: string }) | undefined) =>
+      prisma.analyticsWorkActivity.findMany({
+        ...page,
+        orderBy: [
+          { pubkey: "asc" },
+          { startAt: "asc" },
+          { endAt: "asc" },
+          { eventId: "asc" },
+        ],
+        cursor: id ? { userId_pubkey_startAt_endAt_eventId: id } : undefined,
+        skip: id ? 1 : 0,
+      }),
+    ({ pubkey, startAt, endAt, eventId }) => ({
+      userId,
+      pubkey,
+      startAt,
+      endAt,
+      eventId,
     })
   );
 
@@ -108,6 +156,64 @@ async function* exportHistory(userId: string) {
         skip: id ? 1 : 0,
       }),
     ({ pubkey, eventId, hours }) => ({ userId, pubkey, eventId, hours })
+  );
+  yield* records(
+    "follower-activity-snapshot",
+    (id: string | undefined) =>
+      prisma.analyticsFollowerActivityArchive.findMany({
+        ...page,
+        orderBy: { id: "asc" },
+        cursor: id ? { id } : undefined,
+        skip: id ? 1 : 0,
+      }),
+    ({ id }) => id
+  );
+
+  yield* records(
+    "opportunity-preference",
+    (
+      id: { userId: string; pubkey: string; sourcePostId: string } | undefined
+    ) =>
+      prisma.analyticsOpportunityPreference.findMany({
+        ...page,
+        orderBy: [{ pubkey: "asc" }, { sourcePostId: "asc" }],
+        cursor: id ? { userId_pubkey_sourcePostId: id } : undefined,
+        skip: id ? 1 : 0,
+      }),
+    ({ pubkey, sourcePostId }) => ({ userId, pubkey, sourcePostId })
+  );
+  yield* records(
+    "opportunity-observation",
+    (id: string | undefined) =>
+      prisma.analyticsOpportunityObservation.findMany({
+        ...page,
+        orderBy: { id: "asc" },
+        cursor: id ? { id } : undefined,
+        skip: id ? 1 : 0,
+      }),
+    ({ id }) => id
+  );
+  const reset = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { analyticsHistoryClearedAt: true },
+  });
+  yield* records(
+    "follow-up",
+    (draftId: string | undefined) =>
+      prisma.analyticsFollowUp.findMany({
+        ...page,
+        where: {
+          userId,
+          draft: {
+            userId,
+            createdAt: { gte: reset?.analyticsHistoryClearedAt ?? undefined },
+          },
+        },
+        orderBy: { draftId: "asc" },
+        cursor: draftId ? { draftId } : undefined,
+        skip: draftId ? 1 : 0,
+      }),
+    ({ draftId }) => draftId
   );
 
   yield* records(
@@ -144,6 +250,17 @@ async function* exportHistory(userId: string) {
     ({ id }) => id
   );
   yield* records(
+    "queue-publication",
+    (eventId: string | undefined) =>
+      prisma.analyticsQueuePublication.findMany({
+        ...page,
+        orderBy: { eventId: "asc" },
+        cursor: eventId ? { userId_eventId: { userId, eventId } } : undefined,
+        skip: eventId ? 1 : 0,
+      }),
+    ({ eventId }) => eventId
+  );
+  yield* records(
     "publishing",
     (id: WeekCursor | undefined) =>
       prisma.analyticsPublishingWeek.findMany({
@@ -153,6 +270,17 @@ async function* exportHistory(userId: string) {
         skip: id ? 1 : 0,
       }),
     ({ pubkey, startAt, endAt }) => ({ userId, pubkey, startAt, endAt })
+  );
+  yield* records(
+    "publishing-experiment",
+    (id: string | undefined) =>
+      prisma.analyticsPublishingExperiment.findMany({
+        ...page,
+        orderBy: { id: "asc" },
+        cursor: id ? { id } : undefined,
+        skip: id ? 1 : 0,
+      }),
+    ({ id }) => id
   );
   yield* records(
     "correction",

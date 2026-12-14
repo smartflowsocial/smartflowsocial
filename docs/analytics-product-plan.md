@@ -2,6 +2,11 @@
 
 Product, design, and engineering plan · 11 December 2026
 
+Use the [revised Analytics 2.0 implementation plan](./analytics-2-product-design-plan.md) for the
+current product scope, access by plan, Overview design, finding selection and delivery sequence. It
+brings engagement, Top Content, queue performance and content reuse into 2.0. This document records
+the original product and measurement decisions.
+
 The implementation is documented in the [Analytics runbook](operations/analytics-weekly.md).
 
 ## What Analytics should answer

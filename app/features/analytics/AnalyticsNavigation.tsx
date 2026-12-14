@@ -31,6 +31,7 @@ const AnalyticsScopeContext = createContext<
 const weeklyViews = new Set(["", "audience", "conversations", "support"]);
 const dateViews = new Set([
   "content",
+  "content-performance",
   "recycle",
   "publishing",
   "engagement",
@@ -53,13 +54,19 @@ const parentView: Readonly<Record<string, string | undefined>> = {
   series: "audience",
   trends: "audience",
   followers: "audience",
+  "follower-activity": "audience",
+  accounts: "audience",
   compare: "content",
+  "content-performance": "content",
+  shares: "content",
   cohort: "content",
   recycle: "content",
   patterns: "content",
   polls: "content",
   engagement: "content",
   "publishing-history": "publishing",
+  experiments: "publishing",
+  outcomes: "history",
   "relay-report": "publishing",
 };
 
@@ -191,7 +198,7 @@ export function AnalyticsNavigation({
       <div className="@container mx-auto w-full max-w-6xl px-4 pt-3">
         <nav
           aria-label="Analytics sections"
-          className="border-border flex gap-1 overflow-x-auto border-b @max-[12rem]:flex-wrap"
+          className="border-border hidden flex-wrap gap-1 border-b @min-[42rem]:flex"
         >
           {sections.map(([key, title]) => (
             <AnalyticsLink
@@ -209,6 +216,33 @@ export function AnalyticsNavigation({
             </AnalyticsLink>
           ))}
         </nav>
+        <details
+          key={section}
+          className="border-border bg-surface rounded-lg border @min-[42rem]:hidden"
+        >
+          <summary className="focus-ring min-h-11 cursor-pointer px-3 py-2 text-sm font-medium">
+            Analytics ·{" "}
+            {sections.find(([key]) => key === section)?.[1] ?? "Overview"}
+          </summary>
+          <nav
+            aria-label="Analytics sections"
+            className="border-border grid border-t px-3 py-1"
+          >
+            {sections.map(([key, title]) => (
+              <AnalyticsLink
+                key={key}
+                to={key ? `${analyticsPath}?view=${key}` : analyticsPath}
+                aria-current={section === key ? "page" : undefined}
+                className={cn(
+                  "focus-ring inline-flex min-h-11 items-center rounded px-2 text-sm",
+                  section === key && "bg-brand/10 text-brand-text font-semibold"
+                )}
+              >
+                {title}
+              </AnalyticsLink>
+            ))}
+          </nav>
+        </details>
         <div className="mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
           <p className="text-text-secondary text-xs wrap-anywhere">
             {profile} · {timezone}
