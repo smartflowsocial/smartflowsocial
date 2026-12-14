@@ -8,6 +8,7 @@ import { logInfo, logWarning } from "~/lib/error-logger.server";
 import { convertToHex } from "~/lib/nostr-conversion";
 
 import { captureFollowerObservation } from "./audience-history.server";
+import { pruneVersionedAudienceHistory } from "./audience-retention.server";
 import {
   recordWeeklyFindingInteraction,
   recordWeeklyRefresh,
@@ -18,6 +19,7 @@ import { pruneMobileVitals } from "./data/analytics-quality.server";
 import { listTrackedContentPreviews } from "./data/content-catalog.server";
 import { saveContentCheckpoints } from "./data/content-checkpoints.server";
 import { loadContentOpportunities } from "./data/content-opportunities.server";
+import { captureFollowerActivitySnapshot } from "./data/follower-activity-archive.server";
 import { readFollowerHistory } from "./data/follower-history.server";
 import { savePublishingWeek } from "./data/publishing-history.server";
 import { readQueuePerformance } from "./data/queue-performance.server";
@@ -84,6 +86,7 @@ import {
 } from "./weekly-performance.server";
 import {
   isFocus,
+  rankPublicSupporters,
   supportByWork,
   supportParticipants,
   weeklyActivities,
@@ -161,6 +164,7 @@ async function capturePaidHistory(
   const { pubkey } = account;
   const results = await Promise.allSettled([
     captureFollowerObservation(userId, pubkey),
+    captureFollowerActivitySnapshot(userId, pubkey, window, checkedAt),
     captureEngagementHistory(userId, pubkey, window.timezone, checkedAt),
     savePublishingWeek(userId, pubkey, window, checkedAt),
     Promise.all([
@@ -314,6 +318,7 @@ export async function pruneAnalyticsHistory(now = new Date()) {
       new Date(now.getTime() - RETENTION_MS - 8 * REFRESH_MAX_AGE_MS)
     ),
     pruneMobileVitals(now),
+    pruneVersionedAudienceHistory(now),
     pruneBasicPerformance(new Date(+now - RETENTION_MS)),
   ]);
 }
@@ -534,6 +539,12 @@ async function loadWeeklySupport(
         target_id,
       })),
     length: evidence.length,
+    publicSupporters:
+      !selected &&
+      profile.attributionAvailable &&
+      data.support.count === receipts.length
+        ? rankPublicSupporters(receipts, data.pubkey)
+        : [],
   };
 }
 
@@ -606,11 +617,17 @@ export async function loadWeeklyReview(
             account.pubkey,
             new Date(window.start * 1000),
             new Date(window.end * 1000),
-            now
+            now,
+            window.timezone
           ),
           isHistorical
             ? []
-            : loadContentOpportunities(userId, account.pubkey, now),
+            : loadContentOpportunities(
+                userId,
+                account.pubkey,
+                now,
+                window.timezone
+              ),
         ])
       : [null, [], []];
   const repliers =
@@ -742,7 +759,10 @@ export async function loadWeeklyReview(
     queuePerformance,
     opportunities,
     overviewTotals: detail === null && data ? weeklyTotals(data, window) : null,
-    regularRepliers: repliers?.regular ?? null,
+    repeatAccounts:
+      repliers?.regular == null
+        ? null
+        : { active: repliers.count, regular: repliers.regular },
     repliers: detail === "audience" ? repliers : null,
     archivedAt: archive?.checkedAt ?? null,
     isHistorical,
@@ -810,6 +830,7 @@ export async function loadWeeklyReview(
         : (archive?.totals.sats ?? null),
     receiptTotals,
     supportProfile: support?.profile ?? null,
+    publicSupporters: support?.publicSupporters ?? [],
     supportGoal,
     supportedWorks: support?.works ?? null,
     replies:

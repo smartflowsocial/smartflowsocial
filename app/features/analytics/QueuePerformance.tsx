@@ -38,8 +38,9 @@ export function QueuePerformance({
         ) : null}
       </div>
       <p className="text-text-secondary text-sm">
-        First 24 hours of published notes, grouped by their queue at publication
-        where recorded. Medians use at least 10 covered posts of a format.
+        First 24 hours of published notes and article versions. Results use the
+        queue at publication where recorded. Medians require ten covered
+        publications of a format.
       </p>
       <ul className="grid gap-3 md:grid-cols-2">
         {(overview ? queues.slice(0, 4) : queues).map((id) => {
@@ -97,14 +98,58 @@ export function QueuePerformance({
                         Too few covered checkpoints for a median
                       </p>
                     )}
+                    {row.recycled > 0 && !overview ? (
+                      <details className="text-text-secondary">
+                        <summary className="focus-ring flex min-h-11 cursor-pointer items-center text-sm font-medium">
+                          Original and reused posts
+                        </summary>
+                        <dl className="grid gap-2 sm:grid-cols-2">
+                          <div>
+                            <dt>
+                              Originals · {number.format(row.originalsMeasured)}{" "}
+                              measured
+                            </dt>
+                            <dd>
+                              {row.originalsMedian === null
+                                ? "Median unavailable"
+                                : `Median ${number.format(row.originalsMedian)} interactions`}
+                            </dd>
+                          </div>
+                          <div>
+                            <dt>
+                              Reused · {number.format(row.reuseMeasured)}{" "}
+                              measured
+                            </dt>
+                            <dd>
+                              {row.reuseMedian === null
+                                ? "Median unavailable"
+                                : `Median ${number.format(row.reuseMedian)} interactions`}
+                            </dd>
+                          </div>
+                        </dl>
+                      </details>
+                    ) : null}
                   </div>
                 ))}
               <div className="text-text-secondary flex flex-wrap items-center gap-1 text-xs">
                 <CalendarClock size={14} aria-hidden />
                 {queue.active
-                  ? `${queue.scheduled} upcoming · ${queue.nextScheduled ? `next ${date.format(Date.parse(queue.nextScheduled))}` : "no scheduled publication"}`
+                  ? `${number.format(queue.scheduled)} upcoming${queue.held ? ` · ${number.format(queue.held)} held` : ""}`
                   : "Queue inactive"}
               </div>
+              {queue.active && queue.recurringSchedule ? (
+                <p className="text-sm">
+                  {queue.opening
+                    ? `Next open slot · ${date.format(Date.parse(queue.opening))}`
+                    : "No open slot in the next seven days"}
+                </p>
+              ) : null}
+              {queue.active && queue.nextScheduled ? (
+                <p className="text-text-secondary text-xs">
+                  Next scheduled ·{" "}
+                  {date.format(Date.parse(queue.nextScheduled))}
+                </p>
+              ) : null}
               <AnalyticsLink
                 className="text-link focus-ring inline-flex min-h-11 items-center gap-2 text-sm"
                 to={`/dashboard/analytics?${params}`}

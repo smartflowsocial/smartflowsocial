@@ -5,7 +5,12 @@ import {
   loadContentCheckpoints,
   saveContentCheckpoints,
 } from "~/features/analytics/data/content-checkpoints.server";
-import { saveFollowerObservation } from "~/features/analytics/data/follower-history.server";
+import {
+  pruneAudienceObservations,
+  readAudienceObservations,
+  saveAudienceObservation,
+  saveFollowerObservation,
+} from "~/features/analytics/data/follower-history.server";
 import { downloadAnalyticsHistory } from "~/features/analytics/data/history-export.server";
 import { loadAnalyticsHistory } from "~/features/analytics/data/history.server";
 import { savePublishingWeek } from "~/features/analytics/data/publishing-history.server";
@@ -113,6 +118,32 @@ describe.skipIf(
       await saveFollowerObservation(owner.id, 123, old);
       await saveFollowerObservation(other.id, 912, old);
       await saveFollowerObservation(other.id, 975, new Date());
+
+      const version = "local-audience-v1";
+      const readyZero = { status: "ready", count: 0 };
+      const qualifiedGap = { status: "pending", generation: 5 };
+      await saveAudienceObservation(
+        owner.id,
+        version,
+        correctionAt,
+        readyZero,
+        qualifiedGap
+      );
+      // A late worker must not rewrite a newer observation from the same UTC day.
+      await saveAudienceObservation(
+        owner.id,
+        version,
+        old,
+        { status: "ready", count: 99 },
+        { status: "unknown" }
+      );
+      await saveAudienceObservation(
+        other.id,
+        version,
+        old,
+        { status: "ready", count: 100 },
+        { status: "unknown" }
+      );
       await savePublishingWeek(owner.id, pubkey, week, old);
       await pruneAnalyticsHistory(new Date("2026-03-01T12:00:00Z"));
       expect(await prisma.analyticsWeeklyReview.count({ where: scope })).toBe(
@@ -204,6 +235,41 @@ describe.skipIf(
       expect(file).toContain('"type":"publishing"');
       expect(file.match(/"type":"correction"/g)).toHaveLength(2);
       expect(file.match(/"type":"followers"/g)).toHaveLength(251);
+      expect(await readAudienceObservations(owner.id, old, badCheckAt)).toEqual(
+        [
+          {
+            checkedAt: correctionAt,
+            observed: readyZero,
+            qualified: qualifiedGap,
+          },
+        ]
+      );
+      expect(
+        await readAudienceObservations(owner.id, old, correctionAt)
+      ).toEqual([]);
+      const audienceLines = file
+        .split("\n")
+        .filter((line) => line.includes('"type":"audience"'));
+      expect(audienceLines).toHaveLength(1);
+      expect(JSON.parse(audienceLines[0] ?? "{}") as unknown).toMatchObject({
+        type: "audience",
+        data: {
+          version,
+          checkedAt: correctionAt.toISOString(),
+          observed: readyZero,
+          qualified: qualifiedGap,
+        },
+      });
+      const header = JSON.parse(file.split("\n")[0] ?? "{}") as {
+        metricDefinitions?: Record<string, unknown>;
+      };
+      expect(header.metricDefinitions?.["followers"]).toEqual({
+        source: "nostrmash",
+        definition: "legacy-indexed-follower-count",
+        version: 1,
+        coverage: "locally_indexed",
+        observedAtField: "checkedAt",
+      });
       expect(file).not.toContain('"sats":"99"');
       expect(file).not.toContain('"target_id"');
 
@@ -215,6 +281,21 @@ describe.skipIf(
         { ...checkpoint, captured_at: new Date().toISOString() },
       ]);
       await saveFollowerObservation(owner.id, 999, old);
+      await saveAudienceObservation(
+        owner.id,
+        version,
+        old,
+        readyZero,
+        qualifiedGap
+      );
+      expect(
+        await prisma.analyticsAudienceObservation.count({ where: scope })
+      ).toBe(0);
+      expect(
+        await prisma.analyticsAudienceObservation.count({
+          where: { userId: other.id },
+        })
+      ).toBe(1);
       await savePublishingWeek(owner.id, pubkey, week, new Date());
       expect(
         (await downloadAnalyticsHistory(owner.id).text()).trim().split("\n")
@@ -232,6 +313,72 @@ describe.skipIf(
       await prisma.user.deleteMany({
         where: { id: { in: [owner.id, other.id] } },
       });
+    }
+  });
+  it("expires only bounded old v1 rows, skips a concurrent lock and keeps legacy history", async () => {
+    const owner = await prisma.user.create({
+      data: { npub: `retention-owner-${crypto.randomUUID()}` },
+    });
+    const cutoff = new Date("2025-02-01T00:00:00Z");
+    const day = (date: number) => new Date(Date.UTC(2025, 0, date));
+    const audience = (version: string, value: Date) => ({
+      userId: owner.id,
+      version,
+      day: value,
+      checkedAt: value,
+      observed: { status: "ready", count: 0 },
+      qualified: { status: "pending" },
+    });
+    const v1 = "local-audience-v1";
+    try {
+      await prisma.analyticsAudienceObservation.createMany({
+        data: [
+          audience(v1, day(1)),
+          audience(v1, day(2)),
+          audience(v1, day(3)),
+          audience(v1, cutoff),
+          audience("local-audience-future", day(1)),
+        ],
+      });
+      await saveFollowerObservation(owner.id, 123, day(1));
+
+      // Keep the first expired candidate locked while the worker claims its batch.
+      await prisma.$transaction(async (lockingTx) => {
+        await lockingTx.$queryRaw`
+          SELECT 1 FROM "AnalyticsAudienceObservation"
+          WHERE "userId" = ${owner.id} AND "version" = ${v1} AND "day" = '2025-01-01'
+          FOR UPDATE
+        `;
+        expect(await pruneAudienceObservations(cutoff, 2)).toBe(1);
+      });
+
+      const remainingV1 = await prisma.analyticsAudienceObservation.findMany({
+        where: { userId: owner.id, version: v1 },
+        orderBy: { day: "asc" },
+        select: { day: true },
+      });
+      expect(remainingV1.map(({ day }) => day)).toEqual([
+        day(1),
+        day(3),
+        cutoff,
+      ]);
+
+      expect(await pruneAudienceObservations(cutoff, 1)).toBe(1);
+      expect(await pruneAudienceObservations(cutoff, 1)).toBe(1);
+      expect(await pruneAudienceObservations(cutoff, 1)).toBe(0);
+      expect(
+        await prisma.analyticsAudienceObservation.count({
+          where: { userId: owner.id },
+        })
+      ).toBe(2);
+      expect(
+        await prisma.analyticsFollowerObservation.findFirst({
+          where: { userId: owner.id },
+          select: { count: true },
+        })
+      ).toEqual({ count: 123 });
+    } finally {
+      await prisma.user.delete({ where: { id: owner.id } });
     }
   });
 });

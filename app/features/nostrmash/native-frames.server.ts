@@ -202,7 +202,7 @@ async function queryUserProfile(
   const pubkey = hex64Keep(params?.["pubkey"]);
   if (!pubkey) return null;
   const response = await nostrmashRead(
-    `/api/v1/users/${encodeURIComponent(pubkey)}/summary`
+    `/api/v1/users/${encodeURIComponent(pubkey)}/summary?include_recent_notes=false&include_rising_profiles=false`
   );
   if (response?.status !== 200) return null;
   const body = asRecord(response.body);
