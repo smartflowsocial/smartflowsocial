@@ -57,7 +57,10 @@ export type RelationshipIssue =
         | "checkpoint_progress"
         | "checkpoint_expired"
         | "checkpoint_retry_limit"
-        | "checkpoint_conflict";
+        | "checkpoint_conflict"
+        | "mutual_traversal_pending"
+        | "mutual_owner_changed"
+        | "backend_rate_limited";
     };
 
 function backendIssue(status: number | undefined): RelationshipIssue {
@@ -201,6 +204,17 @@ export class RelationshipEvidencePending extends Error {
         message =
           "The draft changed during eligibility verification. Refresh the draft and retry.";
         break;
+      case "mutual_traversal_pending":
+        message = `Checked ${evaluatedCount ?? 0} outgoing candidates so far. The mutual audience is still incomplete. Retry to continue.`;
+        break;
+      case "mutual_owner_changed":
+        message =
+          "The locally authoritative following list changed. Retry to start a new mutual audience check.";
+        break;
+      case "backend_rate_limited":
+        message =
+          "The relationship service is throttling verification. Wait one minute and retry to continue.";
+        break;
       case "backend_unavailable":
         message =
           "The relationship service is temporarily unavailable. Retry before finalizing.";
@@ -243,7 +257,8 @@ export async function readFollowWitnessStep(pairs: Pair[], deadline: number) {
 }
 
 const witnessValidation = z.object({
-  checked: z.int().positive(),
+  checked: z.int().nonnegative(),
+  incomplete_reason: z.string().optional(),
   as_of: z.iso.datetime({ offset: true }),
   mismatches: z
     .array(z.object({ index: z.int().nonnegative() }))
@@ -252,14 +267,19 @@ const witnessValidation = z.object({
 
 export async function revalidateFollowWitnesses(
   witnesses: readonly FollowWitness[],
-  deadline: number
+  deadline: number,
+  mutualOwner?: { pubkey: string; event_id: string }
 ) {
   const token = env.NOSTRMASH_RELATIONSHIP_WITNESS_TOKEN?.trim();
   if (!token)
     throw new RelationshipEvidencePending(undefined, undefined, {
       reason: "unsupported_backend",
     });
-  if (witnesses.length < 1 || witnesses.length > MAX_DURABLE_FOLLOW_PAIRS)
+  if (
+    (witnesses.length < 1 && !mutualOwner) ||
+    witnesses.length >
+      (mutualOwner ? MAX_CHECKED_PAIRS : MAX_DURABLE_FOLLOW_PAIRS)
+  )
     throw new Error(
       "Expected a bounded nonempty set of relationship witnesses"
     );
@@ -273,11 +293,18 @@ export async function revalidateFollowWitnesses(
     "/api/v1/relationships/witnesses/revalidate",
     {
       method: "POST",
-      body: JSON.stringify({ witnesses }),
+      body: JSON.stringify({
+        witnesses,
+        ...(mutualOwner ? { mutual_owner: mutualOwner } : {}),
+      }),
       timeoutMs: Math.min(READ_TIMEOUT_MS, remaining),
       serviceToken: token,
     }
   );
+  if (result?.status === 429 && mutualOwner)
+    throw new RelationshipEvidencePending(undefined, undefined, {
+      reason: "backend_rate_limited",
+    });
   if (result?.status !== 200)
     throw new RelationshipEvidencePending(
       witnesses.length,
@@ -285,8 +312,21 @@ export async function revalidateFollowWitnesses(
       backendIssue(result?.status)
     );
   const parsed = witnessValidation.safeParse(result.body);
+  if (mutualOwner && parsed.success && parsed.data.incomplete_reason) {
+    const reason = parsed.data.incomplete_reason;
+    throw new RelationshipEvidencePending(
+      undefined,
+      undefined,
+      reason === "candidate_limit"
+        ? { reason, limit: MAX_CHECKED_PAIRS }
+        : reason === "owner_changed" || reason === "candidate_set_changed"
+          ? { reason: "mutual_owner_changed" }
+          : { reason: "verification_incomplete" }
+    );
+  }
   if (
     !parsed.success ||
+    parsed.data.incomplete_reason !== undefined ||
     parsed.data.checked !== witnesses.length ||
     parsed.data.mismatches.some(({ index }) => index >= witnesses.length) ||
     new Set(parsed.data.mismatches.map(({ index }) => index)).size !==
@@ -300,6 +340,75 @@ export async function revalidateFollowWitnesses(
     startedAt,
     invalidIndices: parsed.data.mismatches.map(({ index }) => index),
   };
+}
+
+const mutualCandidatePage = z.object({
+  owner_event_id: pubkey.optional(),
+  candidates: z.array(evidence).max(PAIRS_PER_REQUEST),
+  next_after: pubkey.optional(),
+  exhausted: z.boolean(),
+  incomplete_reason: z.string().optional(),
+});
+
+export async function readMutualCandidatePage(
+  owner: string,
+  deadline: number,
+  ownerEvent?: string,
+  after?: string
+) {
+  const fail = (issue: RelationshipIssue): never => {
+    throw new RelationshipEvidencePending(undefined, undefined, issue);
+  };
+  const token = env.NOSTRMASH_RELATIONSHIP_WITNESS_TOKEN?.trim();
+  if (!token) return fail({ reason: "unsupported_backend" });
+  const remaining = Math.floor(deadline - performance.now());
+  if (remaining < 1) return fail({ reason: "verification_incomplete" });
+  const result = await nostrmashRequest(
+    "/api/v1/relationships/mutual-candidates",
+    {
+      method: "POST",
+      body: JSON.stringify({
+        owner_pubkey: owner,
+        owner_event_id: ownerEvent,
+        after,
+      }),
+      timeoutMs: Math.min(READ_TIMEOUT_MS, remaining),
+      serviceToken: token,
+    }
+  );
+  if (result?.status === 429) return fail({ reason: "backend_rate_limited" });
+  if (result?.status !== 200) return fail(backendIssue(result?.status));
+  const parsed = mutualCandidatePage.safeParse(result.body);
+  if (!parsed.success) return fail({ reason: "verification_incomplete" });
+  const page = parsed.data;
+  if (page.incomplete_reason === "candidate_limit")
+    return fail({ reason: "candidate_limit", limit: MAX_CHECKED_PAIRS });
+  if (page.incomplete_reason === "owner_changed")
+    return fail({ reason: "mutual_owner_changed" });
+  if (
+    page.incomplete_reason ||
+    !page.owner_event_id ||
+    (ownerEvent && page.owner_event_id !== ownerEvent) ||
+    (page.exhausted
+      ? page.next_after
+      : !page.candidates.length ||
+        page.next_after !==
+          page.candidates[page.candidates.length - 1]?.follower_pubkey)
+  )
+    return fail({ reason: "verification_incomplete" });
+  let previous = after ?? "";
+  for (const candidate of page.candidates) {
+    if (
+      candidate.followed_pubkey !== owner ||
+      candidate.follower_pubkey === owner ||
+      candidate.follower_pubkey <= previous ||
+      (candidate.status !== "unknown" &&
+        !definitiveWitness.safeParse(candidate).success)
+    )
+      return fail({ reason: "verification_incomplete" });
+    previous = candidate.follower_pubkey;
+  }
+  return { ...page, owner_event_id: page.owner_event_id };
 }
 
 /** Read decisions for explicit candidates against an owner. Old current lists

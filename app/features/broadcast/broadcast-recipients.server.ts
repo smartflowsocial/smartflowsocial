@@ -26,6 +26,7 @@ import {
   MSG_FOLLOWERS_AUDIENCE_REMOVED,
 } from "./broadcast-actions-shared.server";
 import { verifyCustomBroadcastAudience } from "./broadcast-audience-checkpoint.server";
+import { verifyMutualBroadcastAudience } from "./broadcast-mutual-checkpoint.server";
 
 export async function resolveRecipientsForCampaign(
   userId: string,
@@ -182,6 +183,13 @@ export async function readCampaignRecipientSelection(
       ? {
           checkCustom: (owner, keys) =>
             verifyCustomBroadcastAudience(campaign, owner, keys),
+        }
+      : {}),
+    ...(campaign.audienceType === "MUTUALS" &&
+    durableFollowVerificationEnabled()
+      ? {
+          checkMutual: (owner) =>
+            verifyMutualBroadcastAudience(campaign, owner),
         }
       : {}),
   }).catch((error: unknown) => {
