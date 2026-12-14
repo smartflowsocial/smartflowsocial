@@ -241,7 +241,13 @@ export async function processGiveawayParticipants(
     mutedList?: { npubs?: string[] };
     [key: string]: unknown;
   },
-  options?: { filters?: GiveawayParticipantFilters }
+  options?: {
+    filters?: GiveawayParticipantFilters;
+    verifyFollowers?: (
+      owner: string,
+      candidates: string[]
+    ) => Promise<ReadonlySet<string>>;
+  }
 ): Promise<RelatedEvent[]> {
   if (relatedEvents.length === 0) {
     return [];
@@ -473,11 +479,14 @@ export async function processGiveawayParticipants(
       user.npub ??
       ""
     ).toLowerCase();
-    const membership = await checkAudienceMembership(
-      owner,
-      result.map((event) => event.pubkey),
-      "incoming"
-    );
+    const keys = result.map((event) => event.pubkey);
+    if (options.verifyFollowers) {
+      const followers = await options.verifyFollowers(owner, keys);
+      return result.filter((event) =>
+        followers.has(event.pubkey.toLowerCase())
+      );
+    }
+    const membership = await checkAudienceMembership(owner, keys, "incoming");
     if (membership.unknown.length > 0 || membership.issue) {
       throw new RelationshipEvidencePending(
         membership.unknown.length,

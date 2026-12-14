@@ -5,6 +5,7 @@
  * Event handlers live in outbox-handlers.server.ts; lock/heartbeat/finalize in outbox-lock.server.ts.
  */
 
+import { env } from "~/lib/env.server";
 import {
   classifyError,
   ErrorCategory,
@@ -285,6 +286,30 @@ export async function processOutboxEvents(): Promise<{
 export function startOutboxWorker() {
   logInfo("Starting outbox worker", { pollInterval: POLL_INTERVAL_MS });
   let isProcessing = false;
+  let isVerifyingRelationships = false;
+
+  function tickRelationshipEvidence() {
+    if (
+      isVerifyingRelationships ||
+      !env.NOSTRMASH_RELATIONSHIP_WITNESS_TOKEN?.trim()
+    )
+      return;
+    isVerifyingRelationships = true;
+    void (async () => {
+      try {
+        const { processOneGiveawayRelationshipJob } =
+          await import("~/features/giveaway/giveaway-relationship-work.server");
+        await processOneGiveawayRelationshipJob();
+      } catch (error) {
+        logError(error instanceof Error ? error : new Error(String(error)), {
+          message: "Error processing a background relationship checkpoint",
+        });
+      } finally {
+        isVerifyingRelationships = false;
+      }
+    })();
+  }
+  tickRelationshipEvidence();
 
   void (async () => {
     isProcessing = true;
@@ -300,6 +325,7 @@ export function startOutboxWorker() {
   })();
 
   const interval = setInterval(() => {
+    tickRelationshipEvidence();
     if (isProcessing) {
       return;
     }

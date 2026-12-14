@@ -700,6 +700,50 @@ describe("broadcast campaign actions", () => {
       expect(prismaMock.broadcastRecipient.update).not.toHaveBeenCalled();
     });
 
+    it("rejects a signed event ID reused across two eligible recipient rows", async () => {
+      prismaMock.broadcastCampaign.findFirst.mockResolvedValue(
+        pendingCampaign({
+          recipients: [
+            {
+              id: "rec-1",
+              campaignId: "camp-1",
+              recipientPubkey: HEX_A,
+              status: BroadcastRecipientStatus.PENDING,
+            },
+            {
+              id: "rec-2",
+              campaignId: "camp-1",
+              recipientPubkey: HEX_B,
+              status: BroadcastRecipientStatus.PENDING,
+            },
+          ],
+        })
+      );
+      const first = signedPayload("rec-1", HEX_A);
+      const second = signedPayload("rec-2", HEX_B);
+      const error = await captureBroadcastActionError(
+        finalizeBroadcastCampaign("user-1", SENDER, {
+          campaignId: "camp-1",
+          recipients: [
+            first,
+            {
+              ...second,
+              signedEvent: {
+                ...second.signedEvent,
+                id: first.signedEvent.id.toUpperCase(),
+              },
+            },
+          ],
+        })
+      );
+      expect(error).toMatchObject({
+        code: "VALIDATION",
+        message: "Each recipient must have a distinct signed event",
+      });
+      expect(prismaMock.broadcastRecipient.update).not.toHaveBeenCalled();
+      expect(queue.enqueueBroadcastRecipientJob).not.toHaveBeenCalled();
+    });
+
     it("queues staggered recipients under the daily and concurrency caps", async () => {
       const random = vi.spyOn(Math, "random").mockReturnValue(0);
       try {

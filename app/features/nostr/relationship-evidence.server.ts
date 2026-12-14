@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { nostrmashRequest } from "~/features/nostrmash/api.server";
+import { env } from "~/lib/env.server";
 import { logWarning } from "~/lib/error-logger.server";
 
 const pubkey = z.string().regex(/^[0-9a-f]{64}$/);
@@ -51,7 +52,12 @@ export type RelationshipIssue =
         | "backend_configuration"
         | "verification_incomplete"
         | "backend_unavailable"
-        | "invalid_owner";
+        | "invalid_owner"
+        | "checkpoint_background"
+        | "checkpoint_progress"
+        | "checkpoint_expired"
+        | "checkpoint_retry_limit"
+        | "checkpoint_conflict";
     };
 
 function backendIssue(status: number | undefined): RelationshipIssue {
@@ -177,6 +183,24 @@ export class RelationshipEvidencePending extends Error {
         message =
           "This attempt could not verify the full audience within the decision time limit. Narrow the scope or ask your operator to investigate before finalizing.";
         break;
+      case "checkpoint_background":
+        message = `Verified relationship evidence for ${(evaluatedCount ?? 0) - (unknownCount ?? 0)} of ${evaluatedCount ?? 0} accounts. Verification continues in the background. Refresh and retry the preview or lock when it is ready.`;
+        break;
+      case "checkpoint_progress":
+        message = `Verified relationship evidence for ${(evaluatedCount ?? 0) - (unknownCount ?? 0)} of ${evaluatedCount ?? 0} accounts. Retry to continue from this checkpoint.`;
+        break;
+      case "checkpoint_retry_limit":
+        message =
+          "The background check used its full retry budget and some local relationships remain unknown. Narrow the giveaway scope or wait for the attempt to expire before starting again.";
+        break;
+      case "checkpoint_expired":
+        message =
+          "This eligibility check expired. Retry to start a new check, or narrow the scope if local evidence is still missing.";
+        break;
+      case "checkpoint_conflict":
+        message =
+          "The giveaway changed during eligibility verification. Refresh the giveaway and retry.";
+        break;
       case "backend_unavailable":
         message =
           "The relationship service is temporarily unavailable. Retry before finalizing.";
@@ -189,6 +213,93 @@ export class RelationshipEvidencePending extends Error {
     super(message);
     this.name = "RelationshipEvidencePending";
   }
+}
+
+const definitiveWitness = pair.extend({
+  source_event_id: pubkey,
+  status: z.enum(["present", "absent"]),
+});
+export type FollowWitness = z.infer<typeof definitiveWitness>;
+export const MAX_DURABLE_FOLLOW_PAIRS = 4_000;
+export const MAX_DURABLE_FOLLOW_STEP = 200;
+
+export function durableFollowVerificationEnabled() {
+  return Boolean(env.NOSTRMASH_RELATIONSHIP_WITNESS_TOKEN?.trim());
+}
+
+/** Preserve every definitive result from a bounded step, even if another batch
+ * failed or the decision budget elapsed. Unknown verdicts never become witnesses. */
+export async function readFollowWitnessStep(pairs: Pair[], deadline: number) {
+  if (pairs.length > MAX_DURABLE_FOLLOW_STEP)
+    throw new Error(
+      "Too many directed pairs for one durable relationship step"
+    );
+  const { found, issue } = await readEvidence(pairs, deadline);
+  const witnesses = pairs.flatMap((p) => {
+    const item = definitiveWitness.safeParse(found.get(pairKey(p)));
+    return item.success ? [item.data] : [];
+  });
+  return { witnesses, issue };
+}
+
+const witnessValidation = z.object({
+  checked: z.int().positive(),
+  as_of: z.iso.datetime({ offset: true }),
+  mismatches: z
+    .array(z.object({ index: z.int().nonnegative() }))
+    .max(MAX_DURABLE_FOLLOW_PAIRS),
+});
+
+export async function revalidateFollowWitnesses(
+  witnesses: readonly FollowWitness[],
+  deadline: number
+) {
+  const token = env.NOSTRMASH_RELATIONSHIP_WITNESS_TOKEN?.trim();
+  if (!token)
+    throw new RelationshipEvidencePending(undefined, undefined, {
+      reason: "unsupported_backend",
+    });
+  if (witnesses.length < 1 || witnesses.length > MAX_DURABLE_FOLLOW_PAIRS)
+    throw new Error(
+      "Expected a bounded nonempty set of relationship witnesses"
+    );
+  const startedAt = performance.now();
+  const remaining = Math.floor(deadline - startedAt);
+  if (remaining < 1)
+    throw new RelationshipEvidencePending(undefined, undefined, {
+      reason: "verification_incomplete",
+    });
+  const result = await nostrmashRequest(
+    "/api/v1/relationships/witnesses/revalidate",
+    {
+      method: "POST",
+      body: JSON.stringify({ witnesses }),
+      timeoutMs: Math.min(READ_TIMEOUT_MS, remaining),
+      serviceToken: token,
+    }
+  );
+  if (result?.status !== 200)
+    throw new RelationshipEvidencePending(
+      witnesses.length,
+      witnesses.length,
+      backendIssue(result?.status)
+    );
+  const parsed = witnessValidation.safeParse(result.body);
+  if (
+    !parsed.success ||
+    parsed.data.checked !== witnesses.length ||
+    parsed.data.mismatches.some(({ index }) => index >= witnesses.length) ||
+    new Set(parsed.data.mismatches.map(({ index }) => index)).size !==
+      parsed.data.mismatches.length
+  )
+    throw new RelationshipEvidencePending(witnesses.length, witnesses.length, {
+      reason: "verification_incomplete",
+    });
+  return {
+    asOf: parsed.data.as_of,
+    startedAt,
+    invalidIndices: parsed.data.mismatches.map(({ index }) => index),
+  };
 }
 
 /** Read decisions for explicit candidates against an owner. Old current lists

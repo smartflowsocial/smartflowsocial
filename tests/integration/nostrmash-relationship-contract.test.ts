@@ -5,13 +5,22 @@ const localURL = vi.hoisted(
 );
 vi.mock(import("~/lib/env.server"), async (importOriginal) => {
   const { env } = await importOriginal();
-  return { env: { ...env, NOSTRMASH_BASE_URL: localURL } };
+  return {
+    env: {
+      ...env,
+      NOSTRMASH_BASE_URL: localURL,
+      NOSTRMASH_RELATIONSHIP_WITNESS_TOKEN:
+        process.env["SFS_NOSTRMASH_RELATIONSHIP_TEST_WITNESS_TOKEN"],
+    },
+  };
 });
 
 import { resolveAudiencePubkeys } from "~/features/broadcast/broadcast-resolve.server";
 import {
   checkAudienceMembership,
   readLocalAudienceRoster,
+  readFollowWitnessStep,
+  revalidateFollowWitnesses,
 } from "~/features/nostr/relationship-evidence.server";
 
 const organizer = "1".repeat(64);
@@ -57,6 +66,29 @@ describe.runIf(!!localURL && new URL(localURL).hostname === "127.0.0.1")(
         graphFetchFailed: true,
       });
     });
+
+    it.runIf(
+      Boolean(process.env["SFS_NOSTRMASH_RELATIONSHIP_TEST_WITNESS_TOKEN"])
+    )(
+      "round trips signed present and absent evidence over the dedicated witness API",
+      async () => {
+        const deadline = performance.now() + 8000;
+        const { witnesses } = await readFollowWitnessStep(
+          [incoming, empty, missing].map((candidate) => ({
+            follower_pubkey: candidate,
+            followed_pubkey: organizer,
+          })),
+          deadline
+        );
+        expect(witnesses.map(({ status }) => status)).toEqual([
+          "present",
+          "absent",
+        ]);
+        const validated = await revalidateFollowWitnesses(witnesses, deadline);
+        expect(Number.isFinite(Date.parse(validated.asOf))).toBe(true);
+        expect(validated.invalidIndices).toEqual([]);
+      }
+    );
 
     it("enumerates only reciprocal members in the bounded local mutual snapshot", async () => {
       await expect(

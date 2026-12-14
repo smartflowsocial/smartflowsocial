@@ -10,8 +10,11 @@ import {
 } from "./giveaway-actions-eligibility.server";
 import { ERROR_GIVEAWAY_NOT_FOUND } from "./giveaway-actions-shared.server";
 import { appendGiveawayActivityLog } from "./giveaway-activity-log.server";
-import { updateGiveaway as updateGiveawayRow } from "./repositories/giveaway-actions-data.server";
+import { updateGiveawayIfUnchanged } from "./repositories/giveaway-actions-data.server";
 import type { GiveawayWinnerEntry } from "./types";
+
+const PREVIEW_CHANGED =
+  "The giveaway changed during preview. Refresh and retry.";
 
 async function readPreviewParticipants(userId: string, giveaway: Giveaway) {
   try {
@@ -34,7 +37,7 @@ export async function previewGiveaway(
   const participants = await readPreviewParticipants(userId, g);
   if (participants instanceof RelationshipEvidencePending)
     return { winners: [], error: participants.message };
-  const { relatedEvents } = participants;
+  const { relatedEvents, decision } = participants;
   const winners = runSelectionForGiveaway(g, relatedEvents);
 
   const eligibleAccountCount = eligibleAccountCountForPreviewMeta(
@@ -47,10 +50,10 @@ export async function previewGiveaway(
     computedAt: new Date().toISOString(),
     selectionMode: g.selectionMode,
     filters: g.filters ?? null,
-    ...giveawayRelationshipPreview(g, relatedEvents),
+    ...giveawayRelationshipPreview(g, relatedEvents, decision),
   };
 
-  await updateGiveawayRow(giveawayId, {
+  const saved = await updateGiveawayIfUnchanged(g, {
     status: "PREVIEWED",
     winnerSnapshot: winners as unknown as Prisma.InputJsonValue,
     lastPreviewMeta: lastPreviewMeta,
@@ -60,6 +63,11 @@ export async function previewGiveaway(
     }),
   });
 
+  if (!saved)
+    return {
+      winners: [],
+      error: PREVIEW_CHANGED,
+    };
   return { winners };
 }
 
@@ -75,7 +83,7 @@ export async function rerollGiveaway(
   const participants = await readPreviewParticipants(userId, g);
   if (participants instanceof RelationshipEvidencePending)
     return { winners: [], error: participants.message };
-  const { relatedEvents } = participants;
+  const { relatedEvents, decision } = participants;
   const winners = runSelectionForGiveaway(g, relatedEvents);
 
   const eligibleAccountCount = eligibleAccountCountForPreviewMeta(
@@ -88,10 +96,10 @@ export async function rerollGiveaway(
     computedAt: new Date().toISOString(),
     selectionMode: g.selectionMode,
     filters: g.filters ?? null,
-    ...giveawayRelationshipPreview(g, relatedEvents),
+    ...giveawayRelationshipPreview(g, relatedEvents, decision),
   };
 
-  await updateGiveawayRow(giveawayId, {
+  const saved = await updateGiveawayIfUnchanged(g, {
     winnerSnapshot: winners as unknown as Prisma.InputJsonValue,
     lastPreviewMeta: lastPreviewMeta,
     rerollCount: { increment: 1 },
@@ -100,6 +108,11 @@ export async function rerollGiveaway(
     }),
   });
 
+  if (!saved)
+    return {
+      winners: [],
+      error: PREVIEW_CHANGED,
+    };
   return { winners };
 }
 
@@ -121,7 +134,7 @@ export async function excludeWinnerAndRedraw(
   const participants = await readPreviewParticipants(userId, g);
   if (participants instanceof RelationshipEvidencePending)
     return { winners: [], error: participants.message };
-  const { relatedEvents } = participants;
+  const { relatedEvents, decision } = participants;
   const keepWinnerKeys = new Set(without.map((w) => w.pubkey));
   const eligibleEvents = relatedEvents.filter(
     (e) => !keepWinnerKeys.has(e.pubkey)
@@ -140,10 +153,10 @@ export async function excludeWinnerAndRedraw(
     computedAt: new Date().toISOString(),
     selectionMode: g.selectionMode,
     filters: g.filters ?? null,
-    ...giveawayRelationshipPreview(g, relatedEvents),
+    ...giveawayRelationshipPreview(g, relatedEvents, decision),
   };
 
-  await updateGiveawayRow(giveawayId, {
+  const saved = await updateGiveawayIfUnchanged(g, {
     winnerSnapshot: updated as unknown as Prisma.InputJsonValue,
     lastPreviewMeta: lastPreviewMeta,
     excludedPubkeys: excludedHistory,
@@ -153,5 +166,10 @@ export async function excludeWinnerAndRedraw(
     }),
   });
 
+  if (!saved)
+    return {
+      winners: current,
+      error: PREVIEW_CHANGED,
+    };
   return { winners: updated };
 }

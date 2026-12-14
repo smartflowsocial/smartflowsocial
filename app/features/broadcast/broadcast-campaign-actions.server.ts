@@ -128,6 +128,7 @@ function validateSignedRecipientBatch(
     );
   }
   const remaining = new Map(pending.map((row) => [row.id, row]));
+  const signedEventIds = new Set<string>();
   return batches.map((batch) => {
     const row = remaining.get(batch.recipientId);
     if (row?.campaignId !== campaignId) {
@@ -138,6 +139,14 @@ function validateSignedRecipientBatch(
     if (!toSignedEventShape(ev)) {
       throw new BroadcastActionError("Invalid signedEvent shape", "VALIDATION");
     }
+    const signedEventId = ev.id.toLowerCase();
+    if (signedEventIds.has(signedEventId)) {
+      throw new BroadcastActionError(
+        "Each recipient must have a distinct signed event",
+        "VALIDATION"
+      );
+    }
+    signedEventIds.add(signedEventId);
     if (ev.pubkey.toLowerCase() !== sessionPubkeyHex.toLowerCase()) {
       throw new BroadcastActionError("Signed event pubkey mismatch", "PUBKEY");
     }

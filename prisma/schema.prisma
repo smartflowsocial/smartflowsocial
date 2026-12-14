@@ -684,6 +684,8 @@ model Giveaway {
   payoutAutoRunSpendCapSats Int?
   /** Fairness/preview audit: pool size, filters, timestamps (updated on preview/reroll) */
   lastPreviewMeta    Json?
+  // Private, TTL-bounded relationship checkpoint. Read only via the eligibility repository.
+  relationshipCheckpoint Json? @ignore
   rerollCount        Int                  @default(0)
   /** Append-only log: { at, type, payload? }[] */
   activityLog        Json?

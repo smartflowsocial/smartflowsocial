@@ -50,6 +50,7 @@ interface EnvConfig {
   /** Sent as Bearer token only when the deployment requires one. */
   NOSTRMASH_API_TOKEN?: string;
   NOSTRMASH_CREATOR_ANALYTICS_TOKEN?: string;
+  NOSTRMASH_RELATIONSHIP_WITNESS_TOKEN?: string;
   /** Capture the additive local-audience-v1 history. Disabled by default. */
   ANALYTICS_VERSIONED_AUDIENCE_ENABLED?: string;
   /** UTC days of local-audience-v1 history to retain. Unset or 0 disables expiry. */
@@ -329,6 +330,7 @@ function addOptionalConfig(config: EnvConfig): void {
     "NOSTR_READ_TIMEOUT_MS",
     "NOSTRMASH_API_TOKEN",
     "NOSTRMASH_CREATOR_ANALYTICS_TOKEN",
+    "NOSTRMASH_RELATIONSHIP_WITNESS_TOKEN",
     "ANALYTICS_VERSIONED_AUDIENCE_ENABLED",
     "ANALYTICS_VERSIONED_AUDIENCE_RETENTION_DAYS",
     "POST_ANALYTICS_INTERVAL_MINUTES",
