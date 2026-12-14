@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { pruneVersionedAudienceHistory } from "~/features/analytics/audience-retention.server";
 import { pruneMobileVitals } from "~/features/analytics/data/analytics-quality.server";
 import { listTrackedContentPreviews } from "~/features/analytics/data/content-catalog.server";
 import { captureFollowerActivitySnapshot } from "~/features/analytics/data/follower-activity-archive.server";
@@ -41,6 +42,9 @@ import {
 import { nostrmashRequest } from "~/features/nostrmash/api.server";
 import { isSubscriptionActiveForGating } from "~/features/payments";
 
+vi.mock("~/features/analytics/audience-retention.server", () => ({
+  pruneVersionedAudienceHistory: vi.fn(),
+}));
 vi.mock("~/features/analytics/audience-history.server", () => ({
   captureFollowerObservation: vi.fn(),
 }));
@@ -600,6 +604,7 @@ describe("retained analytics release paths", () => {
   it("expires mobile buckets alongside the weekly Analytics retention job", async () => {
     await pruneAnalyticsHistory(now);
     expect(pruneMobileVitals).toHaveBeenCalledExactlyOnceWith(now);
+    expect(pruneVersionedAudienceHistory).toHaveBeenCalledExactlyOnceWith(now);
     expect(pruneWeeklyAnalyticsHistory).toHaveBeenCalledOnce();
   });
 
