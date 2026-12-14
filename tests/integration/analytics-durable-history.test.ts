@@ -204,6 +204,16 @@ describe.skipIf(
       expect(file).toContain('"type":"publishing"');
       expect(file.match(/"type":"correction"/g)).toHaveLength(2);
       expect(file.match(/"type":"followers"/g)).toHaveLength(251);
+      const header = JSON.parse(file.split("\n")[0] ?? "{}") as {
+        metricDefinitions?: Record<string, unknown>;
+      };
+      expect(header.metricDefinitions?.["followers"]).toEqual({
+        source: "nostrmash",
+        definition: "legacy-indexed-follower-count",
+        version: 1,
+        coverage: "locally_indexed",
+        observedAtField: "checkedAt",
+      });
       expect(file).not.toContain('"sats":"99"');
       expect(file).not.toContain('"target_id"');
 

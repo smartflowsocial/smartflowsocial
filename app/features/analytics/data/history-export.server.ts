@@ -35,6 +35,15 @@ async function* exportHistory(userId: string) {
     type: "smartflowsocial.analytics",
     version: 1,
     exportedAt: new Date().toISOString(),
+    metricDefinitions: {
+      followers: {
+        source: "nostrmash",
+        definition: "legacy-indexed-follower-count",
+        version: 1,
+        coverage: "locally_indexed",
+        observedAtField: "checkedAt",
+      },
+    },
   };
   const page = {
     where: { userId },
