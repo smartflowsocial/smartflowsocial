@@ -41,4 +41,20 @@ describe("creator analytics deployment capability", () => {
       coverage: "unknown",
     });
   });
+
+  it("keeps an unknown contract version separate from unavailable transport", async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ version: 2, features: {} }))
+      .mockRejectedValueOnce(new Error("fixture transport failure"));
+    vi.stubGlobal("fetch", fetch);
+    await expect(readCreatorDeploymentCapability()).resolves.toEqual({
+      support: "unknown",
+      coverage: "unknown",
+    });
+    await expect(readCreatorDeploymentCapability()).resolves.toEqual({
+      support: "temporarily_unavailable",
+      coverage: "unknown",
+    });
+  });
 });
