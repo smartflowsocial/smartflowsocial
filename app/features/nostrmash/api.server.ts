@@ -151,6 +151,7 @@ export async function nostrmashRequest(
     body?: string;
     timeoutMs: number;
     serviceToken?: string;
+    readErrorStatusOnly?: boolean;
   }
 ): Promise<{ status: number; body: unknown } | null> {
   const base = nostrmashBaseUrl();
@@ -166,6 +167,10 @@ export async function nostrmashRequest(
         ...(init.body ? { "Content-Type": "application/json" } : {}),
       },
     });
+    if (init.readErrorStatusOnly && !response.ok) {
+      await response.body?.cancel();
+      return { status: response.status, body: null };
+    }
     const text = await response.text();
     if (text.length > MAX_BODY_CHARS) return null;
     let body: unknown = null;

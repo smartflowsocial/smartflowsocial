@@ -22,6 +22,7 @@ import {
 import { getAdminAnalyticsPageData } from "~/features/admin/repositories/admin-analytics-queries.server";
 import { readAnalyticsQuality } from "~/features/analytics/data/analytics-quality.server";
 import { requireUser } from "~/features/auth/auth.server";
+import { readCreatorDeploymentCapability } from "~/features/nostrmash/deployment-capability.server";
 import { isReferralAdmin } from "~/features/referral/referral-admin.server";
 import { useFormattedDate } from "~/lib/hooks/useFormattedDate";
 
@@ -38,6 +39,7 @@ export async function loader({ request, url }: LoaderFunctionArgs) {
   return {
     analytics: getAdminAnalyticsPageData(preset),
     creatorQuality: readAnalyticsQuality(),
+    creatorCapability: readCreatorDeploymentCapability(),
   };
 }
 
@@ -199,6 +201,7 @@ type AdminAnalyticsLoaderResult =
   | {
       analytics: Promise<Awaited<ReturnType<typeof getAdminAnalyticsPageData>>>;
       creatorQuality: ReturnType<typeof readAnalyticsQuality>;
+      creatorCapability: ReturnType<typeof readCreatorDeploymentCapability>;
     };
 
 export default function AdminAnalyticsPage() {
@@ -219,6 +222,7 @@ export default function AdminAnalyticsPage() {
           <AdminAnalyticsPageLoaded
             data={loaded}
             creatorQuality={raw.creatorQuality}
+            creatorCapability={raw.creatorCapability}
           />
         )}
       </Await>
@@ -229,9 +233,11 @@ export default function AdminAnalyticsPage() {
 function AdminAnalyticsPageLoaded({
   data: d,
   creatorQuality,
+  creatorCapability,
 }: {
   data: Awaited<ReturnType<typeof getAdminAnalyticsPageData>>;
   creatorQuality: ReturnType<typeof readAnalyticsQuality>;
+  creatorCapability: ReturnType<typeof readCreatorDeploymentCapability>;
 }) {
   const { formatDate, dateLocale } = useFormattedDate();
   const { unit, formatSats } = useAdminCurrency();
@@ -270,6 +276,23 @@ function AdminAnalyticsPageLoaded({
           id="creator-analytics-quality"
           title="Creator Analytics quality"
         >
+          <Suspense fallback={null}>
+            <Await resolve={creatorCapability}>
+              {({
+                support,
+                coverage,
+              }: Awaited<
+                ReturnType<typeof readCreatorDeploymentCapability>
+              >) => (
+                <p className="text-text-secondary mb-3 text-sm">
+                  NostrMash analytics · {capabilitySupportLabel[support]}
+                  {support === "supported"
+                    ? ` · ${capabilityCoverageLabel[coverage]}`
+                    : null}
+                </p>
+              )}
+            </Await>
+          </Suspense>
           <Suspense
             fallback={
               <p className="text-text-secondary text-sm">
@@ -612,3 +635,18 @@ function AdminAnalyticsPageLoaded({
     </div>
   );
 }
+
+const capabilitySupportLabel = {
+  supported: "Supported",
+  temporarily_unavailable: "Temporarily unavailable",
+  unsupported: "Unsupported by this deployment",
+  unknown: "Deployment capability unknown",
+};
+
+const capabilityCoverageLabel = {
+  available: "Coverage confirmed",
+  partial: "Partial coverage",
+  unknown: "Historical coverage unknown",
+  outside_retained_window: "Outside retained history",
+  empty: "Empty for the reported coverage",
+};
