@@ -11,6 +11,7 @@ describe("creator analytics deployment capability", () => {
     ["supported", "outside_retained_window"],
     ["supported", "empty"],
     ["unsupported", "unknown"],
+    ["temporarily_unavailable", "unknown"],
   ])("keeps the explicit %s / %s outcome", async (support, coverage) => {
     const fetch = vi.fn().mockResolvedValue(
       Response.json({
@@ -34,7 +35,7 @@ describe("creator analytics deployment capability", () => {
   ])("separates status %s from empty coverage", async (status, support) => {
     vi.stubGlobal(
       "fetch",
-      vi.fn().mockResolvedValue(new Response("", { status }))
+      vi.fn().mockResolvedValue(new Response("Upstream response", { status }))
     );
     await expect(readCreatorDeploymentCapability()).resolves.toEqual({
       support,

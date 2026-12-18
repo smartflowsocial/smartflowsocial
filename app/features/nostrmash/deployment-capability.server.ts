@@ -26,6 +26,7 @@ const capabilityResponse = z.object({
 export async function readCreatorDeploymentCapability() {
   const response = await nostrmashRequest("/api/v1/capabilities", {
     timeoutMs: 1500,
+    readErrorStatusOnly: true,
   });
   if (!response || response.status === 429 || response.status >= 500) {
     return { support: "temporarily_unavailable", coverage: "unknown" } as const;
