@@ -8,9 +8,8 @@ const prismaMock = vi.hoisted(() => ({
 }));
 
 const graph = vi.hoisted(() => ({
-  getFollowedPubkeysGraph: vi.fn(),
-  getFollowerPubkeysGraph: vi.fn(),
-  getMutualPubkeysGraph: vi.fn(),
+  checkAudienceMembership: vi.fn(),
+  readLocalAudienceRoster: vi.fn(),
 }));
 
 const users = vi.hoisted(() => ({
@@ -26,7 +25,13 @@ const logs = vi.hoisted(() => ({
 }));
 
 vi.mock("~/lib/prisma.server", () => ({ prisma: prismaMock }));
-vi.mock("~/features/nostr/social-graph.server", () => graph);
+vi.mock(
+  import("~/features/nostr/relationship-evidence.server"),
+  async (importOriginal) => ({
+    ...(await importOriginal()),
+    ...graph,
+  })
+);
 vi.mock("~/features/user", () => users);
 vi.mock("~/features/cache/primalCache.server", () => cache);
 vi.mock("~/lib/error-logger.server", () => logs);
@@ -48,23 +53,37 @@ function defaultName(hex: string): string {
   return `${hex.slice(0, 8)}…`;
 }
 
+function outcome(
+  candidates: string[],
+  present: string[],
+  unavailable: boolean
+) {
+  return unavailable
+    ? { present: [], absent: [], unknown: candidates }
+    : {
+        present: candidates.filter((key) => present.includes(key)),
+        absent: candidates.filter((key) => !present.includes(key)),
+        unknown: [],
+      };
+}
+
 describe("getBroadcastEligiblePoolPubkeys", () => {
   beforeEach(() => {
     users.getUserById.mockReset();
-    graph.getFollowerPubkeysGraph.mockReset();
-    graph.getMutualPubkeysGraph.mockReset();
+    graph.checkAudienceMembership.mockReset();
+    graph.readLocalAudienceRoster.mockReset();
   });
 
   it("fails closed when the user has no usable pubkey", async () => {
     users.getUserById.mockResolvedValueOnce(null);
     await expect(
       getBroadcastEligiblePoolPubkeys("user-1", "followers")
-    ).resolves.toEqual({ pubkeys: [], fetchFailed: true });
+    ).resolves.toEqual({ pubkeys: [], fetchFailed: true, complete: false });
 
     users.getUserById.mockResolvedValueOnce({ id: "user-1", npub: "" });
     await expect(
       getBroadcastEligiblePoolPubkeys("user-1", "mutuals")
-    ).resolves.toEqual({ pubkeys: [], fetchFailed: true });
+    ).resolves.toEqual({ pubkeys: [], fetchFailed: true, complete: false });
 
     users.getUserById.mockResolvedValueOnce({
       id: "user-1",
@@ -72,32 +91,48 @@ describe("getBroadcastEligiblePoolPubkeys", () => {
     });
     await expect(
       getBroadcastEligiblePoolPubkeys("user-1", "followers")
-    ).resolves.toEqual({ pubkeys: [], fetchFailed: true });
-    expect(graph.getFollowerPubkeysGraph).not.toHaveBeenCalled();
+    ).resolves.toEqual({ pubkeys: [], fetchFailed: true, complete: false });
+    expect(graph.checkAudienceMembership).not.toHaveBeenCalled();
   });
 
   it("loads followers from a hex npub and mutuals from a bech32 npub", async () => {
     users.getUserById.mockResolvedValueOnce({ id: "user-1", npub: HEX_A });
-    graph.getFollowerPubkeysGraph.mockResolvedValue({
+    graph.readLocalAudienceRoster.mockResolvedValue({
       pubkeys: [HEX_B],
-      fetchFailed: false,
+      complete: true,
     });
 
     await expect(
       getBroadcastEligiblePoolPubkeys("user-1", "followers")
-    ).resolves.toEqual({ pubkeys: [HEX_B], fetchFailed: false });
-    expect(graph.getFollowerPubkeysGraph).toHaveBeenCalledWith(HEX_A);
+    ).resolves.toEqual({
+      pubkeys: [HEX_B],
+      fetchFailed: false,
+      complete: true,
+    });
+    expect(graph.readLocalAudienceRoster).toHaveBeenCalledWith(
+      HEX_A,
+      "followers",
+      "preview"
+    );
 
     const npub = nip19.npubEncode(HEX_B);
     users.getUserById.mockResolvedValueOnce({ id: "user-1", npub });
-    graph.getMutualPubkeysGraph.mockResolvedValue({
+    graph.readLocalAudienceRoster.mockResolvedValue({
       pubkeys: [HEX_A],
-      fetchFailed: true,
+      complete: false,
     });
     await expect(
       getBroadcastEligiblePoolPubkeys("user-1", "mutuals")
-    ).resolves.toEqual({ pubkeys: [HEX_A], fetchFailed: true });
-    expect(graph.getMutualPubkeysGraph).toHaveBeenCalledWith(HEX_B);
+    ).resolves.toEqual({
+      pubkeys: [HEX_A],
+      fetchFailed: false,
+      complete: false,
+    });
+    expect(graph.readLocalAudienceRoster).toHaveBeenCalledWith(
+      HEX_B,
+      "mutuals",
+      "preview"
+    );
   });
 });
 
@@ -303,9 +338,8 @@ describe("expandSavedAudienceEligiblePubkeys", () => {
   beforeEach(() => {
     prismaMock.broadcastSavedAudience.findFirst.mockReset();
     users.getUserById.mockReset();
-    graph.getFollowerPubkeysGraph.mockReset();
-    graph.getMutualPubkeysGraph.mockReset();
-    graph.getFollowedPubkeysGraph.mockReset();
+    graph.checkAudienceMembership.mockReset();
+    graph.readLocalAudienceRoster.mockReset();
   });
 
   it("returns not found without loading the user", async () => {
@@ -337,7 +371,7 @@ describe("expandSavedAudienceEligiblePubkeys", () => {
     await expect(
       expandSavedAudienceEligiblePubkeys("user-1", "aud-1")
     ).resolves.toEqual({ pubkeys: [], fetchFailed: true });
-    expect(graph.getFollowerPubkeysGraph).not.toHaveBeenCalled();
+    expect(graph.checkAudienceMembership).not.toHaveBeenCalled();
   });
 
   it("expands custom and mutual audiences and ignores removed types", async () => {
@@ -347,42 +381,60 @@ describe("expandSavedAudienceEligiblePubkeys", () => {
       audienceType: "CUSTOM",
       customNpubLines: [HEX_B, "nope"],
     });
-    graph.getFollowerPubkeysGraph.mockResolvedValueOnce({
-      pubkeys: [HEX_B],
-      fetchFailed: false,
-    });
+    graph.checkAudienceMembership.mockImplementationOnce(
+      async (_owner: string, candidates: string[]) =>
+        outcome(candidates, [HEX_B], false)
+    );
 
     await expect(
       expandSavedAudienceEligiblePubkeys("user-1", "aud-1")
     ).resolves.toEqual({ pubkeys: [HEX_B], fetchFailed: false });
-    expect(graph.getFollowerPubkeysGraph).toHaveBeenCalledWith(HEX_A);
+    expect(graph.checkAudienceMembership).toHaveBeenCalledWith(
+      HEX_A,
+      [HEX_B],
+      "incoming"
+    );
 
     prismaMock.broadcastSavedAudience.findFirst.mockResolvedValueOnce({
       id: "aud-1",
       audienceType: "CUSTOM",
       customNpubLines: [HEX_B],
     });
-    graph.getFollowerPubkeysGraph.mockResolvedValueOnce({
-      pubkeys: [],
-      fetchFailed: true,
-    });
+    graph.checkAudienceMembership.mockImplementationOnce(
+      async (_owner: string, candidates: string[]) =>
+        outcome(candidates, [], true)
+    );
     await expect(
       expandSavedAudienceEligiblePubkeys("user-1", "aud-1")
-    ).resolves.toEqual({ pubkeys: [], fetchFailed: true });
+    ).resolves.toEqual({
+      pubkeys: [],
+      fetchFailed: true,
+      verificationMessage:
+        "Relationship evidence is pending for 1 of 1 accounts. Retry before finalizing.",
+    });
 
     prismaMock.broadcastSavedAudience.findFirst.mockResolvedValueOnce({
       id: "aud-1",
       audienceType: "MUTUALS",
       customNpubLines: [],
     });
-    graph.getMutualPubkeysGraph.mockResolvedValueOnce({
+    graph.readLocalAudienceRoster.mockResolvedValueOnce({
       pubkeys: [HEX_B],
-      fetchFailed: false,
+      complete: true,
+    });
+    graph.checkAudienceMembership.mockResolvedValueOnce({
+      present: [HEX_B],
+      absent: [],
+      unknown: [],
     });
     await expect(
       expandSavedAudienceEligiblePubkeys("user-1", "aud-1")
     ).resolves.toEqual({ pubkeys: [HEX_B], fetchFailed: false });
-    expect(graph.getMutualPubkeysGraph).toHaveBeenCalledWith(HEX_A);
+    expect(graph.readLocalAudienceRoster).toHaveBeenCalledWith(
+      HEX_A,
+      "mutuals",
+      "snapshot"
+    );
 
     prismaMock.broadcastSavedAudience.findFirst.mockResolvedValueOnce({
       id: "aud-1",
@@ -392,6 +444,6 @@ describe("expandSavedAudienceEligiblePubkeys", () => {
     await expect(
       expandSavedAudienceEligiblePubkeys("user-1", "aud-1")
     ).resolves.toEqual({ pubkeys: [], fetchFailed: false });
-    expect(graph.getFollowedPubkeysGraph).not.toHaveBeenCalled();
+    expect(graph.readLocalAudienceRoster).toHaveBeenCalledTimes(1);
   });
 });

@@ -1,6 +1,7 @@
 import {
   BroadcastCampaignStatus,
   BroadcastRecipientStatus,
+  type BroadcastCampaign,
   type Prisma,
 } from "@prisma/client";
 
@@ -9,6 +10,10 @@ import {
   applySuppressionAndSelf,
   resolveAudiencePubkeys,
 } from "~/features/broadcast/broadcast-resolve.server";
+import {
+  durableFollowVerificationEnabled,
+  RelationshipEvidencePending,
+} from "~/features/nostr/relationship-evidence.server";
 import { exceedsCap } from "~/features/payments/entitlements/deployment-mode";
 import { getUserById } from "~/features/user";
 import { prisma } from "~/lib/prisma.server";
@@ -20,6 +25,8 @@ import {
   MSG_CAMPAIGN_NOT_FOUND,
   MSG_FOLLOWERS_AUDIENCE_REMOVED,
 } from "./broadcast-actions-shared.server";
+import { verifyCustomBroadcastAudience } from "./broadcast-audience-checkpoint.server";
+import { verifyMutualBroadcastAudience } from "./broadcast-mutual-checkpoint.server";
 
 export async function resolveRecipientsForCampaign(
   userId: string,
@@ -61,9 +68,92 @@ export async function resolveRecipientsForCampaign(
     throw new BroadcastActionError("Invalid account pubkey", "USER");
   }
 
+  const {
+    included,
+    suppressedCount,
+    invalidCustom,
+    excludedNonFollowers,
+    excludedRecentMessaged,
+    excludedPriorBroadcast,
+  } = await readCampaignRecipientSelection(campaign, senderHex);
+
+  if (exceedsCap(included.length, limits.maxRecipientsPerCampaign)) {
+    throw new BroadcastActionError(
+      `Too many recipients (max ${String(limits.maxRecipientsPerCampaign)})`,
+      "LIMIT"
+    );
+  }
+
+  await prisma.$transaction(async (tx) => {
+    const updated = await tx.broadcastCampaign.updateMany({
+      where: {
+        id: campaign.id,
+        userId: campaign.userId,
+        status: campaign.status,
+        updatedAt: campaign.updatedAt,
+      },
+      data: {
+        totalRecipients: included.length,
+        suppressedCount,
+        skippedCount: 0,
+        failedCount: 0,
+        sentCount: 0,
+        queuedCount: 0,
+        status:
+          included.length > 0
+            ? BroadcastCampaignStatus.AWAITING_SIGNATURE
+            : BroadcastCampaignStatus.DRAFT,
+      },
+    });
+    if (updated.count !== 1) {
+      throw new BroadcastActionError(
+        "The draft changed while checking the audience. Refresh the draft and resolve the recipients again.",
+        "GRAPH_CACHE"
+      );
+    }
+    await tx.broadcastRecipient.deleteMany({ where: { campaignId } });
+    const data: Prisma.BroadcastRecipientCreateManyInput[] = included.map(
+      (recipientPubkey) => ({
+        campaignId,
+        recipientPubkey,
+        sourceType: campaign.audienceType,
+        status: BroadcastRecipientStatus.PENDING,
+      })
+    );
+    if (data.length) {
+      await tx.broadcastRecipient.createMany({ data });
+    }
+  });
+
+  await appendBroadcastEventLog({
+    campaignId,
+    eventType: "audience_resolved",
+    message: `Resolved ${String(included.length)} recipients`,
+    metadataJson: {
+      suppressedCount,
+      invalidCustom,
+      excludedNonFollowers,
+      excludedRecentMessaged,
+      excludedPriorBroadcast,
+    },
+  });
+
+  return {
+    total: included.length,
+    suppressed: suppressedCount,
+    invalidCustom,
+  };
+}
+
+/** Resolve the same local selection for the draft and at the send boundary.
+ * This can persist evidence, but it does not persist recipients. */
+export async function readCampaignRecipientSelection(
+  campaign: BroadcastCampaign,
+  senderHex: string
+) {
   const suppressRows = await prisma.broadcastSuppression.findMany({
     where: {
-      userId,
+      userId: campaign.userId,
       OR: [
         { permanent: true },
         { expiresAt: null },
@@ -80,25 +170,49 @@ export async function resolveRecipientsForCampaign(
     pubkeys,
     invalidCustom,
     graphFetchFailed,
+    evaluatedCount,
+    unknownCount,
+    issue,
+    decision,
     excludedNonFollowers = 0,
   } = await resolveAudiencePubkeys({
     audienceType: campaign.audienceType,
     customLines: campaign.customNpubLines,
     senderPubkeyHex: senderHex.toLowerCase(),
+    ...(campaign.audienceType === "CUSTOM" && durableFollowVerificationEnabled()
+      ? {
+          checkCustom: (owner, keys) =>
+            verifyCustomBroadcastAudience(campaign, owner, keys),
+        }
+      : {}),
+    ...(campaign.audienceType === "MUTUALS" &&
+    durableFollowVerificationEnabled()
+      ? {
+          checkMutual: (owner) =>
+            verifyMutualBroadcastAudience(campaign, owner),
+        }
+      : {}),
+  }).catch((error: unknown) => {
+    if (error instanceof RelationshipEvidencePending)
+      throw new BroadcastActionError(error.message, "GRAPH_CACHE");
+    throw error;
   });
 
-  if (campaign.audienceType === "CUSTOM" && graphFetchFailed) {
+  if (graphFetchFailed) {
     throw new BroadcastActionError(
-      "Could not load your follower list to verify custom recipients. Try again in a few minutes.",
+      new RelationshipEvidencePending(unknownCount, evaluatedCount, issue)
+        .message,
       "GRAPH_CACHE"
     );
   }
 
-  let { included, suppressedCount } = applySuppressionAndSelf({
+  const selected = applySuppressionAndSelf({
     pubkeys,
     selfPubkeyHex: senderHex,
     suppressed,
   });
+  let { included } = selected;
+  const { suppressedCount } = selected;
   const includedAfterSuppression = included.length;
 
   let excludedRecentMessaged = 0;
@@ -121,7 +235,7 @@ export async function resolveRecipientsForCampaign(
     const since = new Date(Date.now() - days * 86400000);
     const recentRows = await prisma.broadcastRecipient.findMany({
       where: {
-        campaign: { userId },
+        campaign: { userId: campaign.userId },
         sentAt: { gte: since },
         status: BroadcastRecipientStatus.SENT,
       },
@@ -139,7 +253,7 @@ export async function resolveRecipientsForCampaign(
   if (rules?.excludePriorBroadcastRecipients === true) {
     const priorRecipients = await prisma.broadcastRecipient.findMany({
       where: {
-        campaign: { userId, id: { not: campaignId } },
+        campaign: { userId: campaign.userId, id: { not: campaign.id } },
         status: BroadcastRecipientStatus.SENT,
       },
       select: { recipientPubkey: true },
@@ -156,13 +270,13 @@ export async function resolveRecipientsForCampaign(
     if (pubkeys.length === 0) {
       if (excludedNonFollowers > 0) {
         throw new BroadcastActionError(
-          "None of the accounts you listed follow you. You can only message people who follow you.",
+          "The locally indexed contact lists for these accounts do not include you.",
           "EMPTY_AUDIENCE"
         );
       }
       if (invalidCustom > 0) {
         throw new BroadcastActionError(
-          "No valid recipients. Fix invalid lines or add pubkeys that follow you.",
+          "No valid recipient keys. Fix invalid lines or add accounts that follow you.",
           "EMPTY_AUDIENCE"
         );
       }
@@ -183,17 +297,6 @@ export async function resolveRecipientsForCampaign(
     );
   }
 
-  if (
-    included.length === 0 &&
-    campaign.audienceType !== "CUSTOM" &&
-    graphFetchFailed
-  ) {
-    throw new BroadcastActionError(
-      "The Nostr cache could not load your social graph (temporary error). Try again in a few minutes, or use a Custom recipient list.",
-      "GRAPH_CACHE"
-    );
-  }
-
   if (included.length === 0 && campaign.audienceType !== "CUSTOM") {
     if (pubkeys.length === 0) {
       throw new BroadcastActionError(
@@ -207,59 +310,13 @@ export async function resolveRecipientsForCampaign(
     );
   }
 
-  if (exceedsCap(included.length, limits.maxRecipientsPerCampaign)) {
-    throw new BroadcastActionError(
-      `Too many recipients (max ${String(limits.maxRecipientsPerCampaign)})`,
-      "LIMIT"
-    );
-  }
-
-  await prisma.$transaction(async (tx) => {
-    await tx.broadcastRecipient.deleteMany({ where: { campaignId } });
-    const data: Prisma.BroadcastRecipientCreateManyInput[] = included.map(
-      (recipientPubkey) => ({
-        campaignId,
-        recipientPubkey,
-        sourceType: campaign.audienceType,
-        status: BroadcastRecipientStatus.PENDING,
-      })
-    );
-    if (data.length) {
-      await tx.broadcastRecipient.createMany({ data });
-    }
-    await tx.broadcastCampaign.update({
-      where: { id: campaignId },
-      data: {
-        totalRecipients: included.length,
-        suppressedCount,
-        skippedCount: 0,
-        failedCount: 0,
-        sentCount: 0,
-        queuedCount: 0,
-        status:
-          included.length > 0
-            ? BroadcastCampaignStatus.AWAITING_SIGNATURE
-            : BroadcastCampaignStatus.DRAFT,
-      },
-    });
-  });
-
-  await appendBroadcastEventLog({
-    campaignId,
-    eventType: "audience_resolved",
-    message: `Resolved ${String(included.length)} recipients`,
-    metadataJson: {
-      suppressedCount,
-      invalidCustom,
-      excludedNonFollowers,
-      excludedRecentMessaged,
-      excludedPriorBroadcast,
-    },
-  });
-
   return {
-    total: included.length,
-    suppressed: suppressedCount,
+    included,
+    suppressedCount,
     invalidCustom,
+    excludedNonFollowers,
+    excludedRecentMessaged,
+    excludedPriorBroadcast,
+    decision,
   };
 }

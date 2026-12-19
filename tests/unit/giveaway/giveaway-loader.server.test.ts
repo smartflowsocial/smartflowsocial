@@ -41,8 +41,8 @@ const trust = vi.hoisted(() => ({
 }));
 
 const social = vi.hoisted(() => ({
-  getFollowedPubkeys: vi.fn(async (_hex: string): Promise<string[]> => []),
-  getFollowerPubkeys: vi.fn(async (_hex: string): Promise<string[]> => []),
+  readLocalAudienceRoster: vi.fn(),
+  checkAudienceMembership: vi.fn(),
 }));
 
 const postsDto = vi.hoisted(() => ({
@@ -102,6 +102,7 @@ const profileCache = vi.hoisted(() => ({
   getUserProfileWithCache: vi.fn(
     async (_pubkey: string): Promise<unknown> => []
   ),
+  fromCurrentLookup: new Set<string>(),
 }));
 
 const logs = vi.hoisted(() => ({
@@ -141,7 +142,13 @@ const participantsApi = vi.hoisted(() => ({
 
 vi.mock("~/features/cache/primalCache.server", () => cache);
 vi.mock("~/features/engagement/trust-score", () => trust);
-vi.mock("~/features/nostr/social-graph.server", () => social);
+vi.mock(
+  import("~/features/nostr/relationship-evidence.server"),
+  async (importOriginal) => ({
+    ...(await importOriginal()),
+    ...social,
+  })
+);
 vi.mock("~/features/posts/dtos", () => postsDto);
 vi.mock("~/features/posts/server", () => ({
   getRecentPublishedPosts: postsApi.getRecentPublishedPosts,
@@ -150,10 +157,12 @@ vi.mock("~/features/posts/stats.server", () => statsApi);
 vi.mock("~/features/posts/types", () => postTypes);
 vi.mock("~/features/user", () => userApi);
 vi.mock("~/features/user/services/user-cache.server", () => queueCache);
-vi.mock(
-  "~/features/user/services/user-profile-cache.server",
-  () => profileCache
-);
+vi.mock("~/features/user/services/user-profile-cache.server", () => ({
+  readUserProfileWithCache: async (pubkey: string) => ({
+    data: await profileCache.getUserProfileWithCache(pubkey),
+    fromCurrentLookup: profileCache.fromCurrentLookup.has(pubkey),
+  }),
+}));
 vi.mock("~/lib/error-logger.server", () => logs);
 vi.mock("~/lib/helpers", () => helpers);
 vi.mock("~/lib/nostr-adapter.server", () => nostr);
@@ -285,10 +294,18 @@ function primalPayload(options?: {
 describe("giveaway-loader.server", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    profileCache.fromCurrentLookup.clear();
     cache.connectToPrimalCache.mockImplementation(async () => primalPayload());
     trust.calculateTrustScore.mockReturnValue(80);
-    social.getFollowedPubkeys.mockResolvedValue([]);
-    social.getFollowerPubkeys.mockResolvedValue([]);
+    social.readLocalAudienceRoster.mockResolvedValue({
+      complete: false,
+      pubkeys: [],
+    });
+    social.checkAudienceMembership.mockResolvedValue({
+      present: [],
+      absent: [],
+      unknown: [],
+    });
     postsApi.getRecentPublishedPosts.mockResolvedValue([]);
     postsApi.getPostsInScope.mockResolvedValue([]);
     statsApi.getPostStats.mockResolvedValue({});
@@ -323,49 +340,49 @@ describe("giveaway-loader.server", () => {
   });
 
   describe("getParticipantPubkeysForFollowScope", () => {
-    it("returns an empty list when the npub does not decode", async () => {
+    it("defers when the organizer key or local roster is unavailable", async () => {
       nostr.nostrAdapter.decodeNpub.mockImplementation(() => null);
       const following: GiveawayScope = { type: "FOLLOWING", reference: {} };
       await expect(
         getParticipantPubkeysForFollowScope("u1", following, "")
-      ).resolves.toEqual([]);
-
-      nostr.nostrAdapter.decodeNpub.mockImplementation(() => "");
-      const followers: GiveawayScope = { type: "FOLLOWERS", reference: {} };
-      await expect(
-        getParticipantPubkeysForFollowScope("u1", followers, "npub1user")
-      ).resolves.toEqual([]);
-      expect(social.getFollowedPubkeys).not.toHaveBeenCalled();
-      expect(social.getFollowerPubkeys).not.toHaveBeenCalled();
-    });
-
-    it("loads followed pubkeys for FOLLOWING scope", async () => {
-      const followed = ["alpha", "beta"];
-      social.getFollowedPubkeys.mockResolvedValue(followed);
-      const scope: GiveawayScope = { type: "FOLLOWING", reference: {} };
-      const result = await getParticipantPubkeysForFollowScope(
-        "u1",
-        scope,
-        "npub1user"
+      ).rejects.toThrow(
+        "locally indexed audience is incomplete or unavailable"
       );
-      expect(result).toBe(followed);
-      expect(social.getFollowedPubkeys).toHaveBeenCalledWith("hex:npub1user");
-      expect(social.getFollowerPubkeys).not.toHaveBeenCalled();
+      expect(social.checkAudienceMembership).not.toHaveBeenCalled();
     });
 
-    it("loads follower pubkeys for FOLLOWERS scope", async () => {
-      const followers = ["gamma"];
-      social.getFollowerPubkeys.mockResolvedValue(followers);
-      const scope: GiveawayScope = { type: "FOLLOWERS", reference: {} };
-      const result = await getParticipantPubkeysForFollowScope(
-        "u1",
-        scope,
-        "npub1user"
-      );
-      expect(result).toBe(followers);
-      expect(social.getFollowerPubkeys).toHaveBeenCalledWith("hex:npub1user");
-      expect(social.getFollowedPubkeys).not.toHaveBeenCalled();
-    });
+    it.each([
+      ["FOLLOWING", "following", "outgoing"],
+      ["FOLLOWERS", "followers", "incoming"],
+    ] as const)(
+      "reads a complete %s roster and checks the direction",
+      async (type, roster, direction) => {
+        const pubkeys = ["a".repeat(64), "b".repeat(64)];
+        social.readLocalAudienceRoster.mockResolvedValue({
+          complete: true,
+          pubkeys,
+        });
+        social.checkAudienceMembership.mockResolvedValue({
+          present: pubkeys,
+          absent: [],
+          unknown: [],
+        });
+        const scope: GiveawayScope = { type, reference: {} };
+        await expect(
+          getParticipantPubkeysForFollowScope("u1", scope, "npub1user")
+        ).resolves.toEqual(pubkeys);
+        expect(social.readLocalAudienceRoster).toHaveBeenCalledWith(
+          "hex:npub1user",
+          roster,
+          "snapshot"
+        );
+        expect(social.checkAudienceMembership).toHaveBeenCalledWith(
+          "hex:npub1user",
+          pubkeys,
+          direction
+        );
+      }
+    );
 
     it("returns no pubkeys for scopes that are not follow graphs", async () => {
       const period: GiveawayScope = { type: "PERIOD", reference: { days: 7 } };
@@ -386,8 +403,8 @@ describe("giveaway-loader.server", () => {
       await expect(
         getParticipantPubkeysForFollowScope("u1", queue, "npub1user")
       ).resolves.toEqual([]);
-      expect(social.getFollowedPubkeys).not.toHaveBeenCalled();
-      expect(social.getFollowerPubkeys).not.toHaveBeenCalled();
+      expect(social.readLocalAudienceRoster).not.toHaveBeenCalled();
+      expect(social.checkAudienceMembership).not.toHaveBeenCalled();
     });
   });
 
@@ -775,6 +792,91 @@ describe("giveaway-loader.server", () => {
       expect(scored).not.toContain("down");
     });
 
+    it("keeps the trust lookup for outer cache hits and reuses the current profile lookup", async () => {
+      profileCache.fromCurrentLookup.add("cold");
+      profileCache.getUserProfileWithCache.mockImplementation(async () =>
+        participantEvents({ followers: 42, joined: 1_000_000_000, zaps: 7 })
+      );
+      cache.connectToPrimalCache.mockResolvedValue(
+        primalPayload({ stats: { followers_count: 81 } })
+      );
+      const relatedEvents = [related("cold"), related("warm")];
+      await expect(
+        processGiveawayParticipants(relatedEvents, "u1", loaderUser(), {
+          filters: {
+            excludeLowTrust: true,
+            minFollowers: 40,
+            minAccountAgeDays: 30,
+          },
+        })
+      ).resolves.toEqual(relatedEvents);
+
+      expect(cache.connectToPrimalCache).toHaveBeenCalledExactlyOnceWith(
+        "user_profile",
+        { pubkey: "warm" }
+      );
+      expect(trust.calculateTrustScore).toHaveBeenCalledWith(
+        expect.objectContaining({
+          pubkey: "cold",
+          lud16: "alice@pay.com",
+          followersCount: 42,
+          timeJoined: 1_000_000_000,
+          zapCount: 7,
+        })
+      );
+      expect(trust.calculateTrustScore).toHaveBeenCalledWith(
+        expect.objectContaining({ pubkey: "warm", followersCount: 81 })
+      );
+    });
+
+    it("halves profile requests for 2001 cold candidates without changing the pool or concurrency", async () => {
+      const events = Array.from({ length: 2001 }, (_, index) =>
+        related(`candidate-${index}`)
+      );
+      const filters = { excludeLowTrust: true };
+      let allowReuse = false;
+      let active = 0;
+      let peak = 0;
+      const frames = participantEvents({ zaps: 7 });
+      cache.connectToPrimalCache.mockImplementation(async () => {
+        peak = Math.max(peak, ++active);
+        await Promise.resolve();
+        active--;
+        return frames;
+      });
+      profileCache.getUserProfileWithCache.mockImplementation(
+        async (pubkey) => {
+          if (allowReuse) profileCache.fromCurrentLookup.add(pubkey);
+          return cache.connectToPrimalCache("user_profile", { pubkey });
+        }
+      );
+
+      const before = await processGiveawayParticipants(
+        events,
+        "u1",
+        loaderUser(),
+        { filters }
+      );
+      expect(before).toEqual(events);
+      expect(cache.connectToPrimalCache).toHaveBeenCalledTimes(4002);
+      expect(peak).toBe(10);
+
+      allowReuse = true;
+      peak = 0;
+      cache.connectToPrimalCache.mockClear();
+      trust.calculateTrustScore.mockClear();
+      const after = await processGiveawayParticipants(
+        events,
+        "u1",
+        loaderUser(),
+        { filters }
+      );
+      expect(after).toEqual(before);
+      expect(cache.connectToPrimalCache).toHaveBeenCalledTimes(2001);
+      expect(trust.calculateTrustScore).toHaveBeenCalledTimes(2001);
+      expect(peak).toBe(10);
+    });
+
     it("filters low trust from the user setting without a giveaway filter", async () => {
       trust.calculateTrustScore.mockImplementation(
         (user: { pubkey: string }) => (user.pubkey === "low" ? 10 : 80)
@@ -816,45 +918,62 @@ describe("giveaway-loader.server", () => {
       expect(result).toEqual([]);
     });
 
-    it("limits the pool to accounts the user follows", async () => {
-      social.getFollowedPubkeys.mockResolvedValue(["fan-hex", "raw-keep"]);
-      helpers.convertToHex.mockImplementation((value: string) => {
-        if (value === "fan-hex") return "fan";
-        if (value === "raw-keep") return null;
-        return value;
+    it("keeps participants who follow the organizer instead of the organizer’s own follows", async () => {
+      social.checkAudienceMembership.mockResolvedValue({
+        present: ["fan", "mutual"],
+        absent: ["organizer-only"],
+        unknown: [],
       });
       nostr.nostrAdapter.decodeNpub.mockReturnValue("decoded-user");
       const result = await processGiveawayParticipants(
-        [related("fan"), related("raw-keep"), related("other")],
+        [related("fan"), related("mutual"), related("organizer-only")],
         "u1",
         loaderUser({ npub: "npub1user" }),
         { filters: { excludeNonFollowers: true } }
       );
-      expect(result.map((item) => item.pubkey)).toEqual(["fan", "raw-keep"]);
-      expect(social.getFollowedPubkeys).toHaveBeenCalledWith("decoded-user");
+      expect(result.map((item) => item.pubkey)).toEqual(["fan", "mutual"]);
+      expect(social.checkAudienceMembership).toHaveBeenCalledWith(
+        "decoded-user",
+        ["fan", "mutual", "organizer-only"],
+        "incoming"
+      );
     });
 
-    it("skips the follower filter when the user has no npub", async () => {
-      const result = await processGiveawayParticipants(
-        [related("fan"), related("other")],
-        "u1",
-        loaderUser({ npub: undefined }),
-        { filters: { excludeNonFollowers: true } }
-      );
-      expect(result.map((item) => item.pubkey)).toEqual(["fan", "other"]);
-      expect(social.getFollowedPubkeys).not.toHaveBeenCalled();
+    it("defers the whole draw when one participant's relationship is unresolved", async () => {
+      social.checkAudienceMembership.mockResolvedValue({
+        present: ["fan"],
+        absent: [],
+        unknown: ["unresolved"],
+      });
+      await expect(
+        processGiveawayParticipants(
+          [related("fan"), related("unresolved")],
+          "u1",
+          loaderUser(),
+          { filters: { excludeNonFollowers: true } }
+        )
+      ).rejects.toThrow("Relationship evidence is pending for 1 of 2 accounts");
     });
 
-    it("asks for follows of an empty hex when decode fails", async () => {
-      nostr.nostrAdapter.decodeNpub.mockReturnValue(null);
-      const result = await processGiveawayParticipants(
-        [related("fan")],
-        "u1",
-        loaderUser(),
-        { filters: { excludeNonFollowers: true } }
+    it("defers relationship selection if the organizer has no key", async () => {
+      social.checkAudienceMembership.mockResolvedValue({
+        present: [],
+        absent: [],
+        unknown: ["fan"],
+      });
+      await expect(
+        processGiveawayParticipants(
+          [related("fan")],
+          "u1",
+          loaderUser({ npub: undefined }),
+          { filters: { excludeNonFollowers: true } }
+        )
+      ).rejects.toThrow("Relationship evidence is pending");
+      expect(social.checkAudienceMembership).toHaveBeenCalledWith(
+        "",
+        ["fan"],
+        "incoming"
       );
-      expect(result).toEqual([]);
-      expect(social.getFollowedPubkeys).toHaveBeenCalledWith("");
     });
   });
 
