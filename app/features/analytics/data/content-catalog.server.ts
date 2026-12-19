@@ -4,6 +4,7 @@ import { prisma } from "~/lib/prisma.server";
 
 import { CONTENT_PAGE_SIZE, type ContentFilters } from "../content-catalog";
 
+import { protectCreatorHistorySources } from "./checkpoint-custody.server";
 import { lockAnalyticsHistory } from "./history-lock.server";
 
 export function getTrackedContent(userId: string, eventId: string) {
@@ -121,6 +122,7 @@ export function linkAnalyticsDraft(
   pubkey: string,
   draftId: string,
   sourceId: string,
+  sourceKind: number,
   hours: number,
   metric: string,
   suggestionId?: string
@@ -138,7 +140,7 @@ export function linkAnalyticsDraft(
             select: { id: true },
           })
         : null;
-    return tx.analyticsFollowUp.upsert({
+    const stored = await tx.analyticsFollowUp.upsert({
       where: { draftId },
       create: {
         draftId,
@@ -151,6 +153,10 @@ export function linkAnalyticsDraft(
       },
       update: {},
     });
+    if (sourceKind === 1 && stored.sourceEventId === sourceId) {
+      await protectCreatorHistorySources(tx, [stored.sourceEventId]);
+    }
+    return stored;
   });
 }
 

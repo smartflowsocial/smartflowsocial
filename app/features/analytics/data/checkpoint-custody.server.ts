@@ -55,10 +55,10 @@ async function lockSources(tx: HistoryConnection, ids: string[]) {
   `;
 }
 
-// The caller holds the account history lock. Protect each note before its
-// checkpoint or correction can commit, including sources outside local
-// trusted intake. A rolled-back save can leave an exact, reconcilable receipt.
-export async function protectCheckpointSources(
+// Protect each note before its creator history reference can commit,
+// including sources outside local trusted intake. A rolled-back save can
+// leave an exact, reconcilable receipt.
+export async function protectCreatorHistorySources(
   tx: HistoryConnection,
   sources: string[]
 ) {
@@ -85,7 +85,7 @@ export async function protectCheckpointSources(
 }
 
 // A clear-history deletion, account deletion or failed producer commit may
-// leave a receipt. Recheck both tables under the same lock as the writer.
+// leave a receipt. Recheck its creator history references under the writer lock.
 // The shared creator scope can also hold unrelated receipts, which this
 // reconciliation never releases.
 export async function reconcileCheckpointCustody(
@@ -105,7 +105,11 @@ export async function reconcileCheckpointCustody(
       "Checkpoint reconciliation requires a configured creator and bounded receipt page"
     );
   }
-  type Receipt = { receipt: string; event_id: string; reference_key: Buffer };
+  interface Receipt {
+    receipt: string;
+    event_id: string;
+    reference_key: Buffer;
+  }
   const { rows } = await custody.pool.query<Receipt>(
     "SELECT receipt::text, event_id, reference_key FROM lifecycle_expiry.producer_reference_page($1,$2)",
     [after, limit]
@@ -120,7 +124,9 @@ export async function reconcileCheckpointCustody(
         await lockSources(tx, [row.event_id]);
         const [source] = await tx.$queryRaw<Array<{ retained: boolean }>>`
         SELECT EXISTS (SELECT FROM "AnalyticsContentCheckpoint" WHERE "eventId"=${row.event_id})
-            OR EXISTS (SELECT FROM "AnalyticsHistoryCorrection" WHERE "eventId"=${row.event_id} AND kind='checkpoint') AS retained
+            OR EXISTS (SELECT FROM "AnalyticsHistoryCorrection" WHERE "eventId"=${row.event_id} AND kind='checkpoint')
+            OR EXISTS (SELECT FROM "AnalyticsOpportunityObservation" WHERE "sourceEventId"=${row.event_id})
+            OR EXISTS (SELECT FROM "AnalyticsFollowUp" WHERE "sourceEventId"=${row.event_id}) AS retained
       `;
         if (!source || source.retained) return false;
         const result = await custody.pool.query<{ released: boolean }>(

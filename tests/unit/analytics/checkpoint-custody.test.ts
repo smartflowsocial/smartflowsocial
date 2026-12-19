@@ -4,7 +4,7 @@ import type { Prisma, PrismaClient } from "@prisma/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
-  protectCheckpointSources,
+  protectCreatorHistorySources,
   reconcileCheckpointCustody,
 } from "../../../app/features/analytics/data/checkpoint-custody.server";
 
@@ -31,6 +31,8 @@ function connection(order: string[], retained = false) {
     $queryRaw: vi.fn((strings: TemplateStringsArray) => {
       expect(strings.join("")).toContain('"AnalyticsContentCheckpoint"');
       expect(strings.join("")).toContain('"AnalyticsHistoryCorrection"');
+      expect(strings.join("")).toContain('"AnalyticsOpportunityObservation"');
+      expect(strings.join("")).toContain('"AnalyticsFollowUp"');
       order.push("local reference recheck");
       return Promise.resolve([{ retained }]);
     }),
@@ -64,16 +66,16 @@ describe("creator checkpoint custody", () => {
       order.push("reserve");
       return { rows: [{ receipt: "1" }] };
     });
-    await protectCheckpointSources(tx, [event, event]);
+    await protectCreatorHistorySources(tx, [event, event]);
     expect(order).toEqual(["lock", "reserve"]);
     expect(query.mock.calls[0]?.[1]).toEqual(["1", digest, [key], [event]]);
     query.mockResolvedValueOnce({ rows: [] });
-    await expect(protectCheckpointSources(tx, [event])).rejects.toThrow(
+    await expect(protectCreatorHistorySources(tx, [event])).rejects.toThrow(
       "reservation was refused"
     );
   });
 
-  it("releases only an exact receipt after both checkpoint and correction are absent", async () => {
+  it("releases only an exact receipt after all creator history references are absent", async () => {
     const receipt = { receipt: "7", event_id: event, reference_key: key };
     query.mockResolvedValueOnce({ rows: [receipt] });
     const retained: string[] = [];
