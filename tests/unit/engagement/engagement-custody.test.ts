@@ -3,17 +3,17 @@ import { createHash } from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import {
+  reconcileEngagementCustody,
+  writeEngagementWithCustody,
+} from "../../../app/features/engagement/repositories/engagement-custody.server";
+
 const query = vi.hoisted(() => vi.fn());
 vi.mock("pg", () => ({
   Pool: class {
     query = query;
   },
 }));
-
-import {
-  reconcileEngagementCustody,
-  writeEngagementWithCustody,
-} from "../../../app/features/engagement/repositories/engagement-custody.server";
 
 const event = "a".repeat(64);
 const key = createHash("sha256")
@@ -45,7 +45,7 @@ function connection(order: string[], present = false): PrismaClient {
           order.push("rollback");
           throw error;
         }
-      },
+      }
     ),
   } as unknown as PrismaClient;
 }
@@ -55,7 +55,7 @@ describe("engagement custody", () => {
     query.mockReset();
     vi.stubEnv(
       "NOSTRMASH_USER_CUSTODY_DATABASE_URL",
-      "postgresql://test@localhost/test",
+      "postgresql://test@localhost/test"
     );
     vi.stubEnv("NOSTRMASH_USER_CUSTODY_GENERATION", "1");
     vi.stubEnv("NOSTRMASH_USER_CUSTODY_DIGEST", "b".repeat(64));
@@ -72,7 +72,7 @@ describe("engagement custody", () => {
       writeEngagementWithCustody(connection(order), event, async () => {
         order.push("write");
         throw new Error("local failure");
-      }),
+      })
     ).rejects.toThrow("local failure");
     expect(order).toEqual(["lock", "reserve", "write", "rollback"]);
     expect(query).toHaveBeenCalledTimes(1);
@@ -84,7 +84,7 @@ describe("engagement custody", () => {
     });
     const present: string[] = [];
     expect(await reconcileEngagementCustody(connection(present, true))).toEqual(
-      { next: "4", scanned: 1, released: 0 },
+      { next: "4", scanned: 1, released: 0 }
     );
     expect(present).toEqual(["lock", "source", "commit"]);
     query.mockResolvedValueOnce({

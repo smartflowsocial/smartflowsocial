@@ -35,7 +35,7 @@ function configuredCustody() {
     !exactID.test(digest)
   ) {
     throw new Error(
-      "Engagement custody requires a restricted producer login and exact lifecycle generation",
+      "Engagement custody requires a restricted producer login and exact lifecycle generation"
     );
   }
   receiptPool ??= new Pool({
@@ -49,7 +49,7 @@ function configuredCustody() {
 
 async function lockEngagementSource(
   tx: SourceConnection,
-  eventId: string,
+  eventId: string
 ): Promise<void> {
   await tx.$executeRaw`SET LOCAL lock_timeout='500ms'`;
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${eventId}, 68234119))`;
@@ -62,7 +62,7 @@ async function lockEngagementSource(
 export async function writeEngagementWithCustody<T>(
   db: PrismaClient,
   eventId: string,
-  write: (tx: SourceConnection) => Promise<T>,
+  write: (tx: SourceConnection) => Promise<T>
 ): Promise<T> {
   const custody = configuredCustody();
   if (!custody) return write(db);
@@ -72,13 +72,13 @@ export async function writeEngagementWithCustody<T>(
       await lockEngagementSource(tx, eventId);
       const result = await custody.pool.query<{ receipt: string | null }>(
         "SELECT lifecycle_expiry.reserve_producer_reference($1,$2,$3,$4)::text AS receipt",
-        [custody.generation, custody.digest, key, eventId],
+        [custody.generation, custody.digest, key, eventId]
       );
       if (!result.rows[0]?.receipt)
         throw new Error("Engagement custody was refused");
       return write(tx);
     },
-    { maxWait: 1000, timeout: 5000 },
+    { maxWait: 1000, timeout: 5000 }
   );
 }
 
@@ -88,7 +88,7 @@ export async function writeEngagementWithCustody<T>(
 export async function reconcileEngagementCustody(
   db: PrismaClient,
   after = "0",
-  limit = 32,
+  limit = 32
 ): Promise<{
   next: string;
   scanned: number;
@@ -103,13 +103,13 @@ export async function reconcileEngagementCustody(
     limit > 32
   ) {
     throw new Error(
-      "Engagement reconciliation requires a configured producer and a bounded receipt page",
+      "Engagement reconciliation requires a configured producer and a bounded receipt page"
     );
   }
   type Receipt = { receipt: string; event_id: string; reference_key: Buffer };
   const { rows } = await custody.pool.query<Receipt>(
     "SELECT receipt::text, event_id, reference_key FROM lifecycle_expiry.producer_reference_page($1,$2)",
-    [after, limit],
+    [after, limit]
   );
   let released = 0;
   for (const row of rows) {
@@ -125,11 +125,11 @@ export async function reconcileEngagementCustody(
         if (source) return false;
         const result = await custody.pool.query<{ released: boolean }>(
           "SELECT lifecycle_expiry.release_producer_reference($1,$2,$3,$4) AS released",
-          [custody.generation, custody.digest, row.receipt, key],
+          [custody.generation, custody.digest, row.receipt, key]
         );
         return result.rows[0]?.released === true;
       },
-      { maxWait: 1000, timeout: 5000 },
+      { maxWait: 1000, timeout: 5000 }
     );
     if (removed) released++;
   }

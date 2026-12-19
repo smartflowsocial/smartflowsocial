@@ -69,7 +69,7 @@ export async function upsertEngagementItemState(
   eventId: string,
   repliedFromApp: boolean,
   state: EngagementWorkflowState = "REPLIED",
-  snoozedUntil?: Date | null,
+  snoozedUntil?: Date | null
 ): Promise<void> {
   await writeEngagementWithCustody(db, eventId, (tx) =>
     tx.engagementItemState.upsert({
@@ -90,13 +90,13 @@ export async function upsertEngagementItemState(
         snoozedUntil: snoozedUntil ?? null,
         updatedAt: new Date(),
       },
-    }),
+    })
   );
 }
 
 export async function findEngagementItemStatesByEventIds(
   userId: string,
-  eventIds: string[],
+  eventIds: string[]
 ): Promise<
   Array<{
     id: string;
@@ -172,7 +172,7 @@ export async function upsertLinkedActionForEngagementItem(params: {
 
 export async function findLinkedActionsByEventIds(
   userId: string,
-  eventIds: string[],
+  eventIds: string[]
 ): Promise<
   Array<{
     eventId: string;
