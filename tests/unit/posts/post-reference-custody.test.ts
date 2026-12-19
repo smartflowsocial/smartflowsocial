@@ -50,7 +50,12 @@ it("holds both exact scheduled references before allowing the producer commit", 
   });
   await protectPostReferences(tx, reply, parent);
   expect(order).toEqual(["source lock", "reserve both"]);
-  expect(query.mock.calls[0]?.[1]?.[3]).toEqual([parent, reply]);
+  expect(query.mock.calls[0]?.[1]).toEqual([
+    "1",
+    "c".repeat(64),
+    [expect.any(Buffer), expect.any(Buffer)],
+    [parent, reply],
+  ]);
   query.mockResolvedValueOnce({ rows: [{ receipt: "1" }] });
   await expect(protectPostReferences(tx, reply, parent)).rejects.toThrow(
     "reservation was refused"
