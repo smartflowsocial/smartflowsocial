@@ -8,6 +8,10 @@
 import { Prisma, type Post } from "@prisma/client";
 
 import type { SignedEvent, NostrEvent } from "~/features/nostr/types";
+import {
+  postReferenceCustodyEnabled,
+  protectPostReferences,
+} from "~/features/posts/repositories/post-reference-custody.server";
 import type { PostScheduledPayload } from "~/infra/outbox/outbox.server";
 import { BRAND_DELETE_REASON } from "~/lib/brand";
 import { env } from "~/lib/env.server";
@@ -149,7 +153,7 @@ export function createPost(data: CreatePostData): Promise<Post> {
   const scheduledAtUtc = toScheduledAtUtcDate(scheduledAtUtcInput);
   const initialState = scheduledAtUtc ? "SCHEDULED" : "DRAFT";
 
-  return prisma.post.create({
+  const args = {
     data: {
       content,
       fileUrl,
@@ -222,6 +226,15 @@ export function createPost(data: CreatePostData): Promise<Post> {
       signedChildEventId,
       signingState,
     },
+  } satisfies Prisma.PostCreateArgs;
+  if (
+    !postReferenceCustodyEnabled() ||
+    (!replyToEventId && !expectedParentEventId)
+  )
+    return prisma.post.create(args);
+  return prisma.$transaction(async (tx) => {
+    await protectPostReferences(tx, replyToEventId, expectedParentEventId);
+    return tx.post.create(args);
   });
 }
 
@@ -247,6 +260,11 @@ export async function createPostWithOutbox(
         })
       : null;
 
+    await protectPostReferences(
+      tx,
+      data.replyToEventId,
+      data.expectedParentEventId
+    );
     // Create post
     const post = await tx.post.create({
       data: {
@@ -739,7 +757,7 @@ export async function cloneDraftPost(
 
   const draftMeta = src.draftMeta ?? Prisma.JsonNull;
 
-  const created = await prisma.post.create({
+  const args = {
     data: {
       userId,
       content: src.content,
@@ -781,7 +799,15 @@ export async function cloneDraftPost(
       signedChildEventId: null,
       signingState: "unsigned",
     },
-  });
+  } satisfies Prisma.PostCreateArgs;
+
+  const created =
+    postReferenceCustodyEnabled() && src.replyToEventId
+      ? await prisma.$transaction(async (tx) => {
+          await protectPostReferences(tx, src.replyToEventId);
+          return tx.post.create(args);
+        })
+      : await prisma.post.create(args);
 
   return { ok: true, postId: created.id };
 }

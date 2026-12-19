@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 
 import type { Prisma, PrismaClient } from "@prisma/client";
-import { Pool } from "pg";
+import { configuredUserReferenceCustody } from "~/lib/nostrmash-user-custody.server";
 
 type SourceConnection = Pick<
   Prisma.TransactionClient,
@@ -9,7 +9,6 @@ type SourceConnection = Pick<
 >;
 
 const exactID = /^[a-f0-9]{64}$/;
-let receiptPool: Pool | undefined;
 
 function protectionKey(eventId: string): Buffer {
   if (!exactID.test(eventId))
@@ -18,33 +17,6 @@ function protectionKey(eventId: string): Buffer {
     .update("smartflowsocial/engagement-source/v1\0")
     .update(eventId)
     .digest();
-}
-
-function configuredCustody() {
-  const {
-    NOSTRMASH_USER_CUSTODY_DATABASE_URL: connectionString,
-    NOSTRMASH_USER_CUSTODY_GENERATION: generation,
-    NOSTRMASH_USER_CUSTODY_DIGEST: digest,
-  } = process.env;
-  if (!connectionString && !generation && !digest) return null;
-  if (
-    !connectionString ||
-    !generation ||
-    !/^[1-9][0-9]{0,15}$/.test(generation) ||
-    !digest ||
-    !exactID.test(digest)
-  ) {
-    throw new Error(
-      "Engagement custody requires a restricted producer login and exact lifecycle generation"
-    );
-  }
-  receiptPool ??= new Pool({
-    connectionString,
-    max: 2,
-    connectionTimeoutMillis: 1000,
-    query_timeout: 2250,
-  });
-  return { pool: receiptPool, generation, digest };
 }
 
 async function lockEngagementSource(
@@ -64,7 +36,7 @@ export async function writeEngagementWithCustody<T>(
   eventId: string,
   write: (tx: SourceConnection) => Promise<T>
 ): Promise<T> {
-  const custody = configuredCustody();
+  const custody = configuredUserReferenceCustody();
   if (!custody) return write(db);
   const key = protectionKey(eventId);
   return db.$transaction(
@@ -94,7 +66,7 @@ export async function reconcileEngagementCustody(
   scanned: number;
   released: number;
 }> {
-  const custody = configuredCustody();
+  const custody = configuredUserReferenceCustody();
   if (
     !custody ||
     !/^\d{1,19}$/.test(after) ||

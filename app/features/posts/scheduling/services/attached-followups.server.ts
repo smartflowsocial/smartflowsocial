@@ -1,6 +1,7 @@
 /* eslint-disable-next-line no-restricted-imports -- Scheduling service needs Prisma primitives for JSON null updates. */
 import { Prisma } from "@prisma/client";
 
+import { protectPostReferences } from "~/features/posts/repositories/post-reference-custody.server";
 import { cancelPostJob } from "~/infra/queue/queue-operations.server";
 /* eslint-disable-next-line no-restricted-imports -- Scheduling service performs transactionally consistent follow-up cascades. */
 import { prisma } from "~/lib/prisma.server";
@@ -229,12 +230,29 @@ export async function resyncAttachedChildrenAfterParentMutation(input: {
       dependencyMode: "attached",
       parentScheduledActionId: input.parentPostId,
     },
-    select: { id: true, signedEvent: true },
+    select: {
+      id: true,
+      signedEvent: true,
+      currentState: true,
+      publishedAt: true,
+      nostrEventId: true,
+    },
   });
 
   if (directChildren.length === 0) return [];
 
   await prisma.$transaction(async (tx) => {
+    if (
+      directChildren.some(
+        (child) =>
+          child.currentState !== "CANCELLED" ||
+          child.signedEvent ||
+          child.publishedAt ||
+          child.nostrEventId
+      )
+    ) {
+      await protectPostReferences(tx, input.parentPredictedEventId);
+    }
     for (const child of directChildren) {
       const hasSignedPayload =
         child.signedEvent != null &&
