@@ -159,8 +159,8 @@ export function createPost(data: CreatePostData): Promise<Post> {
       fileUrl,
       scheduledAtUtc, // New DateTime field
       nostrEventId,
-      signedEvent,
-      nostrEvent,
+      signedEvent: signedEvent as unknown as Prisma.InputJsonValue | undefined,
+      nostrEvent: nostrEvent as unknown as Prisma.InputJsonValue | undefined,
       postType,
       publishedAt,
       caption,

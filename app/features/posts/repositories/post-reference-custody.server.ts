@@ -10,7 +10,7 @@ type ReferenceTransaction = Pick<
 >;
 
 export function postReferenceCustodyEnabled() {
-  return process.env.NOSTRMASH_SCHEDULED_REFERENCE_CUSTODY === "true";
+  return process.env["NOSTRMASH_SCHEDULED_REFERENCE_CUSTODY"] === "true";
 }
 
 function referenceKey(id: string) {
