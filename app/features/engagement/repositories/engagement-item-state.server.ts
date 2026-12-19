@@ -6,6 +6,8 @@ import type { PrismaClient } from "@prisma/client";
 
 import { prisma } from "~/lib/prisma.server";
 
+import { writeEngagementWithCustody } from "./engagement-custody.server";
+
 const db = prisma as unknown as PrismaClient;
 
 interface EngagementItemStateRow {
@@ -67,32 +69,34 @@ export async function upsertEngagementItemState(
   eventId: string,
   repliedFromApp: boolean,
   state: EngagementWorkflowState = "REPLIED",
-  snoozedUntil?: Date | null
+  snoozedUntil?: Date | null,
 ): Promise<void> {
-  await engagementItemStateStore.upsert({
-    where: {
-      userId_eventId: { userId, eventId },
-    },
-    create: {
-      userId,
-      eventId,
-      state,
-      repliedFromApp,
-      snoozedUntil: snoozedUntil ?? null,
-      updatedAt: new Date(),
-    },
-    update: {
-      state,
-      repliedFromApp,
-      snoozedUntil: snoozedUntil ?? null,
-      updatedAt: new Date(),
-    },
-  });
+  await writeEngagementWithCustody(db, eventId, (tx) =>
+    tx.engagementItemState.upsert({
+      where: {
+        userId_eventId: { userId, eventId },
+      },
+      create: {
+        userId,
+        eventId,
+        state,
+        repliedFromApp,
+        snoozedUntil: snoozedUntil ?? null,
+        updatedAt: new Date(),
+      },
+      update: {
+        state,
+        repliedFromApp,
+        snoozedUntil: snoozedUntil ?? null,
+        updatedAt: new Date(),
+      },
+    }),
+  );
 }
 
 export async function findEngagementItemStatesByEventIds(
   userId: string,
-  eventIds: string[]
+  eventIds: string[],
 ): Promise<
   Array<{
     id: string;
@@ -139,34 +143,36 @@ export async function upsertLinkedActionForEngagementItem(params: {
     label = null,
     scheduledFor = null,
   } = params;
-  const item = await engagementItemStateStore.upsert({
-    where: { userId_eventId: { userId, eventId } },
-    create: {
-      userId,
-      eventId,
-      state,
-      repliedFromApp: false,
-      snoozedUntil: null,
-    },
-    update: { state, snoozedUntil: null },
-    select: { id: true },
-  });
-  await engagementLinkedActionStore.create({
-    data: {
-      engagementItemStateId: item.id,
-      kind,
-      postId,
-      draftId,
-      queueTypeId,
-      label,
-      scheduledFor,
-    },
+  await writeEngagementWithCustody(db, eventId, async (tx) => {
+    const item = await tx.engagementItemState.upsert({
+      where: { userId_eventId: { userId, eventId } },
+      create: {
+        userId,
+        eventId,
+        state,
+        repliedFromApp: false,
+        snoozedUntil: null,
+      },
+      update: { state, snoozedUntil: null },
+      select: { id: true },
+    });
+    await tx.engagementLinkedAction.create({
+      data: {
+        engagementItemStateId: item.id,
+        kind,
+        postId,
+        draftId,
+        queueTypeId,
+        label,
+        scheduledFor,
+      },
+    });
   });
 }
 
 export async function findLinkedActionsByEventIds(
   userId: string,
-  eventIds: string[]
+  eventIds: string[],
 ): Promise<
   Array<{
     eventId: string;
