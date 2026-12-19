@@ -145,7 +145,7 @@ export async function reconcileCheckpointCustody(
     if (removed) released++;
   }
   return {
-    next: rows.at(-1)?.receipt ?? after,
+    next: rows[rows.length - 1]?.receipt ?? after,
     scanned: rows.length,
     released,
   };

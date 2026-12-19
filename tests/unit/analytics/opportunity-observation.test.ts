@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
+import { linkAnalyticsDraft } from "~/features/analytics/data/content-catalog.server";
 import {
   opportunityWindows,
   recordOpportunityInteraction,
@@ -9,6 +10,7 @@ import {
 const { tx, canSaveAnalyticsHistory, protectCreatorHistorySources } =
   vi.hoisted(() => ({
     tx: {
+      analyticsFollowUp: { upsert: vi.fn() },
       analyticsOpportunityObservation: {
         createMany: vi.fn(),
         findMany: vi.fn(),
@@ -132,6 +134,39 @@ describe("saved recommendations", () => {
       suggestion.sourceEventId,
     ]);
     expect(result.size).toBe(0);
+  });
+
+  it("protects a follow-up source only for an actual saved kind-1 reference", async () => {
+    const stored = { sourceEventId: suggestion.sourceEventId };
+    tx.analyticsFollowUp.upsert.mockResolvedValue(stored);
+    protectCreatorHistorySources.mockClear();
+
+    await expect(
+      linkAnalyticsDraft(
+        "owner",
+        "profile",
+        "draft",
+        stored.sourceEventId,
+        1,
+        24,
+        "replies"
+      )
+    ).resolves.toBe(stored);
+    expect(protectCreatorHistorySources).toHaveBeenLastCalledWith(tx, [
+      stored.sourceEventId,
+    ]);
+
+    protectCreatorHistorySources.mockClear();
+    await linkAnalyticsDraft(
+      "owner",
+      "profile",
+      "draft",
+      stored.sourceEventId,
+      30023,
+      24,
+      "replies"
+    );
+    expect(protectCreatorHistorySources).not.toHaveBeenCalled();
   });
 
   it("records the first view and first open only for the authenticated profile", async () => {

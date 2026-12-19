@@ -7,13 +7,25 @@ import {
   reconcileEngagementCustody,
   writeEngagementWithCustody,
 } from "../../../app/features/engagement/repositories/engagement-custody.server";
+import {
+  upsertEngagementItemState,
+  upsertLinkedActionForEngagementItem,
+} from "../../../app/features/engagement/repositories/engagement-item-state.server";
 
-const query = vi.hoisted(() => vi.fn());
+const { query, repository } = vi.hoisted(() => ({
+  query: vi.fn(),
+  repository: {
+    engagementItemState: { upsert: vi.fn() },
+    engagementLinkedAction: { create: vi.fn() },
+    $transaction: vi.fn(),
+  },
+}));
 vi.mock("pg", () => ({
   Pool: class {
     query = query;
   },
 }));
+vi.mock("~/lib/prisma.server", () => ({ prisma: repository }));
 
 const event = "a".repeat(64);
 const key = createHash("sha256")
@@ -53,6 +65,8 @@ function connection(order: string[], present = false): PrismaClient {
 describe("engagement custody", () => {
   beforeEach(() => {
     query.mockReset();
+    repository.engagementItemState.upsert.mockReset();
+    repository.engagementLinkedAction.create.mockReset();
     vi.stubEnv(
       "NOSTRMASH_USER_CUSTODY_DATABASE_URL",
       "postgresql://test@localhost/test"
@@ -107,5 +121,31 @@ describe("engagement custody", () => {
       "4",
       key,
     ]);
+  });
+
+  it("uses the same exact reservation for both engagement repository writers", async () => {
+    repository.engagementItemState.upsert.mockResolvedValue({ id: "stored" });
+    const tx = {
+      ...repository,
+      $executeRaw: vi.fn().mockResolvedValue(0),
+    };
+    repository.$transaction.mockImplementation(
+      (run: (connection: typeof tx) => Promise<unknown>) => run(tx)
+    );
+    query.mockResolvedValue({ rows: [{ receipt: "1" }] });
+
+    await upsertEngagementItemState("user", event, false, "IGNORED");
+    await upsertLinkedActionForEngagementItem({
+      userId: "user",
+      eventId: event,
+      kind: "DRAFT",
+    });
+
+    expect(query.mock.calls.map((call) => call[1])).toEqual([
+      ["1", "b".repeat(64), key, event],
+      ["1", "b".repeat(64), key, event],
+    ]);
+    expect(repository.engagementItemState.upsert).toHaveBeenCalledTimes(2);
+    expect(repository.engagementLinkedAction.create).toHaveBeenCalledOnce();
   });
 });
