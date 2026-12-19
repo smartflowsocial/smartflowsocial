@@ -29,6 +29,16 @@ vi.mock("~/lib/metrics/business-metrics.server", () => ({
   recordPostStateTransition: vi.fn(),
 }));
 
+const { creatorHistoryCustodyEnabled, protectCreatorHistorySources } =
+  vi.hoisted(() => ({
+    creatorHistoryCustodyEnabled: vi.fn(),
+    protectCreatorHistorySources: vi.fn(),
+  }));
+vi.mock("~/features/analytics/data/checkpoint-custody.server", () => ({
+  creatorHistoryCustodyEnabled,
+  protectCreatorHistorySources,
+}));
+
 import { TEST_USER_ID, TEST_POST_ID } from "../../utils/test-helpers";
 
 import { PostStateMachine } from "~/features/posts/state-machine/post-state-machine.server";
@@ -41,10 +51,88 @@ describe("PostStateMachine", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    creatorHistoryCustodyEnabled.mockReturnValue(false);
     stateMachine = new PostStateMachine();
   });
 
   describe("transition", () => {
+    it("protects the trigger's kind-1 publication in the state transaction", async () => {
+      const eventId = "a".repeat(64);
+      const tx = {
+        post: {
+          update: vi.fn().mockResolvedValue({
+            currentState: "PUBLISHED",
+            nostrEventId: eventId,
+          }),
+        },
+        analyticsQueuePublication: {
+          findUnique: vi.fn().mockResolvedValue({ eventId, kind: 1 }),
+        },
+        postStateTransition: { create: vi.fn() },
+      };
+      creatorHistoryCustodyEnabled.mockReturnValue(true);
+      mockPrisma.post.findUnique.mockResolvedValue({
+        currentState: "PUBLISHING",
+      });
+      mockPrisma.$transaction.mockImplementation(
+        (run: (connection: typeof tx) => Promise<unknown>) => run(tx)
+      );
+      protectCreatorHistorySources.mockRejectedValueOnce(
+        new Error("custody refused")
+      );
+
+      await expect(
+        stateMachine.transition(TEST_POST_ID, TEST_USER_ID, "PUBLISHED", "sent")
+      ).rejects.toThrow("custody refused");
+
+      expect(protectCreatorHistorySources).toHaveBeenCalledWith(tx, [eventId]);
+      expect(tx.postStateTransition.create).not.toHaveBeenCalled();
+
+      tx.analyticsQueuePublication.findUnique.mockResolvedValueOnce(null);
+      protectCreatorHistorySources.mockClear();
+      await stateMachine.transition(
+        TEST_POST_ID,
+        TEST_USER_ID,
+        "PUBLISHED",
+        "sent"
+      );
+      expect(protectCreatorHistorySources).not.toHaveBeenCalled();
+      expect(tx.postStateTransition.create).toHaveBeenCalledOnce();
+    });
+
+    it("keeps a published metadata retry inside the same custody transaction", async () => {
+      const eventId = "b".repeat(64);
+      const tx = {
+        post: {
+          update: vi.fn().mockResolvedValue({
+            currentState: "PUBLISHED",
+            nostrEventId: eventId,
+          }),
+        },
+        analyticsQueuePublication: {
+          findUnique: vi.fn().mockResolvedValue({ eventId, kind: 1 }),
+        },
+      };
+      creatorHistoryCustodyEnabled.mockReturnValue(true);
+      mockPrisma.post.findUnique.mockResolvedValue({
+        currentState: "PUBLISHED",
+      });
+      mockPrisma.$transaction.mockImplementation(
+        (run: (connection: typeof tx) => Promise<unknown>) => run(tx)
+      );
+      await stateMachine.transition(
+        TEST_POST_ID,
+        TEST_USER_ID,
+        "PUBLISHED",
+        "retry",
+        {
+          additionalPostData: { nostrEventId: eventId },
+        }
+      );
+      expect(mockPrisma.post.update).not.toHaveBeenCalled();
+      expect(protectCreatorHistorySources).toHaveBeenCalledWith(tx, [eventId]);
+    });
+
     it("should transition a post successfully", async () => {
       const mockPost = {
         id: TEST_POST_ID,

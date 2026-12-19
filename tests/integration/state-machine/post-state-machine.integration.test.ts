@@ -24,6 +24,16 @@ vi.mock("~/infra/publishers/nostr-publisher.server", () => ({
   })),
 }));
 
+const { creatorHistoryCustodyEnabled, protectCreatorHistorySources } =
+  vi.hoisted(() => ({
+    creatorHistoryCustodyEnabled: vi.fn(),
+    protectCreatorHistorySources: vi.fn(),
+  }));
+vi.mock("~/features/analytics/data/checkpoint-custody.server", () => ({
+  creatorHistoryCustodyEnabled,
+  protectCreatorHistorySources,
+}));
+
 import { setupTestDatabase } from "../../database/test-db";
 import { createValidSignedEvent } from "../../utils/test-helpers";
 
@@ -49,6 +59,7 @@ describe.skipIf(!TEST_DATABASE_URL || SHOULD_SKIP_DB_TESTS)(
 
     beforeEach(async () => {
       vi.clearAllMocks();
+      creatorHistoryCustodyEnabled.mockReturnValue(false);
       mockPublish.mockResolvedValue({ results: [] });
       // Create a test user with unique identifier to avoid race conditions
       const uniqueId = `${Date.now()}-${Math.random()}`;
@@ -101,6 +112,61 @@ describe.skipIf(!TEST_DATABASE_URL || SHOULD_SKIP_DB_TESTS)(
     });
 
     describe("transition", () => {
+      it.runIf(process.env["VERIFY_QUEUE_CUSTODY_TRIGGER"] === "true")(
+        "rolls back the migrated queue publication when custody refuses",
+        async () => {
+          const event = createValidSignedEvent({
+            kind: 1,
+            content: "queue custody",
+          });
+          const { post } = await new CreatePostUseCase().execute({
+            userId,
+            content: event.content,
+            fileUrl: [],
+            postType: "TEXT",
+            isRecyclable: false,
+          });
+          await stateMachine.transition(
+            post.id,
+            userId,
+            "PUBLISHING",
+            "started"
+          );
+          creatorHistoryCustodyEnabled.mockReturnValue(true);
+          protectCreatorHistorySources.mockRejectedValueOnce(
+            new Error("custody refused")
+          );
+
+          const finishPublication = () =>
+            stateMachine.transition(post.id, userId, "PUBLISHED", "sent", {
+              additionalPostData: {
+                nostrEventId: event.id,
+                publishedAt: new Date(),
+              },
+            });
+          await expect(finishPublication()).rejects.toThrow("custody refused");
+          const where = { userId_eventId: { userId, eventId: event.id } };
+          expect(
+            await prisma.analyticsQueuePublication.findUnique({ where })
+          ).toBeNull();
+          expect(await stateMachine.getCurrentState(post.id)).toBe(
+            "PUBLISHING"
+          );
+
+          await finishPublication();
+          expect(
+            await prisma.analyticsQueuePublication.findUnique({ where })
+          ).toMatchObject({
+            eventId: event.id,
+            kind: 1,
+          });
+          expect(protectCreatorHistorySources).toHaveBeenLastCalledWith(
+            expect.anything(),
+            [event.id]
+          );
+        }
+      );
+
       it("should transition a post from DRAFT to SCHEDULED", async () => {
         // Create a draft post
         const createUseCase = new CreatePostUseCase();

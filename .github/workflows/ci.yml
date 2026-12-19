@@ -322,7 +322,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
-      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/smartflow_migrate
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/smartflow_migrate_test
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
@@ -343,7 +343,7 @@ jobs:
         uses: ankane/setup-postgres@v1
         with:
           postgres-version: 17
-          database: smartflow_migrate
+          database: smartflow_migrate_test
           user: postgres
 
       - name: Apply migrations
@@ -351,6 +351,14 @@ jobs:
 
       - name: Verify schema, plans, and payout index
         run: pnpm exec tsx scripts/verify-migrated-database.ts
+
+      - name: Verify the migrated queue publication custody transaction
+        env:
+          TEST_DATABASE_URL: ${{ env.DATABASE_URL }}
+          VERIFY_QUEUE_CUSTODY_TRIGGER: "true"
+        run: >-
+          pnpm exec vitest run tests/integration/state-machine/post-state-machine.integration.test.ts
+          -t 'rolls back the migrated queue publication when custody refuses'
 
   build:
     name: Build & Bundle Budget

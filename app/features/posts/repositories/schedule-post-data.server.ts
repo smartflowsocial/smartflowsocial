@@ -5,6 +5,11 @@
 import type { Prisma } from "~/features/posts/data/posts-prisma-types.server";
 import { prisma } from "~/lib/prisma.server";
 
+import {
+  postReferenceCustodyEnabled,
+  protectPostReferences,
+} from "./post-reference-custody.server";
+
 export type Tx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
 
 export function runTransaction<T>(fn: (tx: Tx) => Promise<T>): Promise<T> {
@@ -24,6 +29,17 @@ export async function schedulePostInTx(
   toState: string,
   reason: string
 ): Promise<void> {
+  if (postReferenceCustodyEnabled()) {
+    const source = await tx.post.findUniqueOrThrow({
+      where: { id: postId },
+      select: { replyToEventId: true, expectedParentEventId: true },
+    });
+    await protectPostReferences(
+      tx,
+      source.replyToEventId,
+      source.expectedParentEventId
+    );
+  }
   await tx.post.update({
     where: { id: postId },
     data: {

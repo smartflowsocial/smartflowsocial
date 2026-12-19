@@ -120,6 +120,7 @@ export async function createAnalyticsFollowUp(
     pubkey,
     draftId,
     event,
+    source.kind,
     Number(hours),
     metric,
     opportunityId.safeParse(form.get("opportunity")).data
