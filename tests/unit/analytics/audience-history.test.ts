@@ -12,6 +12,15 @@ vi.mock("~/features/nostrmash/api.server", () => ({
 }));
 
 const pubkey = "a".repeat(64);
+const comparableGraph = {
+  version: 1,
+  scope_id: "legacy-incoming",
+  measurement_generation: 3,
+  direction: "incoming",
+  coverage: "available",
+  measurement: "exact_within_scope",
+  continuity: "legacy_v1",
+};
 
 function summary(
   count: number,
@@ -86,5 +95,58 @@ describe("captureFollowerObservation", () => {
       24,
       expect.any(Date)
     );
+  });
+
+  it.each([
+    { ...comparableGraph, coverage: "partial" },
+    { ...comparableGraph, coverage: "outside_retained_window" },
+    { ...comparableGraph, coverage: "unavailable" },
+    { ...comparableGraph, coverage: "unknown" },
+    { ...comparableGraph, coverage: "empty" },
+    { ...comparableGraph, direction: "outgoing" },
+    { ...comparableGraph, measurement: "observed_subset" },
+    { ...comparableGraph, continuity: "break" },
+    { ...comparableGraph, continuity: "unknown" },
+    { ...comparableGraph, measurement_generation: 0 },
+    { ...comparableGraph, version: 2 },
+    null,
+  ])(
+    "holds incomparable graph evidence despite complete enrichment",
+    async (graph_coverage) => {
+      vi.mocked(nostrmashRequest).mockResolvedValue({
+        status: 200,
+        body: { ...summary(24, "ready"), graph_coverage },
+      });
+      await captureFollowerObservation("owner", pubkey);
+      expect(saveFollowerObservation).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each([
+    [24, comparableGraph],
+    [0, { ...comparableGraph, coverage: "empty" }],
+  ] as const)(
+    "preserves an exact comparable capture",
+    async (count, graph_coverage) => {
+      vi.mocked(nostrmashRequest).mockResolvedValue({
+        status: 200,
+        body: { ...summary(count, "ready"), graph_coverage },
+      });
+      await captureFollowerObservation("owner", pubkey);
+      expect(saveFollowerObservation).toHaveBeenCalledExactlyOnceWith(
+        "owner",
+        count,
+        expect.any(Date)
+      );
+    }
+  );
+
+  it("requires ready stats when the backend supplies a coverage marker", async () => {
+    vi.mocked(nostrmashRequest).mockResolvedValue({
+      status: 200,
+      body: { ...summary(24), graph_coverage: comparableGraph },
+    });
+    await captureFollowerObservation("owner", pubkey);
+    expect(saveFollowerObservation).not.toHaveBeenCalled();
   });
 });
