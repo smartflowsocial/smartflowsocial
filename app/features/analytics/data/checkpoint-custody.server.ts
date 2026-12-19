@@ -21,7 +21,7 @@ function connection() {
     !eventID.test(digest)
   ) {
     throw new Error(
-      "Checkpoint custody requires the dedicated creator login and exact lifecycle generation",
+      "Checkpoint custody requires the dedicated creator login and exact lifecycle generation"
     );
   }
   pool ??= new Pool({
@@ -60,21 +60,21 @@ async function lockSources(tx: HistoryConnection, ids: string[]) {
 // trusted intake. A rolled-back save can leave an exact, reconcilable receipt.
 export async function protectCheckpointSources(
   tx: HistoryConnection,
-  sources: string[],
+  sources: string[]
 ) {
   const custody = connection();
   if (!custody || !sources.length) return;
   const ids = [...new Set(sources)].sort();
   if (ids.length > 303 || ids.some((id) => !eventID.test(id))) {
     throw new Error(
-      "Checkpoint custody requires a bounded page of exact note IDs",
+      "Checkpoint custody requires a bounded page of exact note IDs"
     );
   }
   await lockSources(tx, ids);
   const held = await custody.pool.query<{ receipt: string | null }>(
     `SELECT lifecycle_expiry.reserve_producer_reference($1,$2,h.key,h.event_id)::text AS receipt
      FROM unnest($3::bytea[],$4::text[]) AS h(key,event_id)`,
-    [custody.generation, custody.digest, ids.map(receiptKey), ids],
+    [custody.generation, custody.digest, ids.map(receiptKey), ids]
   );
   if (
     held.rows.length !== ids.length ||
@@ -91,7 +91,7 @@ export async function protectCheckpointSources(
 export async function reconcileCheckpointCustody(
   db: PrismaClient,
   after = "0",
-  limit = 16,
+  limit = 16
 ) {
   const custody = connection();
   if (
@@ -102,13 +102,13 @@ export async function reconcileCheckpointCustody(
     limit > 32
   ) {
     throw new Error(
-      "Checkpoint reconciliation requires a configured creator and bounded receipt page",
+      "Checkpoint reconciliation requires a configured creator and bounded receipt page"
     );
   }
   type Receipt = { receipt: string; event_id: string; reference_key: Buffer };
   const { rows } = await custody.pool.query<Receipt>(
     "SELECT receipt::text, event_id, reference_key FROM lifecycle_expiry.producer_reference_page($1,$2)",
-    [after, limit],
+    [after, limit]
   );
   let released = 0;
   for (const row of rows) {
@@ -125,11 +125,11 @@ export async function reconcileCheckpointCustody(
         if (!source || source.retained) return false;
         const result = await custody.pool.query<{ released: boolean }>(
           "SELECT lifecycle_expiry.release_producer_reference($1,$2,$3,$4) AS released",
-          [custody.generation, custody.digest, row.receipt, key],
+          [custody.generation, custody.digest, row.receipt, key]
         );
         return result.rows[0]?.released === true;
       },
-      { maxWait: 1000, timeout: 5000 },
+      { maxWait: 1000, timeout: 5000 }
     );
     if (removed) released++;
   }

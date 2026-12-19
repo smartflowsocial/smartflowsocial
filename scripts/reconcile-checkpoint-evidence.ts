@@ -8,7 +8,7 @@ async function main() {
     throw new Error("Usage: reconcile-checkpoint-evidence [after-receipt]");
   const result = await reconcileCheckpointCustody(
     prisma as unknown as PrismaClient,
-    process.argv[2] ?? "0",
+    process.argv[2] ?? "0"
   );
   console.log(JSON.stringify(result));
 }
@@ -18,5 +18,5 @@ main().then(
   () => {
     console.error("The bounded checkpoint custody page did not settle");
     process.exit(1);
-  },
+  }
 );

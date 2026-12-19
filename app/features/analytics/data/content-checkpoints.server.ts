@@ -19,7 +19,7 @@ export const checkpointCounts = z.object({
 export async function saveContentCheckpoints(
   userId: string,
   pubkey: string,
-  measurements: Milestone[],
+  measurements: Milestone[]
 ) {
   const unique = new Map<string, Milestone>();
   for (const point of measurements) {
@@ -61,7 +61,7 @@ export async function saveContentCheckpoints(
       tx,
       points
         .filter((point) => point.format !== "article")
-        .map((point) => point.eventId),
+        .map((point) => point.eventId)
     );
     await tx.$executeRaw`
       WITH incoming AS (
@@ -111,7 +111,7 @@ export async function saveContentCheckpoints(
 export async function loadContentCheckpoints(
   userId: string,
   pubkey: string,
-  selected: { nostrEventId: string; eventCreatedAt: Date | null; kind: number },
+  selected: { nostrEventId: string; eventCreatedAt: Date | null; kind: number }
 ): Promise<Milestone[]> {
   const { nostrEventId: eventId, eventCreatedAt, kind } = selected;
   const rows = await prisma.analyticsContentCheckpoint.findMany({
@@ -142,13 +142,13 @@ export async function loadContentCheckpoints(
 export async function loadFollowUpCheckpoints(
   userId: string,
   pubkey: string,
-  eventIds: string[],
+  eventIds: string[]
 ) {
   if (!eventIds.length) return [];
   return readMilestones(
     await prisma.analyticsContentCheckpoint.findMany({
       where: { userId, pubkey, eventId: { in: eventIds } },
-    }),
+    })
   );
 }
 
@@ -176,7 +176,7 @@ function readMilestones(rows: AnalyticsContentCheckpoint[]): Milestone[] {
 
 export function mergeContentCheckpoints(saved: Milestone[], live: Milestone[]) {
   const byAge = new Map(
-    saved.map((point) => [`${point.id}/${point.hours}`, point]),
+    saved.map((point) => [`${point.id}/${point.hours}`, point])
   );
   for (const point of live) {
     const key = `${point.id}/${point.hours}`;
