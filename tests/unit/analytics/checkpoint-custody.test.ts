@@ -31,6 +31,7 @@ function connection(order: string[], retained = false) {
     $queryRaw: vi.fn((strings: TemplateStringsArray) => {
       expect(strings.join("")).toContain('"AnalyticsContentCheckpoint"');
       expect(strings.join("")).toContain('"AnalyticsHistoryCorrection"');
+      expect(strings.join("")).toContain('"AnalyticsQueuePublication"');
       expect(strings.join("")).toContain('"AnalyticsOpportunityObservation"');
       expect(strings.join("")).toContain('"AnalyticsFollowUp"');
       order.push("local reference recheck");

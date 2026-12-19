@@ -33,6 +33,10 @@ function connection() {
   return { pool, generation, digest };
 }
 
+export function creatorHistoryCustodyEnabled() {
+  return connection() !== null;
+}
+
 function receiptKey(id: string) {
   return createHash("sha256")
     .update("smartflowsocial/analytics-checkpoint-source/v1\0")
@@ -125,6 +129,7 @@ export async function reconcileCheckpointCustody(
         const [source] = await tx.$queryRaw<Array<{ retained: boolean }>>`
         SELECT EXISTS (SELECT FROM "AnalyticsContentCheckpoint" WHERE "eventId"=${row.event_id})
             OR EXISTS (SELECT FROM "AnalyticsHistoryCorrection" WHERE "eventId"=${row.event_id} AND kind='checkpoint')
+            OR EXISTS (SELECT FROM "AnalyticsQueuePublication" WHERE "eventId"=${row.event_id} AND kind=1)
             OR EXISTS (SELECT FROM "AnalyticsOpportunityObservation" WHERE "sourceEventId"=${row.event_id})
             OR EXISTS (SELECT FROM "AnalyticsFollowUp" WHERE "sourceEventId"=${row.event_id}) AS retained
       `;
