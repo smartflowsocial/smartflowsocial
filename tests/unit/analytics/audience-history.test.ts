@@ -140,4 +140,13 @@ describe("captureFollowerObservation", () => {
       );
     }
   );
+
+  it("requires ready stats when the backend supplies a coverage marker", async () => {
+    vi.mocked(nostrmashRequest).mockResolvedValue({
+      status: 200,
+      body: { ...summary(24), graph_coverage: comparableGraph },
+    });
+    await captureFollowerObservation("owner", pubkey);
+    expect(saveFollowerObservation).not.toHaveBeenCalled();
+  });
 });
