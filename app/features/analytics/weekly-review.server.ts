@@ -19,7 +19,6 @@ import { listTrackedContentPreviews } from "./data/content-catalog.server";
 import { saveContentCheckpoints } from "./data/content-checkpoints.server";
 import { loadContentOpportunities } from "./data/content-opportunities.server";
 import { captureFollowerActivitySnapshot } from "./data/follower-activity-archive.server";
-import { followerComparisonHeld } from "./follower-comparison.server";
 import { readFollowerHistory } from "./data/follower-history.server";
 import { savePublishingWeek } from "./data/publishing-history.server";
 import { readQueuePerformance } from "./data/queue-performance.server";
@@ -43,6 +42,7 @@ import {
   saveWeeklyReview,
 } from "./data/weekly-review-store.server";
 import { captureEngagementHistory } from "./engagement-calendar.server";
+import { followerComparisonHeld } from "./follower-comparison.server";
 import {
   readAnalyticsThread,
   readAnalyticsZapGoal,
