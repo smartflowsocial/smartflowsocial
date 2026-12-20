@@ -7,7 +7,7 @@ import { prisma } from "~/lib/prisma.server";
 
 import {
   postReferenceCustodyEnabled,
-  protectPostReferences,
+  protectScheduledPostSources,
 } from "./post-reference-custody.server";
 
 export type Tx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
@@ -32,13 +32,14 @@ export async function schedulePostInTx(
   if (postReferenceCustodyEnabled()) {
     const source = await tx.post.findUniqueOrThrow({
       where: { id: postId },
-      select: { replyToEventId: true, expectedParentEventId: true },
+      select: {
+        replyToEventId: true,
+        expectedParentEventId: true,
+        quoteOfPostId: true,
+        repostOfPostId: true,
+      },
     });
-    await protectPostReferences(
-      tx,
-      source.replyToEventId,
-      source.expectedParentEventId
-    );
+    await protectScheduledPostSources(tx, source, true);
   }
   await tx.post.update({
     where: { id: postId },

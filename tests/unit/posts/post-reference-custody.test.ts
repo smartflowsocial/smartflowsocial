@@ -1,10 +1,12 @@
 import { createHash } from "node:crypto";
 
 import type { Prisma, PrismaClient } from "@prisma/client";
+import { finalizeEvent, generateSecretKey } from "nostr-tools";
 import { afterEach, expect, it, vi } from "vitest";
 
 import {
   protectPostReferences,
+  protectScheduledPostSources,
   reconcilePostReferences,
 } from "../../../app/features/posts/repositories/post-reference-custody.server";
 
@@ -69,6 +71,49 @@ it("holds both exact scheduled references before allowing the producer commit", 
   await expect(protectPostReferences(tx, reply, parent)).rejects.toThrow(
     "reservation was refused"
   );
+});
+
+it("reserves a signed related kind-1 source for scheduling and leaves a draft unpinned", async () => {
+  enableCustody();
+  const signed = finalizeEvent(
+    { kind: 1, tags: [], content: "Published source", created_at: 1700000000 },
+    generateSecretKey()
+  );
+  const tx = {
+    $executeRaw: vi.fn(),
+    post: {
+      findMany: vi.fn().mockResolvedValue([
+        { nostrEventId: signed.id, signedEvent: signed, nostrEvent: null },
+        {
+          nostrEventId: reply,
+          signedEvent: { ...signed, id: reply },
+          nostrEvent: null,
+        },
+      ]),
+    },
+  };
+  const connection = tx as unknown as Parameters<
+    typeof protectScheduledPostSources
+  >[0];
+  await protectScheduledPostSources(
+    connection,
+    { quoteOfPostId: "source" },
+    false
+  );
+  expect(tx.post.findMany).not.toHaveBeenCalled();
+  expect(query).not.toHaveBeenCalled();
+  query.mockResolvedValueOnce({ rows: [{ receipt: "1" }] });
+  await protectScheduledPostSources(
+    connection,
+    { quoteOfPostId: "source", repostOfPostId: "bad-source" },
+    true
+  );
+  expect(query.mock.calls[0]?.[1]).toEqual([
+    "1",
+    "c".repeat(64),
+    [expect.any(Buffer)],
+    [signed.id],
+  ]);
 });
 
 it("reconciles only its own receipt after locking and rechecking the post source", async () => {
