@@ -52,7 +52,14 @@ describe("Core: Published lifecycle", () => {
         "withinSessionDelete"
       );
       cy.visitAndCheck("/dashboard/published");
-      cy.contains("tr", caption).find('[role="checkbox"]').click();
+      cy.get('button[aria-label^="Account:"][data-state="closed"]').should(
+        "be.visible"
+      );
+      cy.contains("tr", caption)
+        .find('[role="checkbox"]')
+        .should("be.visible")
+        .click()
+        .should("have.attr", "aria-checked", "true");
       cy.contains("button", /^Delete$/)
         .filter(":visible")
         .click();
