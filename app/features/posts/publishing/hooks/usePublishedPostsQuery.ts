@@ -781,9 +781,7 @@ export function useBulkDeletePostsMutation() {
     onSuccess: async (results) => {
       await queryClient.cancelQueries({ queryKey: publishedPostsKeys.all });
       if (scope.signal.aborted) return;
-      const deleted = results
-        .filter((item) => item.outcome === "deleted")
-        .map(({ id }) => id);
+      const deleted = results.filter((item) => item.outcome === "deleted");
       if (deleted.length > 0)
         prunePublishedPostsFromAllQueries(queryClient, deleted);
       void queryClient.invalidateQueries({
