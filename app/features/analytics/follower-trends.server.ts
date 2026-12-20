@@ -3,6 +3,7 @@ import { Temporal } from "@js-temporal/polyfill";
 import { readFollowerObservations } from "./data/follower-history.server";
 import { followerComparisonHeld } from "./follower-comparison.server";
 import { followerTrendLengths } from "./follower-trends";
+import { readLocalAudience } from "./local-audience.server";
 import { selectedAnalyticsWeek, weeklyWindow } from "./weekly-window.server";
 
 function readDate(input: string | null) {
@@ -19,7 +20,8 @@ export async function loadFollowerTrends(
   userId: string,
   timezone: string | null,
   params: URLSearchParams,
-  now: Date
+  now: Date,
+  pubkey?: string
 ) {
   const currentWeek = weeklyWindow(timezone, now);
   const zone = currentWeek.timezone;
@@ -43,11 +45,10 @@ export async function loadFollowerTrends(
   const start = from.toZonedDateTime(zone).epochMilliseconds;
   const nextDay = through.add({ days: 1 }).toZonedDateTime(zone);
   const end = Math.min(nextDay.epochMilliseconds, +now + 1);
-  const rows = await readFollowerObservations(
-    userId,
-    new Date(start),
-    new Date(end)
-  );
+  const [rows, current] = await Promise.all([
+    readFollowerObservations(userId, new Date(start), new Date(end)),
+    pubkey && through.equals(today) ? readLocalAudience(pubkey) : null,
+  ]);
   const dayFormat = new Intl.DateTimeFormat("en", {
     dateStyle: "medium",
     timeZone: zone,
@@ -92,6 +93,7 @@ export async function loadFollowerTrends(
       : (Temporal.PlainDate.compare(next, today) < 0 ? next : today).toString(),
     first,
     latest,
+    current,
     comparisonHeld,
     change:
       !comparisonHeld && first && latest && points.length > 1

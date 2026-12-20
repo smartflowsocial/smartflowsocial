@@ -88,6 +88,42 @@ export function AnalyticsFollowerTrendsPage({
         title="Follower trends"
         subtitle={`${data.label} · ${data.timezone}`}
       />
+      {data.current ? (
+        <section
+          className="border-border bg-surface space-y-3 rounded-xl border p-4"
+          aria-label="Local audience"
+        >
+          <h2 className="font-semibold">Local audience</h2>
+          <dl className="grid gap-3 sm:grid-cols-3">
+            {(
+              [
+                ["Observed followers", data.current.observed],
+                ["Qualified followers", data.current.qualified],
+                ["Following", data.current.following],
+              ] as const
+            ).map(([label, value]) => (
+              <div key={label}>
+                <dt className="text-muted text-sm">{label}</dt>
+                <dd className="text-lg font-semibold tabular-nums">
+                  {typeof value === "number" ? counts.format(value) : value}
+                </dd>
+              </div>
+            ))}
+          </dl>
+          <p className="text-muted text-sm">
+            NostrMash counts followers from the lists it has indexed. Qualified
+            followers are within three follow steps of its trust seeds,
+            excluding flagged spam. Following comes from your signed list.
+          </p>
+          <p className="text-muted text-xs">
+            Checked{" "}
+            <time dateTime={data.current.checkedAt}>
+              {data.current.checkedAt.slice(0, 16).replace("T", " ")} UTC
+            </time>
+            . This check stays separate from saved trends.
+          </p>
+        </section>
+      ) : null}
       <Form
         method="get"
         className="flex flex-wrap items-end gap-3"
