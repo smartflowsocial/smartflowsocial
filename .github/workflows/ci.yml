@@ -97,6 +97,9 @@ jobs:
       - name: Check the release candidate record
         run: node scripts/check-candidate-version.mjs
 
+      - name: Verify the pinned NostrMash contract
+        run: pnpm check:nostrmash-contract
+
       - name: ESLint
         run: pnpm lint:ci
 
