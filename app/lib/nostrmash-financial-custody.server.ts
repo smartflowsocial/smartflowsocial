@@ -1,11 +1,17 @@
 import { createHash } from "node:crypto";
 
-import type { Prisma } from "@prisma/client";
+import type { Contest, Giveaway, Prisma } from "@prisma/client";
 import { verifyEvent } from "nostr-tools";
 import { Pool } from "pg";
 import { z } from "zod";
 
+import { reserveWithLockRetry } from "~/lib/nostrmash-reservation.server";
+import type { prisma } from "~/lib/prisma.server";
 import { signedEventSchema } from "~/lib/validation/schemas/nostr-events.schemas";
+
+type FinancialTransaction = Parameters<
+  Parameters<typeof prisma.$transaction>[0]
+>[0];
 
 const exactID = /^[a-f0-9]{64}$/;
 let pool: Pool | undefined;
@@ -105,10 +111,12 @@ export async function protectFinancialNotes(
       .update(id)
       .digest()
   );
-  const held = await custody.pool.query<{ receipt: string | null }>(
-    `SELECT lifecycle_expiry.reserve_producer_reference($1,$2,h.key,h.event_id)::text AS receipt
+  const held = await reserveWithLockRetry(() =>
+    custody.pool.query<{ receipt: string | null }>(
+      `SELECT lifecycle_expiry.reserve_producer_reference($1,$2,h.key,h.event_id)::text AS receipt
      FROM unnest($3::bytea[],$4::text[]) AS h(key,event_id)`,
-    [custody.generation, custody.digest, keys, ids]
+      [custody.generation, custody.digest, keys, ids]
+    )
   );
   if (
     held.rows.length !== ids.length ||
@@ -116,4 +124,82 @@ export async function protectFinancialNotes(
   ) {
     throw new Error("Financial source reservation was refused");
   }
+}
+
+export async function protectContestObligation(
+  tx: Pick<FinancialTransaction, "$executeRaw" | "contestWinner">,
+  custody: NonNullable<ReturnType<typeof financialCustody>>,
+  id: string,
+  row: Contest
+) {
+  const winners = await tx.contestWinner.findMany({
+    where: { contestId: id, isAlternate: false, rewardSats: { gt: 0 } },
+    select: { entry: { select: { entryEventId: true } } },
+    take: 513,
+  });
+  if (winners.length > 512 || !winners.length)
+    throw new Error("Unverified contest winners");
+  const ids = winners.map((w) => w.entry.entryEventId);
+  if (!row.sourceNoteId) throw new Error("Missing contest source");
+  ids.push(row.sourceNoteId);
+  await protectFinancialNotes(tx, custody, ids);
+}
+
+// A fee can be requested before lock. Fence the exact preview used by
+// this quote and reserve before the first wallet request. Do not rely on
+// the mutable campaign row to reconstruct a previously paid snapshot.
+export async function protectContestQuote(
+  tx: FinancialTransaction,
+  row: Contest
+) {
+  const custody = financialCustody();
+  if (!custody) return;
+  const exact = await tx.$queryRaw<Array<{ current: boolean }>>`
+     SELECT true AS current FROM "Contest" WHERE id=${row.id} AND "userId"=${row.userId}
+       AND status='ENDED_REVIEW' AND "updatedAt"=${row.updatedAt}
+       FOR UPDATE NOWAIT
+  `;
+  if (exact.length !== 1 || !exact[0]?.current)
+    throw new Error("Stale contest preview");
+  await protectContestObligation(tx, custody, row.id, row);
+}
+
+export async function protectGiveawayObligation(
+  tx: Pick<FinancialTransaction, "$executeRaw" | "post">,
+  custody: NonNullable<ReturnType<typeof financialCustody>>,
+  row: Giveaway
+) {
+  const ids = qualifyingNotes(row.winnerSnapshot);
+  if (row.scopeType === "SINGLE_POST") {
+    const ref = row.scopeReference;
+    const postId =
+      ref && typeof ref === "object" && !Array.isArray(ref) && ref["postId"];
+    if (typeof postId !== "string" || !postId)
+      throw new Error("Missing giveaway source");
+    const post = await tx.post.findFirst({
+      where: { id: postId, userId: row.userId },
+      select: { nostrEventId: true, signedEvent: true },
+    });
+    ids.push(exactPostSource(postId, post));
+  }
+  await protectFinancialNotes(tx, custody, ids);
+}
+
+// A fee can be requested before lock. Fence the exact preview used by
+// this quote and reserve before the first wallet request. Do not rely on
+// the mutable campaign row to reconstruct a previously paid snapshot.
+export async function protectGiveawayQuote(
+  tx: FinancialTransaction,
+  row: Giveaway
+) {
+  const custody = financialCustody();
+  if (!custody) return;
+  const exact = await tx.$queryRaw<Array<{ current: boolean }>>`
+     SELECT true AS current FROM "Giveaway" WHERE id=${row.id} AND "userId"=${row.userId}
+       AND status='PREVIEWED' AND "updatedAt"=${row.updatedAt}
+       FOR UPDATE NOWAIT
+  `;
+  if (exact.length !== 1 || !exact[0]?.current)
+    throw new Error("Stale giveaway preview");
+  await protectGiveawayObligation(tx, custody, row);
 }

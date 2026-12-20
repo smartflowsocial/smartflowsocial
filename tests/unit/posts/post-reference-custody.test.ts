@@ -250,3 +250,17 @@ it("reserves signed sources on publishing and leaves unrelated drafts alone", as
   await protectPersistedPost(tx, { ...row, currentState: "PUBLISHING" });
   expect((query.mock.calls[0]?.[1] as unknown[])[3]).toEqual([parent]);
 });
+
+it("protects the full contest snapshot and refuses missing evidence", async () => {
+  enableCustody();
+  const { protectContestSources } =
+    await import("../../../app/features/posts/repositories/post-reference-custody.server");
+  const tx = { $executeRaw: vi.fn() } as unknown as Prisma.TransactionClient;
+  await expect(protectContestSources(tx, [""])).rejects.toThrow(
+    "Missing contest evidence"
+  );
+  const ids = Array.from({ length: 6 }, (_, i) => String(i).repeat(64));
+  query.mockResolvedValueOnce({ rows: ids.map((receipt) => ({ receipt })) });
+  await protectContestSources(tx, [...ids, ids[0]!]);
+  expect((query.mock.calls[0]?.[1] as unknown[])[3]).toEqual(ids);
+});

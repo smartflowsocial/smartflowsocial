@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 
 import type { Prisma, PrismaClient } from "@prisma/client";
 
+import { reserveWithLockRetry } from "~/lib/nostrmash-reservation.server";
 import { configuredUserReferenceCustody } from "~/lib/nostrmash-user-custody.server";
 
 type SourceConnection = Pick<
@@ -43,9 +44,11 @@ export async function writeEngagementWithCustody<T>(
   return db.$transaction(
     async (tx) => {
       await lockEngagementSource(tx, eventId);
-      const result = await custody.pool.query<{ receipt: string | null }>(
-        "SELECT lifecycle_expiry.reserve_producer_reference($1,$2,$3,$4)::text AS receipt",
-        [custody.generation, custody.digest, key, eventId]
+      const result = await reserveWithLockRetry(() =>
+        custody.pool.query<{ receipt: string | null }>(
+          "SELECT lifecycle_expiry.reserve_producer_reference($1,$2,$3,$4)::text AS receipt",
+          [custody.generation, custody.digest, key, eventId]
+        )
       );
       if (!result.rows[0]?.receipt)
         throw new Error("Engagement custody was refused");
@@ -79,7 +82,11 @@ export async function reconcileEngagementCustody(
       "Engagement reconciliation requires a configured producer and a bounded receipt page"
     );
   }
-  type Receipt = { receipt: string; event_id: string; reference_key: Buffer };
+  interface Receipt {
+    receipt: string;
+    event_id: string;
+    reference_key: Buffer;
+  }
   const { rows } = await custody.pool.query<Receipt>(
     "SELECT receipt::text, event_id, reference_key FROM lifecycle_expiry.producer_reference_page($1,$2)",
     [after, limit]

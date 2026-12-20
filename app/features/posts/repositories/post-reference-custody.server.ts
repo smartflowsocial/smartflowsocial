@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { verifyEvent } from "nostr-tools";
 
+import { reserveWithLockRetry } from "~/lib/nostrmash-reservation.server";
 import { configuredUserReferenceCustody } from "~/lib/nostrmash-user-custody.server";
 import type { prisma } from "~/lib/prisma.server";
 import { signedEventSchema } from "~/lib/validation/schemas/nostr-events.schemas";
@@ -43,6 +44,23 @@ export async function protectPostReferences(
   tx: ReferenceTransaction,
   ...sources: Array<string | null | undefined>
 ) {
+  return protectUserSources(tx, 4, sources);
+}
+
+export async function protectContestSources(
+  tx: ReferenceTransaction,
+  sources: string[]
+) {
+  if (!postReferenceCustodyEnabled()) return;
+  if (sources.some((id) => !id)) throw new Error("Missing contest evidence");
+  return protectUserSources(tx, 512, sources);
+}
+
+async function protectUserSources(
+  tx: ReferenceTransaction,
+  limit: number,
+  sources: Array<string | null | undefined>
+) {
   if (!postReferenceCustodyEnabled()) return;
   const ids = [
     ...new Set(sources.filter((id): id is string => Boolean(id))),
@@ -51,7 +69,7 @@ export async function protectPostReferences(
   const custody = configuredUserReferenceCustody();
   if (
     !custody ||
-    ids.length > 4 ||
+    ids.length > limit ||
     ids.some((id) => !/^[a-f0-9]{64}$/.test(id))
   ) {
     throw new Error(
@@ -59,10 +77,17 @@ export async function protectPostReferences(
     );
   }
   await lockPostReferences(tx, ids);
-  const held = await custody.pool.query<{ receipt: string | null }>(
-    `SELECT lifecycle_expiry.reserve_producer_reference($1,$2,h.key,h.event_id)::text AS receipt
+  const held = await reserveWithLockRetry(() =>
+    custody.pool.query<{ receipt: string | null }>(
+      `SELECT lifecycle_expiry.reserve_producer_reference($1,$2,h.key,h.event_id)::text AS receipt
      FROM unnest($3::bytea[],$4::text[]) AS h(key,event_id)`,
-    [custody.generation, custody.digest, ids.map((id) => referenceKey(id)), ids]
+      [
+        custody.generation,
+        custody.digest,
+        ids.map((id) => referenceKey(id)),
+        ids,
+      ]
+    )
   );
   if (
     held.rows.length !== ids.length ||
@@ -212,6 +237,15 @@ export async function reconcilePostReferences(
           WHERE (p."replyToEventId"=${row.event_id} OR p."expectedParentEventId"=${row.event_id})
             AND NOT (p."currentState"='CANCELLED' AND p."publishedAt" IS NULL AND p."nostrEventId" IS NULL
               AND (p."signedEvent" IS NULL OR p."signedEvent"='null'::jsonb))
+          UNION ALL
+          SELECT FROM "Contest" c WHERE c."sourceNoteId"=${row.event_id}
+          AND c.status NOT IN ('DRAFT','CANCELLED')
+          UNION ALL
+          SELECT FROM "ContestEntry" entry JOIN "Contest" c ON c.id=entry."contestId"
+          WHERE entry."entryEventId"=${row.event_id} AND c.status NOT IN ('DRAFT','CANCELLED')
+          UNION ALL
+          SELECT FROM "ContestLaunchOrchestration" launch JOIN "Contest" c ON c.id=launch."contestId"
+          WHERE launch."publishedSourceEventId"=${row.event_id} AND c.status NOT IN ('DRAFT','CANCELLED')
           UNION ALL
           SELECT FROM "Post" source
           JOIN "Post" p ON (p."quoteOfPostId"=source.id OR p."repostOfPostId"=source.id)
