@@ -1,6 +1,7 @@
 import { Temporal } from "@js-temporal/polyfill";
 
 import { readFollowerObservations } from "./data/follower-history.server";
+import { followerComparisonHeld } from "./follower-comparison.server";
 import { followerTrendLengths } from "./follower-trends";
 import { selectedAnalyticsWeek, weeklyWindow } from "./weekly-window.server";
 
@@ -72,6 +73,7 @@ export async function loadFollowerTrends(
     checkedAt: row.checkedAt.toISOString(),
     checkLabel: checkedFormat.format(row.checkedAt),
   })).sort((a, b) => a.index - b.index);
+  const comparisonHeld = followerComparisonHeld(rows);
   const first = points[0] ?? null;
   const latest = points.at(-1) ?? null;
   const next = through.add({ days: length });
@@ -90,8 +92,11 @@ export async function loadFollowerTrends(
       : (Temporal.PlainDate.compare(next, today) < 0 ? next : today).toString(),
     first,
     latest,
+    comparisonHeld,
     change:
-      first && latest && points.length > 1 ? latest.count - first.count : null,
+      !comparisonHeld && first && latest && points.length > 1
+        ? latest.count - first.count
+        : null,
     points,
   };
 }

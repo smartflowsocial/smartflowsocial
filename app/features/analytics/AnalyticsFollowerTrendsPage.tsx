@@ -159,7 +159,9 @@ export function AnalyticsFollowerTrendsPage({
                 <dt className="text-muted text-sm">Change in indexed count</dt>
                 {change === null ? (
                   <dd className="text-muted text-sm">
-                    Needs two observed days
+                    {data.comparisonHeld
+                      ? "Coverage changed"
+                      : "Needs two observed days"}
                   </dd>
                 ) : (
                   <>
@@ -180,7 +182,15 @@ export function AnalyticsFollowerTrendsPage({
                 <dd className="text-muted text-sm">NostrMash</dd>
               </div>
             </dl>
-            <ObservationChart data={data} />
+            {data.comparisonHeld ? (
+              <p className="text-muted text-sm">
+                NostrMash rebuilt its graph on December 16, 2026. These
+                observations lack comparable coverage, so the chart and change
+                are unavailable. You can still review each saved count below.
+              </p>
+            ) : (
+              <ObservationChart data={data} />
+            )}
             <details className="group border-border border-t pt-1">
               <summary className="focus-ring flex min-h-11 cursor-pointer items-center justify-between gap-2 text-sm font-medium">
                 View exact observations

@@ -948,7 +948,11 @@ function IndexedFollowers({ data }: { data: WeeklyReviewView }) {
           <p className="text-text-secondary text-sm">
             Checked {formatTime(data, new Date(latest.checkedAt))} · NostrMash
           </p>
-          {first && first.checkedAt !== latest.checkedAt ? (
+          {data.followerComparisonHeld ? (
+            <p className="text-text-secondary text-sm">
+              Graph coverage changed. Saved counts are shown individually.
+            </p>
+          ) : first && first.checkedAt !== latest.checkedAt ? (
             <p className="text-sm">
               {new Intl.NumberFormat(undefined, {
                 signDisplay: "exceptZero",

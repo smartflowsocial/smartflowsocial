@@ -19,6 +19,7 @@ import { listTrackedContentPreviews } from "./data/content-catalog.server";
 import { saveContentCheckpoints } from "./data/content-checkpoints.server";
 import { loadContentOpportunities } from "./data/content-opportunities.server";
 import { captureFollowerActivitySnapshot } from "./data/follower-activity-archive.server";
+import { followerComparisonHeld } from "./follower-comparison.server";
 import { readFollowerHistory } from "./data/follower-history.server";
 import { savePublishingWeek } from "./data/publishing-history.server";
 import { readQueuePerformance } from "./data/queue-performance.server";
@@ -780,6 +781,7 @@ export async function loadWeeklyReview(
     lookback,
     participation,
     audience: reviewAudience(data, detail === "audience" ? previous : []),
+    followerComparisonHeld: followerComparisonHeld(followers),
     followers: followers.map((row) => ({
       count: row.count,
       checkedAt: row.checkedAt.toISOString(),
