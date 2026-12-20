@@ -3,6 +3,7 @@
  */
 
 import { FileText, MessageSquare, Plus } from "lucide-react";
+import { useRef } from "react";
 import { useNavigate } from "react-router";
 
 import {
@@ -70,10 +71,12 @@ export function EmptySlotCreateMenu({
   dateKey,
   time,
   onClose,
+  restoreFocus,
 }: {
   dateKey: string;
   time: string;
   onClose: () => void;
+  restoreFocus: () => void;
 }) {
   const navigate = useNavigate();
   const scheduledAt = `${dateKey}T${time}`;
@@ -87,8 +90,7 @@ export function EmptySlotCreateMenu({
       }}
     >
       <DropdownMenuTrigger
-        className="text-text-secondary hover:text-text hover:bg-surface-hover/50 motion-fast inline-flex size-8 shrink-0 items-center justify-center rounded-[var(--calendar-radius-sm)]"
-        onClick={(e) => e.stopPropagation()}
+        className="text-text-secondary hover:text-text hover:bg-surface-hover/50 motion-fast relative inline-flex size-8 shrink-0 items-center justify-center rounded-[var(--calendar-radius-sm)]"
         aria-label="Create in this slot"
       >
         <Plus
@@ -97,7 +99,16 @@ export function EmptySlotCreateMenu({
           aria-hidden
         />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" side="right" sideOffset={4}>
+      <DropdownMenuContent
+        align="start"
+        side="right"
+        sideOffset={4}
+        onCloseAutoFocus={(event) => {
+          if (event.defaultPrevented) return;
+          event.preventDefault();
+          restoreFocus();
+        }}
+      >
         <DropdownMenuItem
           onSelect={() => {
             void navigate(q("/dashboard/compose?type=post"));
@@ -121,7 +132,18 @@ export function EmptySlotCreateMenu({
   );
 }
 
-export function EmptySlotCellContent({
+interface EmptySlotProps {
+  dateKey: string;
+  time: string;
+  slotKey: string;
+  userTimezone: string;
+  activeEmptySlotKey: string | null;
+  setActiveEmptySlotKey: (key: string | null) => void;
+  onClearSelection?: () => void;
+  onClearExpandedPost?: () => void;
+}
+
+function EmptySlotControl({
   dateKey,
   time,
   slotKey,
@@ -130,124 +152,95 @@ export function EmptySlotCellContent({
   setActiveEmptySlotKey,
   onClearSelection,
   onClearExpandedPost,
-}: {
-  dateKey: string;
-  time: string;
-  slotKey: string;
-  userTimezone: string;
-  activeEmptySlotKey: string | null;
-  setActiveEmptySlotKey: (key: string | null) => void;
-  onClearSelection?: () => void;
-  /** Called when user taps empty cell; use to collapse any expanded post block. */
-  onClearExpandedPost?: () => void;
+  className,
+  style,
+  pointerWhenActive = false,
+}: EmptySlotProps & {
+  className: string;
+  style?: React.CSSProperties;
+  pointerWhenActive?: boolean;
 }) {
+  const slotButton = useRef<HTMLButtonElement>(null);
   const slotZoned = parseDateTimeLocal(`${dateKey}T${time}`, userTimezone);
   const nowZoned = nowInTimezone(userTimezone);
   const isFutureSlot = slotZoned.epochNanoseconds > nowZoned.epochNanoseconds;
   const isActive = activeEmptySlotKey === slotKey;
+  const cursor =
+    isFutureSlot && (pointerWhenActive || !isActive)
+      ? "cursor-pointer"
+      : "cursor-default";
+
   return (
-    <button
-      type="button"
-      className={`relative flex h-full w-full min-w-0 items-center justify-center border-0 bg-transparent p-0 ${isFutureSlot ? "cursor-pointer" : "cursor-default"}`}
-      onClick={(e) =>
-        emptySlotHandleActivate(e, {
-          isFutureSlot,
-          isActive,
-          slotKey,
-          setActiveEmptySlotKey,
-          onClearSelection,
-          onClearExpandedPost,
-        })
-      }
-      onKeyDown={(e) =>
-        emptySlotHandleKeyDown(e, {
-          isFutureSlot,
-          slotKey,
-          setActiveEmptySlotKey,
-        })
-      }
-      tabIndex={isFutureSlot ? 0 : -1}
-      aria-label={
-        isFutureSlot ? "Open composer in this slot" : "Clear calendar selection"
-      }
-    >
+    <div className={className} style={style}>
+      <button
+        ref={slotButton}
+        type="button"
+        className={`absolute inset-0 w-full border-0 bg-transparent p-0 ${cursor}`}
+        onClick={(e) =>
+          emptySlotHandleActivate(e, {
+            isFutureSlot,
+            isActive,
+            slotKey,
+            setActiveEmptySlotKey,
+            onClearSelection,
+            onClearExpandedPost,
+          })
+        }
+        onKeyDown={(e) =>
+          emptySlotHandleKeyDown(e, {
+            isFutureSlot,
+            slotKey,
+            setActiveEmptySlotKey,
+          })
+        }
+        tabIndex={isFutureSlot ? 0 : -1}
+        aria-label={
+          isFutureSlot
+            ? "Open composer in this slot"
+            : "Clear calendar selection"
+        }
+      />
       {isFutureSlot && isActive ? (
         <EmptySlotCreateMenu
           dateKey={dateKey}
           time={time}
           onClose={() => setActiveEmptySlotKey(null)}
+          restoreFocus={() =>
+            slotButton.current?.focus({ preventScroll: true })
+          }
         />
       ) : null}
-    </button>
+    </div>
+  );
+}
+
+export function EmptySlotCellContent(props: EmptySlotProps) {
+  return (
+    <EmptySlotControl
+      {...props}
+      className="relative flex h-full w-full min-w-0 items-center justify-center"
+      pointerWhenActive
+    />
   );
 }
 
 export function DayViewEmptyColumnArea({
-  dateKey,
-  time,
-  slotKey,
   blockHeightPx,
-  userTimezone,
-  activeEmptySlotKey,
-  setActiveEmptySlotKey,
-  onClearSelection,
-  onClearExpandedPost,
   pointerEventsNone = false,
-}: {
-  dateKey: string;
-  time: string;
-  slotKey: string;
+  ...props
+}: EmptySlotProps & {
   blockHeightPx: number;
-  userTimezone: string;
-  activeEmptySlotKey: string | null;
-  setActiveEmptySlotKey: (key: string | null) => void;
-  onClearSelection?: () => void;
-  /** Called when user taps empty cell; use to collapse any expanded post block. */
-  onClearExpandedPost?: () => void;
-  /** When true, pass pointer events through so the block from above (extending into this row) is clickable. */
+  /** Pass pointer events through to a post extending into this row. */
   pointerEventsNone?: boolean;
 }) {
-  const slotZoned = parseDateTimeLocal(`${dateKey}T${time}`, userTimezone);
-  const nowZoned = nowInTimezone(userTimezone);
-  const isFutureSlot = slotZoned.epochNanoseconds > nowZoned.epochNanoseconds;
-  const isActive = activeEmptySlotKey === slotKey;
   return (
-    <div
-      className={`relative flex min-h-0 flex-1 items-center justify-center ${isFutureSlot && !isActive ? "cursor-pointer" : ""}`}
+    <EmptySlotControl
+      {...props}
+      className="relative flex min-h-0 flex-1 items-center justify-center"
       style={{
         minHeight: blockHeightPx,
         ...(pointerEventsNone ? { pointerEvents: "none" as const } : {}),
       }}
-      onClick={(e) =>
-        emptySlotHandleActivate(e, {
-          isFutureSlot,
-          isActive,
-          slotKey,
-          setActiveEmptySlotKey,
-          onClearSelection,
-          onClearExpandedPost,
-        })
-      }
-      onKeyDown={(e) =>
-        emptySlotHandleKeyDown(e, {
-          isFutureSlot,
-          slotKey,
-          setActiveEmptySlotKey,
-        })
-      }
-      role="button"
-      tabIndex={isFutureSlot ? 0 : -1}
-      aria-label={
-        isFutureSlot ? "Open composer in this slot" : "Clear calendar selection"
-      }
-    >
-      {isFutureSlot && isActive ? (
-        <EmptySlotCreateMenu
-          dateKey={dateKey}
-          time={time}
-          onClose={() => setActiveEmptySlotKey(null)}
-        />
-      ) : null}
-    </div>
+    />
   );
 }

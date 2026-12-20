@@ -87,6 +87,17 @@ jobs:
           test -n "$session"
           echo "::add-mask::$session"
           echo "VISUAL_SESSION=$session" >> "$GITHUB_ENV"
+          node --input-type=module - "$fixture" <<'JS'
+          import { Client } from 'pg';
+          const client = new Client({ connectionString: process.env.DATABASE_URL });
+          await client.connect();
+          try {
+            const result = await client.query('UPDATE "User" SET "hideFromLanding" = true WHERE "npub" = $1', [process.argv[2]]);
+            if (result.rowCount !== 1) throw new Error('Synthetic account is missing');
+          } finally {
+            await client.end();
+          }
+          JS
           node --import "$clock" --import tsx tests/e2e/support/create-scheduled-post.ts "$fixture" "Synthetic calendar entry"
       - name: Install and audit the pinned browser tooling
         working-directory: tests/visual
@@ -110,6 +121,7 @@ jobs:
           name: visual-${{ matrix.version }}-${{ matrix.sha }}
           path: tests/visual/artifacts/
           if-no-files-found: warn
+          overwrite: true
           retention-days: 7
 
   compare:

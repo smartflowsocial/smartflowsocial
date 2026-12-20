@@ -100,6 +100,15 @@ function imageHash(image) {
   return createHash("sha256").update(image).digest("hex");
 }
 
+function focusWasRestored(control) {
+  return expect(control)
+    .toBeFocused({ timeout: 1_500 })
+    .then(
+      () => true,
+      () => false
+    );
+}
+
 async function capture(page, testInfo, fixture, theme, device, readFocus) {
   const commit = process.env["VISUAL_COMMIT"];
   if (!commit || !/^[a-f0-9]{40}$/.test(commit))
@@ -201,9 +210,7 @@ for (const theme of ["light", "dark"]) {
     await capture(page, testInfo, fixture, theme, "mobile", async () => {
       await close.press("Enter");
       await expect(trigger).toHaveAttribute("aria-expanded", "false");
-      return trigger.evaluate(
-        (element) => element.ownerDocument.activeElement === element
-      );
+      return focusWasRestored(trigger);
     });
   });
 }
@@ -235,10 +242,10 @@ for (const theme of ["light", "dark"]) {
     const fixture = { ...routes[2], id: "calendar-dropdown" };
     await openFixture(page, fixture, theme, devices.desktop);
     await page.getByRole("button", { name: "Next", exact: true }).click();
-    await page
+    const slot = page
       .getByRole("button", { name: "Open composer in this slot" })
-      .first()
-      .press("Enter");
+      .first();
+    await slot.press("Enter");
     await page
       .getByRole("button", { name: "Create in this slot" })
       .press("Enter");
@@ -246,9 +253,11 @@ for (const theme of ["light", "dark"]) {
     await expect(
       menu.getByRole("menuitem", { name: "Composer (Post)", exact: true })
     ).toBeVisible();
-    await capture(page, testInfo, fixture, theme, "desktop");
-    await page.keyboard.press("Escape");
-    await expect(menu).toHaveCount(0);
+    await capture(page, testInfo, fixture, theme, "desktop", async () => {
+      await page.keyboard.press("Escape");
+      await expect(menu).toHaveCount(0);
+      return focusWasRestored(slot);
+    });
   });
 
   test(`${theme} mobile calendar popover`, async ({ page }, testInfo) => {
@@ -269,8 +278,10 @@ for (const theme of ["light", "dark"]) {
     const fixture = { ...routes[7], id: "settings-select" };
     await openFixture(page, fixture, theme, devices.mobile);
     const trigger = page.getByRole("combobox", { name: "Settings section" });
-    await trigger.focus();
-    await expect(trigger).toBeFocused();
+    await expect(async () => {
+      await trigger.focus();
+      await expect(trigger).toBeFocused({ timeout: 500 });
+    }).toPass({ timeout: 5_000 });
     await trigger.press("Enter");
     await expect(page.getByRole("listbox")).toBeVisible();
     await capture(page, testInfo, fixture, theme, "mobile");

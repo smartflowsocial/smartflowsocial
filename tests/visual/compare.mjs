@@ -20,7 +20,7 @@ const after = await records(afterDirectory);
 if (before.size === 0 || before.size !== after.size)
   throw new Error("Incomplete visual qualification pair");
 console.log(
-  "| Browser / theme / viewport / fixture | Route | Before | After | Screenshot | New serious or critical axe findings | Navigation focus |"
+  "| Browser / theme / viewport / fixture | Route | Before | After | Screenshot | New serious or critical axe findings | Focus restoration |"
 );
 console.log("| --- | --- | --- | --- | --- | --- | --- |");
 for (const [view, now] of after) {
