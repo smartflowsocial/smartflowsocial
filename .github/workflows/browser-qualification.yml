@@ -59,6 +59,7 @@ jobs:
       TZ: UTC
       VISUAL_COMMIT: ${{ matrix.sha }}
       VISUAL_REVISION: ${{ matrix.version }}
+      VISUAL_ORIGIN: https://127.0.0.1:3443
     steps:
       - uses: actions/checkout@v7
         with:
@@ -125,8 +126,14 @@ jobs:
           fixture_pid=$!
           (cd application && exec node --import "$GITHUB_WORKSPACE/tests/visual/freeze-fixture-clock.mjs" build/server.js) > "$RUNNER_TEMP/sfs-visual-server.log" 2>&1 &
           server_pid=$!
-          trap 'kill "$server_pid" "$fixture_pid" 2>/dev/null || true' EXIT
-          curl --retry 30 --retry-connrefused --retry-delay 1 --max-time 5 --fail --silent http://127.0.0.1:3000/healthcheck > /dev/null
+          key="$RUNNER_TEMP/visual-key.pem"
+          cert="$RUNNER_TEMP/visual-cert.pem"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=127.0.0.1' \
+            -addext 'subjectAltName=IP:127.0.0.1' -keyout "$key" -out "$cert"
+          node tests/visual/serve-tls-fixture.mjs "$key" "$cert" &
+          tls_pid=$!
+          trap 'kill "$server_pid" "$fixture_pid" "$tls_pid" 2>/dev/null || true' EXIT
+          curl --cacert "$cert" --retry 30 --retry-connrefused --retry-delay 1 --max-time 5 --fail --silent "$VISUAL_ORIGIN/healthcheck" > /dev/null
           pnpm --dir tests/visual test
       - name: Upload screenshots and browser findings
         if: always()
