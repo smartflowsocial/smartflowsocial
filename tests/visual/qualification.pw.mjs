@@ -11,7 +11,11 @@ import { lookupNote } from "./lookup-fixture.mjs";
 const routes = [
   { id: "sign-in", route: "/", ready: "Browser Extension", anonymous: true },
   { id: "dashboard", route: "/dashboard", ready: "main" },
-  { id: "calendar", route: "/dashboard/calendar", ready: "Today" },
+  {
+    id: "calendar",
+    route: `/dashboard/calendar?date=${fixtureTime.toISOString().slice(0, 10)}`,
+    ready: "Today",
+  },
   { id: "composer", route: "/dashboard/compose", ready: "Save draft" },
   {
     id: "analytics-unavailable",
@@ -101,6 +105,29 @@ function imageHash(image) {
   return createHash("sha256").update(image).digest("hex");
 }
 
+async function expectCaptureState(page, fixture) {
+  if (fixture.id === "composer") {
+    await expect(
+      page.getByText("Media uploads disabled", { exact: true })
+    ).toBeVisible();
+  }
+  if (fixture.id.startsWith("broadcast-")) {
+    await expect(
+      page
+        .getByText("Estimated audience size:", { exact: true })
+        .locator("..")
+        .getByText("Unavailable", { exact: true })
+    ).toBeVisible();
+  }
+  if (fixture.id.startsWith("settings")) {
+    const presence = page.locator(
+      '[aria-label="Show my picture on smartflow.social"]'
+    );
+    await expect(presence).toHaveAttribute("aria-checked", "false");
+    await expect(presence).toBeEnabled();
+  }
+}
+
 function focusWasRestored(control) {
   return expect(control)
     .toBeFocused({ timeout: 1_500 })
@@ -121,8 +148,10 @@ async function capture(page, testInfo, fixture, theme, device, readFocus) {
   const options = { animations: "disabled", caret: "hide", scale: "css" };
   let stable;
   await expect(async () => {
+    await expectCaptureState(page, fixture);
     const first = await page.screenshot(options);
     const next = await page.screenshot(options);
+    await expectCaptureState(page, fixture);
     expect(imageHash(next)).toBe(imageHash(first));
     stable = next;
   }).toPass({ timeout: 5_000 });
