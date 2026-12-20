@@ -119,8 +119,8 @@ async function capture(page, testInfo, fixture, theme, device, readFocus) {
   await writeFile(join(directory, "screen.png"), stable);
 
   const results = await new AxeBuilder({ page })
-    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
     .options({ xpath: true })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
     .analyze();
   const violations = results.violations
     .filter(({ impact }) => impact === "serious" || impact === "critical")
