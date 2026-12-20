@@ -84,6 +84,12 @@ async function openFixture(page, fixture, theme, viewport) {
         .first()
     ).toBeVisible();
   }
+  if (!fixture.anonymous) {
+    // The SSR placeholder advertises a dialog but only the hydrated trigger sets data-state.
+    await expect(
+      page.getByRole("button", { name: /^Account:/ })
+    ).toHaveAttribute("data-state", "closed");
+  }
   await expect(page.locator("html")).toHaveClass(
     theme === "dark" ? /\bdark\b/ : /^(?!.*\bdark\b)/
   );
@@ -94,7 +100,7 @@ function imageHash(image) {
   return createHash("sha256").update(image).digest("hex");
 }
 
-async function capture(page, testInfo, fixture, theme, device) {
+async function capture(page, testInfo, fixture, theme, device, readFocus) {
   const commit = process.env["VISUAL_COMMIT"];
   if (!commit || !/^[a-f0-9]{40}$/.test(commit))
     throw new Error("Visual commit identity is missing");
@@ -122,6 +128,7 @@ async function capture(page, testInfo, fixture, theme, device) {
       impact,
       targets: nodes.map(({ target }) => target),
     }));
+  const focusRestored = await readFocus?.();
   const csp = await page.evaluate(() => window.qualificationViolations);
   await writeFile(
     join(directory, "evidence.json"),
@@ -136,6 +143,7 @@ async function capture(page, testInfo, fixture, theme, device) {
         fixtureTimestamp: fixtureTime.toISOString(),
         imageSha256: imageHash(stable),
         violations,
+        focusRestored,
         csp,
       },
       null,
@@ -187,10 +195,14 @@ for (const theme of ["light", "dark"]) {
     const trigger = page.getByRole("button", { name: "Open navigation" });
     await trigger.press("Enter");
     const close = page.getByRole("button", { name: "Close navigation" });
-    await expect(close).toBeVisible();
-    await capture(page, testInfo, fixture, theme, "mobile");
-    await close.press("Enter");
-    await expect(trigger).toBeFocused();
+    await expect(close).toBeFocused();
+    await capture(page, testInfo, fixture, theme, "mobile", async () => {
+      await close.press("Enter");
+      await expect(trigger).toHaveAttribute("aria-expanded", "false");
+      return trigger.evaluate(
+        (element) => element.ownerDocument.activeElement === element
+      );
+    });
   });
 }
 
@@ -255,7 +267,9 @@ for (const theme of ["light", "dark"]) {
     const fixture = { ...routes[7], id: "settings-select" };
     await openFixture(page, fixture, theme, devices.mobile);
     const trigger = page.getByRole("combobox", { name: "Settings section" });
-    await trigger.press("ArrowDown");
+    await trigger.focus();
+    await expect(trigger).toBeFocused();
+    await trigger.press("Enter");
     await expect(page.getByRole("listbox")).toBeVisible();
     await capture(page, testInfo, fixture, theme, "mobile");
     await page.keyboard.press("Escape");

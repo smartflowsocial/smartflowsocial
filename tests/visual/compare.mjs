@@ -20,9 +20,9 @@ const after = await records(afterDirectory);
 if (before.size === 0 || before.size !== after.size)
   throw new Error("Incomplete visual qualification pair");
 console.log(
-  "| Browser / theme / viewport / fixture | Route | Before | After | Screenshot | New serious or critical axe findings |"
+  "| Browser / theme / viewport / fixture | Route | Before | After | Screenshot | New serious or critical axe findings | Navigation focus |"
 );
-console.log("| --- | --- | --- | --- | --- | --- |");
+console.log("| --- | --- | --- | --- | --- | --- | --- |");
 for (const [view, now] of after) {
   const previous = before.get(view);
   if (!previous) throw new Error(`Missing baseline for ${view}`);
@@ -38,8 +38,12 @@ for (const [view, now] of after) {
   );
   const changed =
     now.imageSha256 === previous.imageSha256 ? "Identical" : "Changed";
+  const focus =
+    now.focusRestored === undefined
+      ? "—"
+      : `${previous.focusRestored ? "Restored" : "Lost"} → ${now.focusRestored ? "Restored" : "Lost"}`;
   console.log(
-    `| ${view} | ${now.route} | ${previous.commit.slice(0, 7)} | ${now.commit.slice(0, 7)} | ${changed} | ${[...new Set(additions)].join(", ") || "None"} |`
+    `| ${view} | ${now.route} | ${previous.commit.slice(0, 7)} | ${now.commit.slice(0, 7)} | ${changed} | ${[...new Set(additions)].join(", ") || "None"} | ${focus} |`
   );
-  if (additions.length > 0) process.exitCode = 1;
+  if (additions.length > 0 || now.focusRestored === false) process.exitCode = 1;
 }
