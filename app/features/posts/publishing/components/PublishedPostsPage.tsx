@@ -185,7 +185,7 @@ export default function PublishedPostsPage() {
     return { ...initial, ...fetchedStats };
   }, [initialStats, fetchedStats]);
 
-  // Use TanStack Query mutation for bulk delete with optimistic updates
+  // Apply bulk deletions when the server acknowledges them.
   const bulkDeleteMutation = useBulkDeletePostsMutation();
 
   const onOpenBulkComposer = useCallback((payload: BulkComposerPayload) => {
@@ -258,7 +258,6 @@ export default function PublishedPostsPage() {
     requestSort,
     togglePostSelection,
     setSelectedPosts,
-    handleBulkDelete: originalHandleBulkDelete,
     handleBulkRepost,
     handleBulkScheduledRepost,
     handleBulkQuote,
@@ -429,8 +428,8 @@ export default function PublishedPostsPage() {
           setSelectedPosts(new Set());
           refreshPostViews();
         },
-        onError: () => {
-          originalHandleBulkDelete();
+        onError: (error) => {
+          setToast({ type: "error", message: error.message });
         },
       }
     );

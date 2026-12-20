@@ -23,10 +23,12 @@ import { LifecycleHandler } from "~/components/lifecycle/LifecycleHandler";
 import { PrefetchManager } from "~/components/prefetch/PrefetchManager";
 import { TooltipProvider } from "~/components/ui/tooltip";
 import {
+  getSessionId,
   getUser,
   refreshUserProfileIfChanged,
 } from "~/features/auth/auth.server";
 import { RemoteSignerReconnectController } from "~/features/auth/components/RemoteSignerReconnectController";
+import { querySessionIdentity } from "~/features/auth/session.server";
 import { GlobalSigningResumeController } from "~/features/auth/signing/components/GlobalSigningResumeController";
 import { GlobalSignRecoveryBanner } from "~/features/auth/signing/components/GlobalSignRecoveryBanner";
 import { BtcpayConfirmationWatchBar } from "~/features/payments/components/BtcpayConfirmationWatchBar";
@@ -108,9 +110,11 @@ export const loader = async ({ request, context }: LoaderFunctionArgs) => {
       user = await refreshUserProfileIfChanged(user);
     }
 
+    const sessionId = user ? await getSessionId(request) : undefined;
     return data(
       {
         user,
+        querySession: sessionId ? querySessionIdentity(sessionId) : null,
         siteOrigin,
         // Values exposed to the browser bundle via `window.ENV`. Anything
         // here MUST be safe to ship to clients (no secrets). Add new flags
@@ -141,6 +145,7 @@ export const loader = async ({ request, context }: LoaderFunctionArgs) => {
     // Handle root loader errors gracefully - always return null user on error
     return handleLoaderError(error, {
       user: null,
+      querySession: null,
       siteOrigin,
       deployment: HOSTED_DEPLOYMENT,
       ENV: {
@@ -224,6 +229,11 @@ export default function App() {
       ? loaderData.nonce
       : undefined;
 
+  const querySession =
+    "querySession" in loaderData && typeof loaderData.querySession === "string"
+      ? loaderData.querySession
+      : null;
+
   const userForTheme =
     typeof loaderData === "object" && "user" in loaderData
       ? (loaderData as { user: unknown }).user
@@ -256,7 +266,7 @@ export default function App() {
         />
       </head>
       <body className="h-full">
-        <QueryProvider>
+        <QueryProvider session={querySession}>
           <TooltipProvider>
             <Toaster position="top-right" />
             <BtcpayConfirmationWatchBar />
@@ -267,19 +277,19 @@ export default function App() {
             <GlobalSigningResumeController />
             <GlobalSignRecoveryBanner />
             <Outlet />
-            <ScrollRestoration nonce={nonce} />
-            <Scripts nonce={nonce} />
-            {nonce ? (
-              <script
-                nonce={nonce}
-                suppressHydrationWarning
-                dangerouslySetInnerHTML={{
-                  __html: `window.ENV = ${JSON.stringify(ENV)}`,
-                }}
-              />
-            ) : null}
           </TooltipProvider>
         </QueryProvider>
+        <ScrollRestoration nonce={nonce} />
+        <Scripts nonce={nonce} />
+        {nonce ? (
+          <script
+            nonce={nonce}
+            suppressHydrationWarning
+            dangerouslySetInnerHTML={{
+              __html: `window.ENV = ${JSON.stringify(ENV)}`,
+            }}
+          />
+        ) : null}
       </body>
     </html>
   );

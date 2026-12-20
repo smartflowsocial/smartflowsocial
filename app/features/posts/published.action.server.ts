@@ -5,7 +5,10 @@
 import { nip19 } from "nostr-tools";
 import { data } from "react-router";
 
-import { requireUserId } from "~/features/auth/session.server";
+import {
+  querySessionIdentity,
+  requireSession,
+} from "~/features/auth/session.server";
 import { cascadeDeleteScheduledDependentsForSourcePost } from "~/features/posts/repositories/published-scheduled-dependents-cascade.server";
 import {
   deleteLongFormPost,
@@ -15,6 +18,7 @@ import {
 } from "~/features/posts/server";
 import { isPureRepostSourcePost } from "~/features/posts/utils/repost-chain-policy";
 import { logError } from "~/lib/error-logger.server";
+import { QUERY_SESSION_HEADER } from "~/lib/query/session-query-header";
 import { nowSeconds } from "~/lib/temporal";
 import {
   bulkRepostSchema,
@@ -581,7 +585,17 @@ async function handleLongformQuote(formData: FormData, userId: string) {
  * Main action handler for published posts
  */
 export async function publishedPostsAction({ request }: { request: Request }) {
-  const userId = await requireUserId(request);
+  const { userId, sessionId } = await requireSession(request);
+  const expectedSession = request.headers.get(QUERY_SESSION_HEADER);
+  if (
+    expectedSession !== null &&
+    expectedSession !== querySessionIdentity(sessionId)
+  ) {
+    return data(
+      { error: "Your session changed. Refresh before deleting posts." },
+      { status: 409 }
+    );
+  }
   const formData = await request.formData();
   const _action = formData.get("_action");
 
