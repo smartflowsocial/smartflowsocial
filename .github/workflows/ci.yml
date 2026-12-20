@@ -104,26 +104,7 @@ jobs:
         run: pnpm format:check
 
       - name: TypeScript
-        run: |
-          set +e
-          pnpm exec tsc --noEmit --skipLibCheck > /tmp/tsc-output.log 2>&1
-          # Every project error fails the build. Dependency .d.ts errors stay out.
-          ERRORS=$(grep -E "error TS" /tmp/tsc-output.log | grep -v node_modules || true)
-          if [ -n "$ERRORS" ]; then
-            echo "TypeScript errors found:"
-            echo "$ERRORS"
-            exit 1
-          fi
-          if [ -f tests/e2e/tsconfig.json ]; then
-            pnpm exec tsc -p tests/e2e/tsconfig.json --noEmit --skipLibCheck > /tmp/tsc-e2e-output.log 2>&1
-            E2E_ERRORS=$(grep -E "error TS" /tmp/tsc-e2e-output.log | grep -v node_modules || true)
-            if [ -n "$E2E_ERRORS" ]; then
-              echo "TypeScript errors found in e2e tests:"
-              echo "$E2E_ERRORS"
-              exit 1
-            fi
-          fi
-          echo "TypeScript type check passed"
+        run: pnpm exec bash scripts/typecheck.sh
 
       - name: Lint workflows
         uses: raven-actions/actionlint@v2
