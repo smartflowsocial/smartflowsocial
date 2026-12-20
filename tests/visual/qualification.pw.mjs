@@ -150,6 +150,11 @@ async function expectCaptureState(page, fixture) {
       page.getByText("Media uploads disabled", { exact: true })
     ).toBeVisible();
   }
+  if (fixture.id === "giveaway-builder") {
+    await expect(
+      page.getByRole("textbox", { name: "Optional title" })
+    ).toBeVisible();
+  }
   if (fixture.id.startsWith("broadcast-")) {
     await expect(
       page
