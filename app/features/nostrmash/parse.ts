@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import type { components } from "./native-contract.generated";
+
 const HEX_64 = /^[0-9a-f]{64}$/i;
 const EXCERPT_LIMIT = 280;
 
@@ -135,21 +137,33 @@ export function parseEventLookup(
 }
 
 const count = z.int().nonnegative();
-export const noteCountsSchema = z
-  .object({
-    reaction_count: count,
-    reply_count: count,
-    repost_count: count,
-    zap_count: count,
-    zap_msats: count,
-  })
-  .transform((counts): EventCountsSnapshot => ({
+const noteCounts = z.object({
+  reaction_count: count,
+  reply_count: count,
+  repost_count: count,
+  zap_count: count,
+  zap_msats: count,
+});
+
+function toCountsSnapshot(
+  counts: z.infer<typeof noteCounts>
+): EventCountsSnapshot {
+  return {
     reactionCount: counts.reaction_count,
     replyCount: counts.reply_count,
     repostCount: counts.repost_count,
     zapCount: counts.zap_count,
     zapMsats: BigInt(counts.zap_msats),
-  }));
+  };
+}
+
+const canonicalNoteCounts = noteCounts.extend({
+  quote_count: count,
+}) satisfies z.ZodType<components["schemas"]["NoteCountMetrics"]>;
+
+export const canonicalNoteCountsSchema =
+  canonicalNoteCounts.transform(toCountsSnapshot);
+const noteCountsSchema = noteCounts.transform(toCountsSnapshot);
 
 export function parseCounts(body: unknown): EventCountsSnapshot | null {
   return noteCountsSchema.safeParse(body).data ?? null;

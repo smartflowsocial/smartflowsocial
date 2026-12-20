@@ -17,6 +17,7 @@ const zero = {
   repost_count: 0,
   zap_count: 0,
   zap_msats: 0,
+  quote_count: 0,
 };
 const known = {
   event_id: indexed,
@@ -27,7 +28,7 @@ const known = {
 
 afterEach(() => vi.unstubAllGlobals());
 
-function serveBatch(items: unknown[]) {
+function serveBatch(items: unknown[], flags?: Record<string, unknown>) {
   vi.stubGlobal(
     "fetch",
     vi.fn().mockResolvedValue(
@@ -39,6 +40,7 @@ function serveBatch(items: unknown[]) {
         },
         measured_at: measuredAt,
         items,
+        ...flags,
       })
     )
   );
@@ -69,6 +71,31 @@ describe("NostrMash canonical evidence", () => {
     serveBatch([known, { event_id: indexed, status: "missing" }]);
     expect((await readCanonicalIndexBatch([indexed])).has(indexed)).toBe(false);
   });
+
+  it("withholds incomplete counts, conflicting timestamps and unsafe millisatoshi values", async () => {
+    serveBatch([
+      { ...known, counts: { ...zero, quote_count: undefined } },
+      { ...known, event_id: missing, first_indexed_at: "2026-12-20T13:00:00Z" },
+      {
+        ...known,
+        event_id: unknown,
+        counts: { ...zero, zap_msats: Number.MAX_SAFE_INTEGER + 1 },
+      },
+    ]);
+    expect(await readCanonicalIndexBatch([indexed, missing, unknown])).toEqual(
+      new Map()
+    );
+  });
+
+  it.each([{ partial: true }, { degraded: true }, { degraded: "false" }])(
+    "withholds a batch carrying degraded or incomplete evidence %j",
+    async (flags) => {
+      serveBatch([known, { event_id: missing, status: "missing" }], flags);
+      expect(await readCanonicalIndexBatch([indexed, missing])).toEqual(
+        new Map()
+      );
+    }
+  );
 
   it.each([undefined, null, "0", 0.1, -1, Number.MAX_SAFE_INTEGER + 1])(
     "withholds a malformed reaction count %s",
