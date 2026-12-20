@@ -349,43 +349,25 @@ export default function UserMenu() {
   // Don't render if no user
   if (!user) return null;
 
-  const onSwitch = async (childNpub: string) => {
+  const switchAccount = async (targetNpub: string) => {
     try {
       const response = await fetch("/logout", {
         method: "POST",
         credentials: "same-origin",
+        headers: { Accept: "application/json" },
+        redirect: "error",
       });
-      if (!response.ok)
-        throw new Error("Could not log out before switching accounts");
+      if (response.status !== 204)
+        throw new Error("Could not confirm logout before switching accounts");
+      clearActiveSignerConfig();
       queryScope.dispose();
       window.location.assign(
-        `/login?expectedPubkey=${encodeURIComponent(childNpub)}`
+        `/login?expectedPubkey=${encodeURIComponent(targetNpub)}`
       );
-    } catch (e) {
-      handleErrorSafely(e, {
+    } catch (error) {
+      handleErrorSafely(error, {
         component: "UserMenu",
-        action: "onSwitchAccount",
-      });
-    }
-  };
-
-  const onSwitchParent = async () => {
-    if (!parentNpub) return;
-    try {
-      const response = await fetch("/logout", {
-        method: "POST",
-        credentials: "same-origin",
-      });
-      if (!response.ok)
-        throw new Error("Could not log out before switching accounts");
-      queryScope.dispose();
-      window.location.assign(
-        `/login?expectedPubkey=${encodeURIComponent(parentNpub)}`
-      );
-    } catch (e) {
-      handleErrorSafely(e, {
-        component: "UserMenu",
-        action: "onSwitchParent",
+        action: "switchAccount",
       });
     }
   };
@@ -495,7 +477,7 @@ export default function UserMenu() {
                         <Button
                           size="sm"
                           onClick={() => {
-                            void onSwitch(c.npub);
+                            void switchAccount(c.npub);
                           }}
                           disabled={accountActionPending}
                         >
@@ -540,7 +522,7 @@ export default function UserMenu() {
                   size="sm"
                   className="shrink-0"
                   onClick={() => {
-                    void onSwitchParent();
+                    void switchAccount(parentNpub);
                   }}
                   disabled={accountActionPending}
                 >
