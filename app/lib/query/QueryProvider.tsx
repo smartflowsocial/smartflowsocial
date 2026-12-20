@@ -18,8 +18,12 @@ const QueryScopeContext = createContext<ReturnType<
   typeof createSessionQueryScope
 > | null>(null);
 
+export function useOptionalQueryScope() {
+  return useContext(QueryScopeContext);
+}
+
 export function useQueryScope() {
-  const scope = useContext(QueryScopeContext);
+  const scope = useOptionalQueryScope();
   if (!scope) throw new Error("QueryProvider is missing");
   return scope;
 }

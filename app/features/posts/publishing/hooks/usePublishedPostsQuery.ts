@@ -19,6 +19,7 @@ import {
   fromLongFormPostDTOArray,
 } from "~/features/posts/dtos";
 import { invalidateDependentCaches } from "~/features/posts/hooks/useRefreshPostViews";
+import type { PublishedDeleteItem } from "~/features/posts/published-delete-result";
 import { getQueueAccentHex } from "~/features/posts/queue-colors";
 import type { PostStats } from "~/features/posts/stats.server";
 import type {
@@ -734,7 +735,7 @@ export interface PublishedBulkDeleteMutationInput {
   /**
    * When the Published "all" tab is active, the server expects `bulkDeleteMixed` with typed rows.
    */
-  mixedItemData?: ReadonlyArray<{ id: string; type: "post" | "longform" }>;
+  mixedItemData?: readonly PublishedDeleteItem[];
 }
 
 /**
@@ -754,27 +755,37 @@ export function useBulkDeletePostsMutation() {
         throw new Error("No posts selected");
       }
 
+      const type = currentTab === "longform" ? "longform" : "post";
+      const items = mixedItemData ?? postIds.map((id) => ({ id, type }));
+      if (
+        items.length === 0 ||
+        postIds.some((id) => !items.some((item) => item.id === id))
+      ) {
+        throw new Error("Refresh the list before deleting selected posts.");
+      }
+
       const formData = new FormData();
-      if (mixedItemData && mixedItemData.length > 0) {
+      if (mixedItemData) {
         formData.append("_action", ACTION_BULK_DELETE_MIXED);
-        formData.append("itemData", JSON.stringify(mixedItemData));
-      } else if (currentTab === "longform") {
-        formData.append("_action", ACTION_BULK_DELETE_LONGFORM);
-        formData.append("postIds", JSON.stringify(postIds));
+        formData.append("itemData", JSON.stringify(items));
       } else {
-        formData.append("_action", ACTION_BULK_DELETE);
+        formData.append(
+          "_action",
+          type === "post" ? ACTION_BULK_DELETE : ACTION_BULK_DELETE_LONGFORM
+        );
         formData.append("postIds", JSON.stringify(postIds));
       }
 
-      await requestPublishedDelete(formData, scope);
+      return requestPublishedDelete(formData, scope, items);
     },
-    onSuccess: async (_result, { postIds }) => {
+    onSuccess: async (results) => {
       await queryClient.cancelQueries({ queryKey: publishedPostsKeys.all });
-      if (!scope.signal.aborted)
-        prunePublishedPostsFromAllQueries(queryClient, postIds);
-    },
-    onSettled: () => {
       if (scope.signal.aborted) return;
+      const deleted = results
+        .filter((item) => item.outcome === "deleted")
+        .map(({ id }) => id);
+      if (deleted.length > 0)
+        prunePublishedPostsFromAllQueries(queryClient, deleted);
       void queryClient.invalidateQueries({
         queryKey: publishedPostsKeys.lists(),
       });

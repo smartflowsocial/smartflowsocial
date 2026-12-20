@@ -1,3 +1,8 @@
+import {
+  publishedDeleteKey,
+  publishedDeleteResponse,
+  type PublishedDeleteItem,
+} from "~/features/posts/published-delete-result";
 import { QUERY_SESSION_HEADER } from "~/lib/query/session-query-header";
 import type { createSessionQueryScope } from "~/lib/query/session-query-scope";
 import { readJsonActionData } from "~/lib/remix/fetch-json";
@@ -13,11 +18,12 @@ export class PublishedDeleteError extends Error {
 }
 
 const unconfirmedMessage =
-  "The deletion could not be confirmed. Check the refreshed list before trying again.";
+  "The deletion could not be confirmed and may still be in progress. Check the list again later before deleting anything else.";
 
 export async function requestPublishedDelete(
   body: FormData,
-  scope: Pick<ReturnType<typeof createSessionQueryScope>, "session" | "signal">
+  scope: Pick<ReturnType<typeof createSessionQueryScope>, "session" | "signal">,
+  items: readonly PublishedDeleteItem[]
 ) {
   if (!scope.session || scope.signal.aborted) {
     throw new PublishedDeleteError(
@@ -42,14 +48,19 @@ export async function requestPublishedDelete(
 
   const payload = await readJsonActionData(response);
   scope.signal.throwIfAborted();
-  if (
-    response.ok &&
-    payload &&
-    typeof payload === "object" &&
-    "success" in payload &&
-    payload.success === true
-  ) {
-    return;
+  const parsed = publishedDeleteResponse.safeParse(payload);
+  if (response.ok && parsed.success) {
+    const expected = new Set(items.map(publishedDeleteKey));
+    const { results, success } = parsed.data;
+    const complete =
+      results.length === expected.size &&
+      results.every((item) => expected.delete(publishedDeleteKey(item)));
+    if (
+      complete &&
+      success === results.every((item) => item.outcome === "deleted")
+    ) {
+      return results;
+    }
   }
   if ([400, 401, 403, 409].includes(response.status)) {
     const message =

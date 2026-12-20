@@ -45,11 +45,16 @@ describe("published delete acknowledgement", () => {
       .mockRejectedValue(new Error("fixture connection lost"));
     vi.stubGlobal("fetch", request);
     const { result } = renderPublishedMutation();
+    const invalidate = vi.spyOn(
+      result.current.scope.client,
+      "invalidateQueries"
+    );
     await act(async () => {
       await expect(
         result.current.mutation.mutateAsync({ postIds: [postA.id] })
       ).rejects.toMatchObject({ outcome: "unconfirmed" });
     });
+    expect(invalidate).not.toHaveBeenCalled();
     expect(request).toHaveBeenCalledExactlyOnceWith(
       "/api/dashboard/published",
       expect.objectContaining({
@@ -81,7 +86,12 @@ describe("published delete acknowledgement", () => {
       const second = result.current.mutation.mutateAsync({
         postIds: [postB.id],
       });
-      later.resolve(Response.json({ success: true }));
+      later.resolve(
+        Response.json({
+          success: true,
+          results: [{ id: postB.id, type: "post", outcome: "deleted" }],
+        })
+      );
       await second;
       earlier.resolve(Response.json({ error: "Rejected" }, { status: 400 }));
       await rejected;
@@ -90,6 +100,42 @@ describe("published delete acknowledgement", () => {
       (client.getQueryData(cacheKey) as { posts: unknown[] }).posts
     ).toEqual([postA]);
     expect(request).toHaveBeenCalledTimes(2);
+  });
+
+  it("prunes only confirmed rows from a partial response and keeps concurrent cache writes", async () => {
+    const reply = deferred<Response>();
+    const started = deferred<void>();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => {
+        started.resolve();
+        return reply.promise;
+      })
+    );
+    const { result } = renderPublishedMutation();
+    const { client } = result.current.scope;
+    const unrelated = { id: "unrelated" };
+    client.setQueryData(cacheKey, { posts: [postA, postB] });
+    await act(async () => {
+      const pending = result.current.mutation.mutateAsync({
+        postIds: [postA.id, postB.id],
+      });
+      await started.promise;
+      client.setQueryData(cacheKey, { posts: [postA, postB, unrelated] });
+      reply.resolve(
+        Response.json({
+          success: false,
+          results: [
+            { id: postA.id, type: "post", outcome: "deleted" },
+            { id: postB.id, type: "post", outcome: "unconfirmed" },
+          ],
+        })
+      );
+      await pending;
+    });
+    expect(client.getQueryData(cacheKey)).toEqual({
+      posts: [postB, unrelated],
+    });
   });
 
   it.each([200, 500])(
@@ -167,7 +213,12 @@ describe("session query boundary", () => {
       });
       await started.promise;
       scope.dispose();
-      reply.resolve(Response.json({ success: true }));
+      reply.resolve(
+        Response.json({
+          success: true,
+          results: [{ id: postA.id, type: "post", outcome: "deleted" }],
+        })
+      );
       await cancelled;
       expect(scope.client.getQueryCache().getAll()).toEqual([]);
     });
