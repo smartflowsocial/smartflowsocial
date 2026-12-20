@@ -61,16 +61,17 @@ jobs:
 
       - name: Audit the full dependency graph
         run: |
-          mkdir -p dependency-audit
-          pnpm list --lockfile-only --depth Infinity --json > dependency-audit/graph.json
-          node scripts/audit-dependency-graph.mjs > dependency-audit/advisories.json
+          report_dir="$RUNNER_TEMP/dependency-audit"
+          mkdir -p "$report_dir"
+          pnpm list --lockfile-only --depth Infinity --json > "$report_dir/graph.json"
+          node scripts/audit-dependency-graph.mjs > "$report_dir/advisories.json"
 
       - name: Upload dependency audit
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: dependency-audit-${{ github.sha }}
-          path: dependency-audit/
+          path: ${{ runner.temp }}/dependency-audit/
           if-no-files-found: ignore
           retention-days: 7
 
