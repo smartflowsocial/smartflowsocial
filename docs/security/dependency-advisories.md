@@ -1,22 +1,26 @@
 # Dependency advisories
 
-## CI policy and 20 December 2026 review
+## December 20, 2026 review
 
-CI checks the production install and publishes JSON for the complete locked graph and the advisory
-report, including build tools. High and critical findings in either audit fail the job. A failed or
-malformed audit also fails. Low and moderate findings remain visible in the report. Review the
-reachable dependency path and available update with each lockfile change before increasing exposure.
-CI uses the Node version from `.nvmrc` and pnpm from `package.json`.
+The production and full locked graph audits retain registry results, severity, installed versions,
+dependency paths and available fixes. The full graph distinguishes runtime, route-discovery build
+inputs and development tooling. Invalid audit output, inconsistent totals, expired active
+dispositions and high or critical findings fail qualification. There are no high or critical
+exceptions. New lower-severity findings remain visible as needing review. A disposition records the
+advisory, installed version, exact paths, exposure, remediation and review deadline in
+[`security/dependency-advisory-dispositions.json`](../../security/dependency-advisory-dispositions.json).
+Changes to dispositions are reviewed in a pull request.
 
-Against `main` at `36e617a`, pnpm 12.21.0 reported zero high or critical findings. The
-lower-severity findings below are recorded for review. They apply to the locked versions and paths
-at that commit.
-
-| Advisory                                                                                                                                           | Locked version                                        | Decision                                                                                                     |
-| -------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| [GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249), [GHSA-c859-jr93-m5j4](https://github.com/advisories/GHSA-c859-jr93-m5j4) | `minimatch` 10.2.6 via the React Router route scanner | Keep route discovery on the supported dependency range. Recheck when the route scanner updates.              |
-| [GHSA-3924-r96c-gp9w](https://github.com/advisories/GHSA-3924-r96c-gp9w)                                                                           | `minimatch` 11.0.9                                    | Qualify the patched release in a separate dependency update, including the build and route discovery checks. |
-| [GHSA-rfgr-cjwv-66j6](https://github.com/advisories/GHSA-rfgr-cjwv-66j6)                                                                           | `semver` 7.8.5 and 6.3.1                              | Qualify patch upgrades on each compatible major in a dependency PR. Keep both paths visible in the report.   |
+- The production graph no longer reports the affected `sharp → semver` path. Its supported range
+  resolved to `7.8.6`. Development paths moved from `6.3.1` to `6.3.2`.
+  [GHSA-rfgr-cjwv-66j6](https://github.com/advisories/GHSA-rfgr-cjwv-66j6)
+- The supported `minimatch` 11.x paths resolve to `11.0.19`, above the fixed `11.0.10`.
+  [GHSA-3924-r96c-gp9w](https://github.com/advisories/GHSA-3924-r96c-gp9w)
+- Two moderate advisories remain on `@react-router/fs-routes → minimatch@10.2.6`. The route scanner
+  uses developer-supplied route patterns during builds. Its supported major has no current
+  remediation for these advisories. Review by January 20, 2027, or when the scanner moves to a fixed
+  release. [GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249) ·
+  [GHSA-c859-jr93-m5j4](https://github.com/advisories/GHSA-c859-jr93-m5j4)
 
 ## Prior reviews
 
