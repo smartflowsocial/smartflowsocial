@@ -1,7 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const auth = vi.hoisted(() => ({
-  requireUserId: vi.fn<(request: Request) => Promise<string>>(),
+  requireSession:
+    vi.fn<
+      (request: Request) => Promise<{ userId: string; sessionId: string }>
+    >(),
+  querySessionIdentity: vi.fn<(sessionId: string) => string>(),
 }));
 
 const cascade = vi.hoisted(() => ({
@@ -251,7 +255,11 @@ const longformScenarios: Array<{
 describe("publishedPostsAction", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    auth.requireUserId.mockResolvedValue(USER_ID);
+    auth.requireSession.mockResolvedValue({
+      userId: USER_ID,
+      sessionId: "active-session",
+    });
+    auth.querySessionIdentity.mockReturnValue("active-cache-identity");
     cascade.cascadeDeleteScheduledDependentsForSourcePost.mockResolvedValue(
       undefined
     );
@@ -260,6 +268,30 @@ describe("publishedPostsAction", () => {
     posts.getPostsByIds.mockResolvedValue([]);
     posts.getLongFormPostsByIds.mockResolvedValue([]);
     chain.isPureRepostSourcePost.mockReturnValue(false);
+  });
+
+  it("rejects an old query session before executing any deletion", async () => {
+    const request = postRequest({ _action: "delete", postId: "post-1" });
+    request.headers.set("X-SFS-Query-Session", "previous-cache-identity");
+    await expectError(
+      await publishedPostsAction({ request }),
+      409,
+      "Your session changed. Refresh before deleting posts."
+    );
+    expect(
+      cascade.cascadeDeleteScheduledDependentsForSourcePost
+    ).not.toHaveBeenCalled();
+    expect(posts.deletePost).not.toHaveBeenCalled();
+  });
+
+  it("accepts a query session that matches the authenticated request", async () => {
+    const request = postRequest({ _action: "delete", postId: "post-1" });
+    request.headers.set("X-SFS-Query-Session", "active-cache-identity");
+    expect(await publishedPostsAction({ request })).toEqual({ success: true });
+    expect(posts.deletePost).toHaveBeenCalledWith({
+      id: "post-1",
+      userId: USER_ID,
+    });
   });
 
   describe("delete", () => {
