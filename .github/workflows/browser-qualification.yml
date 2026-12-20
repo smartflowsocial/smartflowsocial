@@ -96,9 +96,11 @@ jobs:
           pnpm exec playwright install --with-deps chromium firefox
       - name: Capture the production build
         run: |
+          node tests/visual/serve-lookup-fixture.mjs &
+          fixture_pid=$!
           (cd application && exec node --import "$GITHUB_WORKSPACE/tests/visual/freeze-fixture-clock.mjs" build/server.js) > "$RUNNER_TEMP/sfs-visual-server.log" 2>&1 &
           server_pid=$!
-          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          trap 'kill "$server_pid" "$fixture_pid" 2>/dev/null || true' EXIT
           curl --retry 30 --retry-connrefused --retry-delay 1 --max-time 5 --fail --silent http://127.0.0.1:3000/healthcheck > /dev/null
           pnpm --dir tests/visual test
       - name: Upload screenshots and browser findings

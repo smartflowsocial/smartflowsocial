@@ -6,6 +6,7 @@ import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 
 import { fixtureTime } from "./fixture-time.mjs";
+import { lookupNote } from "./lookup-fixture.mjs";
 
 const routes = [
   { id: "sign-in", route: "/", ready: "Browser Extension", anonymous: true },
@@ -70,7 +71,9 @@ async function openFixture(page, fixture, theme, viewport) {
     .find((directive) => directive.trim().startsWith("script-src "));
   expect(scriptPolicy).toMatch(/'nonce-[^']+'/);
   expect(scriptPolicy).not.toMatch(/unsafe-inline|unsafe-eval/);
-  expect(new URL(page.url()).pathname).toBe(fixture.route);
+  expect(new URL(page.url()).pathname).toBe(
+    new URL(fixture.route, origin).pathname
+  );
   if (fixture.ready === "main") {
     await expect(page.getByRole("main")).toBeVisible();
   } else {
@@ -192,6 +195,28 @@ for (const theme of ["light", "dark"]) {
 }
 
 for (const theme of ["light", "dark"]) {
+  test(`${theme} mobile reply sheet`, async ({ page }, testInfo) => {
+    const fixture = {
+      id: "reply-sheet",
+      route: `/dashboard/search/posts?q=${lookupNote.id}`,
+      ready: lookupNote.content,
+    };
+    await openFixture(page, fixture, theme, devices.mobile);
+    await page
+      .getByRole("button", { name: "Reply", exact: true })
+      .press("Enter");
+    const sheet = page.getByRole("dialog", { name: "Reply" });
+    await expect(sheet).toBeVisible();
+    await expect
+      .poll(() => page.locator("body").getAttribute("data-scroll-locked"))
+      .not.toBeNull();
+    await page.keyboard.press("Tab");
+    await expect(sheet.locator(":focus")).toBeVisible();
+    await capture(page, testInfo, fixture, theme, "mobile");
+    await page.keyboard.press("Escape");
+    await expect(sheet).toHaveCount(0);
+  });
+
   test(`${theme} desktop calendar dropdown`, async ({ page }, testInfo) => {
     const fixture = { ...routes[2], id: "calendar-dropdown" };
     await openFixture(page, fixture, theme, devices.desktop);

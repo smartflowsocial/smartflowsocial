@@ -16,9 +16,10 @@ Cypress continues to cover product workflows and release qualification.
 
 Use the isolated PostgreSQL and Redis settings in the workflow. Apply migrations and create the
 synthetic session with the existing Cypress fixture script. Use the `freeze-fixture-clock.mjs`
-preload shown in the workflow when seeding data and starting the production build. Pass the session
-cookie by environment variable and the exact application SHA as `VISUAL_COMMIT`. Do not record the
-cookie in the evidence.
+preload shown in the workflow when seeding data and starting the production build. Start
+`serve-lookup-fixture.mjs` as the loopback NostrMash HTTP source for the reply sheet fixture. Pass
+the session cookie by environment variable and the exact application SHA as `VISUAL_COMMIT`. Do not
+record the cookie in the evidence.
 
 ```sh
 cd tests/visual
