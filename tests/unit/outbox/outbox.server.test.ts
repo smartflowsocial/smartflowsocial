@@ -252,6 +252,7 @@ describe("Outbox Server Functions", () => {
       expect(result).toEqual(mockEvents);
       expect(prisma.outboxEvent.findMany).toHaveBeenCalledWith({
         where: {
+          eventType: { not: "GIVEAWAY_RELATIONSHIP_VERIFY" },
           processedAt: null,
           deadLetteredAt: null,
           OR: [{ scheduledFor: null }, { scheduledFor: { lte: now } }],
@@ -268,6 +269,23 @@ describe("Outbox Server Functions", () => {
         take: 50,
         orderBy: { createdAt: "asc" },
       });
+    });
+
+    it("selects only the giveaway lane when asked for one eligibility step", async () => {
+      (
+        prisma.outboxEvent.findMany as ReturnType<typeof vi.fn>
+      ).mockResolvedValue([]);
+      await getUnprocessedOutboxEvents(1, new Date(), {
+        giveawayRelationships: true,
+      });
+      expect(prisma.outboxEvent.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: objectContainingRecord({
+            eventType: "GIVEAWAY_RELATIONSHIP_VERIFY",
+          }),
+          take: 1,
+        })
+      );
     });
 
     it("should use default limit if not provided", async () => {

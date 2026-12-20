@@ -230,6 +230,24 @@ describe("runBroadcastDmJob", () => {
     expect(logs.logInfo).not.toHaveBeenCalled();
   });
 
+  it.each([
+    BroadcastCampaignStatus.DRAFT,
+    BroadcastCampaignStatus.AWAITING_SIGNATURE,
+  ])(
+    "does not publish a queued job for an unfinalized %s campaign",
+    async (campaignStatus) => {
+      prismaMock.broadcastRecipient.findFirst.mockResolvedValue(
+        recipientRow({ campaignStatus })
+      );
+      await expect(runBroadcastDmJob(broadcastJob())).resolves.toEqual({
+        success: true,
+        skipped: true,
+      });
+      expect(publishApi.publishSignedEventToRelays).not.toHaveBeenCalled();
+      expect(prismaMock.broadcastRecipient.update).not.toHaveBeenCalled();
+    }
+  );
+
   it("fails a recipient with no signed event and leaves a missing campaign open", async () => {
     prismaMock.broadcastRecipient.findFirst.mockResolvedValue(
       recipientRow({ signedEvent: null })

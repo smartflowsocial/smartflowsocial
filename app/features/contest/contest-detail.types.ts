@@ -73,6 +73,7 @@ export interface ContestDetailPageData {
     repostsCount: number;
     createdAtUnix: number;
   }>;
+  eligibilityMessage?: string;
   liveStats: {
     totalEntries: number;
     uniqueParticipants: number;

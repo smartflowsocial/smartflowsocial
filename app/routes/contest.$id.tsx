@@ -150,7 +150,12 @@ export default function PublicContestPageRoute() {
 
       <section className="border-border bg-surface rounded-lg border p-4">
         <h2 className="mb-3 text-sm font-semibold">Leaderboard</h2>
-        {data.rows.length === 0 ? (
+        {data.eligibilityUnavailable ? (
+          <p role="status" className="text-text-secondary text-sm">
+            Leaderboard unavailable while relationship eligibility is
+            unresolved.
+          </p>
+        ) : data.rows.length === 0 ? (
           <p className="text-text-secondary text-sm">No entries yet.</p>
         ) : (
           <ul className="space-y-2">

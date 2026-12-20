@@ -10,6 +10,7 @@ import {
 import type { Job } from "bullmq";
 
 import { appendBroadcastEventLog } from "~/features/broadcast/broadcast-activity-log.server";
+import { isBroadcastDispatchable } from "~/features/broadcast/broadcast-dispatch.server";
 import { publishSignedEventToRelays } from "~/features/nostr/publish-event.server";
 import type { SignedEvent } from "~/features/nostr/types";
 import { resolveExecutionRelays } from "~/features/relays/relay-resolution.server";
@@ -65,10 +66,7 @@ export async function runBroadcastDmJob(
     return { success: true, skipped: true };
   }
 
-  if (
-    row.campaign.status === BroadcastCampaignStatus.CANCELLED ||
-    row.campaign.status === BroadcastCampaignStatus.PAUSED
-  ) {
+  if (!isBroadcastDispatchable(row.campaign.status)) {
     return { success: true, skipped: true };
   }
 

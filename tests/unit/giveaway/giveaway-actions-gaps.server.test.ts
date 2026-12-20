@@ -46,6 +46,8 @@ const repo = vi.hoisted(() => ({
 }));
 
 const eligibility = vi.hoisted(() => ({
+  giveawayRelationshipPreview: vi.fn(() => ({})),
+  giveawayUsesRelationships: vi.fn(() => false),
   getEligibleParticipantsForGiveaway: vi.fn(
     async (): Promise<{ relatedEvents: Rel[] }> => ({ relatedEvents: [] })
   ),
@@ -63,7 +65,16 @@ vi.mock("~/features/payments/entitlements/deployment-mode.server", () => ({
 }));
 vi.mock(
   "~/features/giveaway/repositories/giveaway-actions-data.server",
-  () => repo
+  () => ({
+    ...repo,
+    updateGiveawayIfUnchanged: async (
+      giveaway: { id: string },
+      data: Record<string, unknown>
+    ) => {
+      await repo.updateGiveaway(giveaway.id, data);
+      return true;
+    },
+  })
 );
 vi.mock(
   "~/features/giveaway/repositories/giveaway-finalization-payment.server",

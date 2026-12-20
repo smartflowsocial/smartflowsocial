@@ -14,17 +14,17 @@ export async function loader({ request, url }: LoaderFunctionArgs) {
     return jsonResponse({ error: "Invalid pool" }, { status: 400 });
   }
 
-  const { pubkeys, fetchFailed } = await getBroadcastEligiblePoolPubkeys(
-    userId,
-    pool
-  );
+  const { pubkeys, fetchFailed, complete } =
+    await getBroadcastEligiblePoolPubkeys(userId, pool);
 
   return jsonResponse({
     pubkeys,
     fetchFailed,
-    truncatedNote:
-      pool === "followers" && pubkeys.length >= 1000
-        ? "Follower list may be capped by the cache (up to 1000)."
-        : null,
+    coverage: "locally_indexed",
+    consistency: "rolling",
+    complete,
+    truncatedNote: complete
+      ? null
+      : "This is a partial view of NostrMash’s locally indexed audience.",
   });
 }

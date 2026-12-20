@@ -39,13 +39,19 @@ describe("native Primal frames", () => {
           pubkey: PUBKEY,
           metadata_event_id: "c".repeat(64),
           metadata_created_at: 10,
-          profile: { name: "ada", display_name: "Ada", tags: [] },
+          profile: {
+            name: "ada",
+            display_name: "Ada",
+            tags: [],
+            lud16: "ada@example.test",
+          },
           stats: {
             follower_count: 3,
             following_count: 4,
             note_count: 5,
             zap_received_count: 6,
             sats_zapped: 7,
+            time_joined: 1700000000,
           },
         })
       )
@@ -57,6 +63,7 @@ describe("native Primal frames", () => {
     expect(eventContent(messages, 0)).toMatchObject({
       name: "ada",
       display_name: "Ada",
+      lud16: "ada@example.test",
     });
     expect(eventContent(messages, 10000105)).toMatchObject({
       followers_count: 3,
@@ -64,6 +71,7 @@ describe("native Primal frames", () => {
       note_count: 5,
       total_zap_count: 6,
       total_satszapped: 7,
+      time_joined: 1700000000,
     });
     const statsEvent = messages?.find(
       (message) =>

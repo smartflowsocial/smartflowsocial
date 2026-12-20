@@ -1,3 +1,6 @@
+import { createHash } from "node:crypto";
+
+import { durableFollowVerificationEnabled } from "~/features/nostr/relationship-evidence.server";
 import { getUserById } from "~/features/user";
 
 import type { Giveaway } from "./data/giveaway-prisma-types.server";
@@ -7,6 +10,10 @@ import {
   processGiveawayParticipants,
   type GiveawayParticipantFilters,
 } from "./giveaway-loader.server";
+import {
+  type GiveawayRelationshipDecision,
+  verifyGiveawayParticipants,
+} from "./giveaway-relationship-checkpoint.server";
 import { getPostsInScope } from "./giveaway-scope.server";
 import {
   countEligibleAccountsForEngagementTypes,
@@ -80,10 +87,52 @@ export function relatedEventsFromPubkeys(pubkeys: string[]): RelatedEvent[] {
   }));
 }
 
+const RELATIONSHIP_POLICY = "local-current-contact-list-v1";
+
+export function giveawayUsesRelationships(g: Giveaway): boolean {
+  const filters = g.filters as GiveawayParticipantFilters | undefined;
+  return (
+    scopeIsFollowGraphAccountPool(g.scopeType) ||
+    filters?.excludeNonFollowers === true
+  );
+}
+
+export function giveawayRelationshipPreview(
+  g: Giveaway,
+  participants: RelatedEvent[],
+  decision?: GiveawayRelationshipDecision
+): {
+  relationshipPolicy?: string;
+  relationshipPoolHash?: string;
+  relationshipCandidateHash?: string;
+  relationshipAsOf?: string | null;
+} {
+  if (!giveawayUsesRelationships(g)) return {};
+  const pubkeys = [
+    ...new Set(participants.map((event) => event.pubkey)),
+  ].sort();
+  const hash = createHash("sha256")
+    .update(JSON.stringify(pubkeys))
+    .digest("hex");
+  return {
+    relationshipPolicy: RELATIONSHIP_POLICY,
+    relationshipPoolHash: hash,
+    ...(decision
+      ? {
+          relationshipCandidateHash: decision.candidateHash,
+          relationshipAsOf: decision.asOf,
+        }
+      : {}),
+  };
+}
+
 export async function getEligibleParticipantsForGiveaway(
   userId: string,
   g: Giveaway
-): Promise<{ relatedEvents: RelatedEvent[] }> {
+): Promise<{
+  relatedEvents: RelatedEvent[];
+  decision?: GiveawayRelationshipDecision;
+}> {
   const scope = scopeFromGiveaway(g);
   const user = await getUserById(userId);
   if (!user) throw new Error("User not found");
@@ -169,13 +218,25 @@ export async function getEligibleParticipantsForGiveaway(
     eventsForSelection,
     rootEventIdToAuthorPubkey
   );
+  let decision: GiveawayRelationshipDecision | undefined;
+  const verifyFollowers =
+    filters?.excludeNonFollowers && durableFollowVerificationEnabled()
+      ? async (owner: string, candidates: string[]) => {
+          decision = await verifyGiveawayParticipants(g, owner, candidates, {
+            background: true,
+          });
+          return decision.followers;
+        }
+      : undefined;
   const processed = await processGiveawayParticipants(
     eventsForSelection,
     userId,
     userWithDefaults,
-    filters ? { filters } : undefined
+    filters
+      ? { filters, ...(verifyFollowers ? { verifyFollowers } : {}) }
+      : undefined
   );
-  return { relatedEvents: processed };
+  return { relatedEvents: processed, decision };
 }
 
 export function runSelectionForGiveaway(
