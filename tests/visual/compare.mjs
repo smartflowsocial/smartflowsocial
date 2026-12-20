@@ -27,12 +27,12 @@ for (const [view, now] of after) {
   const previous = before.get(view);
   if (!previous) throw new Error(`Missing baseline for ${view}`);
   const existing = new Set(
-    previous.violations.flatMap(({ id, targets }) =>
-      targets.map((target) => JSON.stringify([id, target]))
+    previous.violations.flatMap(({ id, targets, locations }) =>
+      (locations ?? targets).map((target) => JSON.stringify([id, target]))
     )
   );
-  const additions = now.violations.flatMap(({ id, targets }) =>
-    targets
+  const additions = now.violations.flatMap(({ id, targets, locations }) =>
+    (locations ?? targets)
       .filter((target) => !existing.has(JSON.stringify([id, target])))
       .map(() => id)
   );

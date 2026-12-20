@@ -167,7 +167,9 @@ export function EmptySlotCellContent({
         })
       }
       tabIndex={isFutureSlot ? 0 : -1}
-      aria-label={isFutureSlot ? "Open composer in this slot" : undefined}
+      aria-label={
+        isFutureSlot ? "Open composer in this slot" : "Clear calendar selection"
+      }
     >
       {isFutureSlot && isActive ? (
         <EmptySlotCreateMenu
@@ -235,7 +237,9 @@ export function DayViewEmptyColumnArea({
       }
       role="button"
       tabIndex={isFutureSlot ? 0 : -1}
-      aria-label={isFutureSlot ? "Open composer in this slot" : undefined}
+      aria-label={
+        isFutureSlot ? "Open composer in this slot" : "Clear calendar selection"
+      }
     >
       {isFutureSlot && isActive ? (
         <EmptySlotCreateMenu

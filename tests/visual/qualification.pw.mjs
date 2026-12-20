@@ -120,6 +120,7 @@ async function capture(page, testInfo, fixture, theme, device, readFocus) {
 
   const results = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+    .options({ xpath: true })
     .analyze();
   const violations = results.violations
     .filter(({ impact }) => impact === "serious" || impact === "critical")
@@ -127,6 +128,7 @@ async function capture(page, testInfo, fixture, theme, device, readFocus) {
       id,
       impact,
       targets: nodes.map(({ target }) => target),
+      locations: nodes.map(({ xpath, target }) => xpath ?? target),
     }));
   const focusRestored = await readFocus?.();
   const csp = await page.evaluate(() => window.qualificationViolations);
