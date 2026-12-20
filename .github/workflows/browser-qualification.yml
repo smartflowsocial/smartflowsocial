@@ -1,0 +1,128 @@
+name: Browser qualification
+
+on:
+  pull_request:
+    branches: [main, develop]
+    paths:
+      - app/**
+      - tests/visual/**
+      - .github/workflows/browser-qualification.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: browser-qualification-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  capture:
+    name: Browser evidence (${{ matrix.version }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - version: before
+            sha: ${{ github.event.pull_request.base.sha }}
+          - version: after
+            sha: ${{ github.event.pull_request.head.sha }}
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: smartflow_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres -d smartflow_test"
+          --health-interval 5s --health-timeout 4s --health-retries 12
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 4s --health-retries 12
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/smartflow_test
+      REDIS_URL: redis://127.0.0.1:6379
+      SESSION_SECRET: synthetic-browser-qualification-session-secret
+      SFS_DEPLOYMENT_MODE: hosted
+      NODE_ENV: production
+      E2E_TEST: "true"
+      DISABLE_RATE_LIMIT: "true"
+      NOSTRMASH_BASE_URL: http://127.0.0.1:3999
+      NOSTRMASH_WS_URL: ws://127.0.0.1:3999/primal/ws/v1
+      PRIMAL_UPSTREAM_URLS: ws://127.0.0.1:3999/primal/ws
+      TZ: UTC
+      VISUAL_COMMIT: ${{ matrix.sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ matrix.sha }}
+          path: application
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: application/.nvmrc
+      - name: Install and build the application revision
+        working-directory: application
+        run: |
+          CYPRESS_INSTALL_BINARY=0 HUSKY=0 pnpm install --frozen-lockfile --prod=false
+          pnpm exec prisma migrate deploy
+          pnpm build
+      - name: Start the production server with a synthetic account
+        working-directory: application
+        run: |
+          fixture=npub1vf8j2cdqlufr6w5sg03ak24frk3m36cxjmnw598f3adf6vuyvwuq2meyfk
+          session=$(pnpm exec tsx tests/e2e/support/create-nostr-user.ts "$fixture" | awk '/^<cookie>/{getline; print $1}')
+          test -n "$session"
+          echo "::add-mask::$session"
+          echo "VISUAL_SESSION=$session" >> "$GITHUB_ENV"
+          pnpm exec tsx tests/e2e/support/create-scheduled-post.ts "$fixture" "Synthetic calendar entry"
+          node build/server.js > "$RUNNER_TEMP/sfs-visual-server.log" 2>&1 &
+          curl --retry 30 --retry-connrefused --retry-delay 1 --max-time 5 --fail --silent http://localhost:3000/healthcheck > /dev/null
+      - name: Install the pinned browsers and capture evidence
+        working-directory: tests/visual
+        run: |
+          pnpm install --ignore-workspace --frozen-lockfile --prod=false
+          pnpm exec playwright install --with-deps chromium firefox
+          pnpm test
+      - name: Upload screenshots and browser findings
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: visual-${{ matrix.version }}-${{ matrix.sha }}
+          path: tests/visual/artifacts/
+          if-no-files-found: warn
+          retention-days: 7
+
+  compare:
+    name: Compare browser evidence
+    runs-on: ubuntu-latest
+    needs: capture
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - uses: actions/download-artifact@v8
+        with:
+          name: visual-before-${{ github.event.pull_request.base.sha }}
+          path: before
+      - uses: actions/download-artifact@v8
+        with:
+          name: visual-after-${{ github.event.pull_request.head.sha }}
+          path: after
+      - name: Compare screenshots and detect new accessibility findings
+        run: node tests/visual/compare.mjs before after >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,222 @@
+import { createHash } from "node:crypto";
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+
+import { AxeBuilder } from "@axe-core/playwright";
+import { expect, test } from "@playwright/test";
+
+const origin = "http://localhost:3000";
+const routes = [
+  { id: "sign-in", route: "/", ready: "Browser Extension", anonymous: true },
+  { id: "dashboard", route: "/dashboard", ready: "main" },
+  { id: "calendar", route: "/dashboard/calendar", ready: "Today" },
+  { id: "composer", route: "/dashboard/compose", ready: "Save draft" },
+  {
+    id: "analytics-unavailable",
+    route: "/dashboard/analytics",
+    ready: "Analytics",
+  },
+  {
+    id: "giveaway-builder",
+    route: "/dashboard/giveaway/new",
+    ready: "New giveaway",
+  },
+  {
+    id: "broadcast-builder",
+    route: "/dashboard/broadcasts/new",
+    ready: "New broadcast",
+  },
+  { id: "settings", route: "/dashboard/settings", ready: "Settings" },
+];
+
+const devices = {
+  desktop: { width: 1440, height: 900 },
+  mobile: { width: 390, height: 844 },
+};
+
+async function openFixture(page, fixture, theme, viewport) {
+  await page.setViewportSize(viewport);
+  await page.emulateMedia({ colorScheme: theme });
+  await page.addInitScript(() => {
+    const violations = [];
+    window.qualificationViolations = violations;
+    addEventListener("securitypolicyviolation", ({ violatedDirective }) => {
+      violations.push(violatedDirective);
+    });
+  });
+  await page.route("**/*", (route) => {
+    const target = new URL(route.request().url());
+    return target.origin === origin ? route.continue() : route.abort();
+  });
+  if (!fixture.anonymous) {
+    const cookie = process.env["VISUAL_SESSION"];
+    if (!cookie) throw new Error("Synthetic session is missing");
+    await page
+      .context()
+      .addCookies([
+        { name: "__session", value: cookie, url: origin, httpOnly: true },
+      ]);
+  }
+  const response = await page.goto(fixture.route);
+  expect(response?.ok()).toBe(true);
+  const scriptPolicy = response
+    ?.headers()
+    ["content-security-policy"]?.split(";")
+    .find((directive) => directive.trim().startsWith("script-src "));
+  expect(scriptPolicy).toMatch(/'nonce-[^']+'/);
+  expect(scriptPolicy).not.toMatch(/unsafe-inline|unsafe-eval/);
+  expect(new URL(page.url()).pathname).toBe(fixture.route);
+  if (fixture.ready === "main") {
+    await expect(page.getByRole("main")).toBeVisible();
+  } else {
+    await expect(
+      page
+        .getByText(fixture.ready, { exact: true })
+        .filter({ visible: true })
+        .first()
+    ).toBeVisible();
+  }
+  await expect(page.locator("html")).toHaveClass(
+    theme === "dark" ? /\bdark\b/ : /^(?!.*\bdark\b)/
+  );
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+}
+
+function imageHash(image) {
+  return createHash("sha256").update(image).digest("hex");
+}
+
+async function capture(page, testInfo, fixture, theme, device) {
+  const commit = process.env["VISUAL_COMMIT"];
+  if (!commit || !/^[a-f0-9]{40}$/.test(commit))
+    throw new Error("Visual commit identity is missing");
+  const browser = testInfo.project.name;
+  const directory = join("artifacts", browser, theme, device, fixture.id);
+  await mkdir(directory, { recursive: true });
+  // Stabilize motion using Playwright's screenshot option while keeping the page's production CSP.
+  const options = { animations: "disabled", caret: "hide", scale: "css" };
+  const first = await page.screenshot(options);
+  await expect(async () => {
+    expect(imageHash(await page.screenshot(options))).toBe(imageHash(first));
+  }).toPass({ timeout: 2500 });
+  await writeFile(join(directory, "screen.png"), first);
+
+  const results = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+    .analyze();
+  const violations = results.violations
+    .filter(({ impact }) => impact === "serious" || impact === "critical")
+    .map(({ id, impact, nodes }) => ({
+      id,
+      impact,
+      targets: nodes.map(({ target }) => target),
+    }));
+  const csp = await page.evaluate(() => window.qualificationViolations);
+  await writeFile(
+    join(directory, "evidence.json"),
+    JSON.stringify(
+      {
+        commit,
+        browser,
+        theme,
+        viewport: devices[device],
+        route: fixture.route,
+        fixture: fixture.id,
+        imageSha256: imageHash(first),
+        violations,
+        csp,
+      },
+      null,
+      2
+    )
+  );
+  expect(csp, "Production CSP violations during the interaction").toEqual([]);
+}
+
+for (const theme of ["light", "dark"]) {
+  for (const [device, viewport] of Object.entries(devices)) {
+    for (const fixture of routes) {
+      test(`${theme} ${device} ${fixture.id}`, async ({ page }, testInfo) => {
+        await openFixture(page, fixture, theme, viewport);
+        await capture(page, testInfo, fixture, theme, device);
+      });
+    }
+
+    test(`${theme} ${device} account dialog keyboard access`, async ({
+      page,
+    }, testInfo) => {
+      const fixture = { ...routes[1], id: "account-dialog" };
+      await openFixture(page, fixture, theme, viewport);
+      const trigger = page.getByRole("button", { name: /^Account:/ });
+      await trigger.press("Enter");
+      const dialog = page.getByRole("dialog", { name: "Account" });
+      await expect(dialog).toBeVisible();
+      await expect
+        .poll(() => page.locator("body").getAttribute("data-scroll-locked"))
+        .not.toBeNull();
+      await page.keyboard.press("Tab");
+      await expect(dialog.locator(":focus")).toBeVisible();
+      await capture(page, testInfo, fixture, theme, device);
+      await page.keyboard.press("Escape");
+      await expect(dialog).toHaveCount(0);
+      await expect(trigger).toBeFocused();
+      await expect(page.locator("body")).not.toHaveAttribute(
+        "data-scroll-locked",
+        /.+/
+      );
+    });
+  }
+
+  test(`${theme} mobile navigation opens and restores keyboard focus`, async ({
+    page,
+  }, testInfo) => {
+    const fixture = { ...routes[1], id: "mobile-navigation" };
+    await openFixture(page, fixture, theme, devices.mobile);
+    const trigger = page.getByRole("button", { name: "Open navigation" });
+    await trigger.press("Enter");
+    const close = page.getByRole("button", { name: "Close navigation" });
+    await expect(close).toBeVisible();
+    await capture(page, testInfo, fixture, theme, "mobile");
+    await close.press("Enter");
+    await expect(trigger).toBeFocused();
+  });
+}
+
+for (const theme of ["light", "dark"]) {
+  test(`${theme} mobile calendar popover`, async ({ page }, testInfo) => {
+    const fixture = { ...routes[2], id: "calendar-popover" };
+    await openFixture(page, fixture, theme, devices.mobile);
+    await page.getByRole("radio", { name: "Day", exact: true }).click();
+    const trigger = page.getByRole("button", { name: "Pick a date" });
+    await trigger.press("Enter");
+    await expect(
+      page.getByRole("button", { name: "Next month" })
+    ).toBeVisible();
+    await capture(page, testInfo, fixture, theme, "mobile");
+    await page.keyboard.press("Escape");
+    await expect(trigger).toBeFocused();
+  });
+
+  test(`${theme} mobile settings select`, async ({ page }, testInfo) => {
+    const fixture = { ...routes[7], id: "settings-select" };
+    await openFixture(page, fixture, theme, devices.mobile);
+    const trigger = page.getByRole("combobox", { name: "Settings section" });
+    await trigger.press("ArrowDown");
+    await expect(page.getByRole("listbox")).toBeVisible();
+    await capture(page, testInfo, fixture, theme, "mobile");
+    await page.keyboard.press("Escape");
+    await expect(trigger).toBeFocused();
+  });
+
+  test(`${theme} broadcast required field validation`, async ({
+    page,
+  }, testInfo) => {
+    const fixture = { ...routes[6], id: "broadcast-validation" };
+    await openFixture(page, fixture, theme, devices.desktop);
+    const input = page.locator("#broadcast-internal-name");
+    const valid = await input.evaluate((field) => field.reportValidity());
+    expect(valid).toBe(false);
+    await expect(input).toBeFocused();
+    await capture(page, testInfo, fixture, theme, "desktop");
+  });
+}
