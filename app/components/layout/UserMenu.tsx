@@ -243,7 +243,7 @@ const UserMenuAccountTrigger = forwardRef<
       )}
       {...buttonProps}
     >
-      <Avatar className={triggerAvatarClass}>
+      <Avatar className={triggerAvatarClass} aria-hidden="true">
         {currentAvatar ? (
           <AvatarImage
             src={currentAvatar}

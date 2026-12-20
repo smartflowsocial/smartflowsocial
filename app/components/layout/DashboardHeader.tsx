@@ -22,7 +22,13 @@ import {
   Trophy,
   X,
 } from "lucide-react";
-import { useCallback, useState, useEffect, useRef } from "react";
+import {
+  useCallback,
+  useState,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+} from "react";
 import type { MouseEvent, RefObject } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 
@@ -626,10 +632,17 @@ export default function Header({
   const sidebarInert = isMobile && !mobileSidebarOpen;
   const mobileToggleRef = useRef<HTMLButtonElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const restoreMobileFocus = useRef(false);
   const closeMobileNavigation = useCallback(() => {
+    restoreMobileFocus.current = true;
     setMobileSidebarOpen(false);
-    mobileToggleRef.current?.focus();
   }, [setMobileSidebarOpen]);
+
+  useLayoutEffect(() => {
+    if (mobileSidebarOpen || !restoreMobileFocus.current) return;
+    restoreMobileFocus.current = false;
+    mobileToggleRef.current?.focus({ preventScroll: true });
+  }, [mobileSidebarOpen]);
 
   useEffect(() => {
     if (!isMobile || !mobileSidebarOpen) return;

@@ -96,6 +96,7 @@ export function TimeGridRow({
       }}
     >
       <div
+        role="row"
         className="relative flex min-h-0 w-full min-w-0 flex-1 items-stretch overflow-visible"
         style={{ height: ROW_HEIGHT_PX - 1, zIndex: TIME_GRID_ROW_CONTENT_Z }}
       >
