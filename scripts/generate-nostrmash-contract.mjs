@@ -7,9 +7,9 @@ import { parse } from "yaml";
 
 import { selectNostrMashContract } from "./select-nostrmash-contract.mjs";
 
-const revision = "a05ab25b24f35dc740cddcc2d15c60b5c70c153d";
+const revision = "df62249727c4320ca06fdf60eaba117b02b2f02b";
 const digest =
-  "d5687ad6b5802304cbf237b53797666b53582be77a71a48b387658ef73615bc2";
+  "9235530a0d5270ce8211fcd30c79b5a8ee6e05773303833824e6532e7a5d0a6b";
 const source = `https://raw.githubusercontent.com/nostrmash/nostrmash/${revision}/docs/openapi.yaml`;
 const destination = new URL(
   "../app/features/nostrmash/native-contract.generated.d.ts",

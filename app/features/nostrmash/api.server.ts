@@ -9,10 +9,10 @@ import { logWarning } from "~/lib/error-logger.server";
 // abort the author-page read, and the analytics catalog stays empty.
 setDefaultResultOrder("ipv4first");
 
-import type { paths } from "./native-contract.generated";
+import type { components, paths } from "./native-contract.generated";
 import {
   asRecord,
-  noteCountsSchema,
+  canonicalNoteCountsSchema,
   parseAuthorPage,
   parseCounts,
   parseEventLookup,
@@ -32,12 +32,14 @@ const batchProjection = z.object({
   source: z.literal("nostrmash"),
   dictionary_version: z.literal("1"),
   projection_version: z.literal("note-counts-v1"),
-});
+}) satisfies z.ZodType<components["schemas"]["AnalyticsMeasurement"]>;
 const timestamp = z.iso.datetime({ offset: true });
 const batch = z.object({
   measurement: batchProjection,
   measured_at: timestamp,
   items: z.array(z.unknown()).max(NOTE_COUNT_BATCH_SIZE),
+  partial: z.literal(false).optional(),
+  degraded: z.literal(false).optional(),
 });
 const missingBatchItem = z.object({
   event_id: z.string().regex(/^[0-9a-f]{64}$/),
@@ -49,7 +51,7 @@ const batchItem = z.object({
   event_id: z.string().regex(/^[0-9a-f]{64}$/),
   status: z.literal("available"),
   first_indexed_at: timestamp,
-  counts: noteCountsSchema,
+  counts: canonicalNoteCountsSchema,
 });
 
 export async function readCanonicalIndexBatch(ids: readonly string[]) {
