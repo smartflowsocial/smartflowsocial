@@ -308,6 +308,11 @@ for (const theme of ["light", "dark"]) {
         });
       expect(revokedSession.status()).toBe(302);
 
+      await expect(
+        page
+          .getByText(routes[0].ready, { exact: true })
+          .filter({ visible: true })
+      ).toBeVisible();
       await setFixtureSession(page, sessions.child);
       await page.goto("/dashboard");
       await expect(account).toHaveAttribute("data-state", "closed");
@@ -477,12 +482,14 @@ for (const theme of ["light", "dark"]) {
     const fixture = { ...routes[7], id: "settings-select" };
     await openFixture(page, fixture, theme, devices.mobile);
     const trigger = page.getByRole("combobox", { name: "Settings section" });
+    const listbox = page.getByRole("listbox");
     await expect(async () => {
+      if (await listbox.isVisible()) return;
       await trigger.focus();
       await expect(trigger).toBeFocused({ timeout: 500 });
+      await trigger.press("Enter");
+      await expect(listbox).toBeVisible({ timeout: 700 });
     }).toPass({ timeout: 5_000 });
-    await trigger.press("Enter");
-    await expect(page.getByRole("listbox")).toBeVisible();
     await capture(page, testInfo, fixture, theme, "mobile");
     await page.keyboard.press("Escape");
     await expect(trigger).toBeFocused();
