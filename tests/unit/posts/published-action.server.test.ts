@@ -448,6 +448,25 @@ describe("publishedPostsAction", () => {
       expect(posts.deletePost).not.toHaveBeenCalled();
     });
 
+    it("keeps an overlapping deletion unconfirmed when the source disappears after cascading", async () => {
+      posts.deletePost.mockResolvedValueOnce(null);
+      await expect(
+        runAction({
+          _action: "bulkDelete",
+          postIds: JSON.stringify(["post-1", "post-2"]),
+        })
+      ).resolves.toEqual({
+        success: false,
+        results: [
+          { id: "post-1", type: "post", outcome: "unconfirmed" },
+          { id: "post-2", type: "post", outcome: "deleted" },
+        ],
+      });
+      expect(
+        cascade.cascadeDeleteScheduledDependentsForSourcePost
+      ).toHaveBeenCalledWith("post-1", USER_ID);
+    });
+
     it("waits for the later deletion after an earlier operation rejects", async () => {
       const delayed = deferred<{ id: string }>();
       const started = deferred<void>();
