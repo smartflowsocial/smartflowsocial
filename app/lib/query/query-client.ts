@@ -1,16 +1,7 @@
-/**
- * TanStack Query client configuration
- * Provides a singleton QueryClient instance for the application
- */
-
 import { QueryClient } from "@tanstack/react-query";
 
 import { isDev } from "~/lib/runtime-env";
 
-/**
- * Default query client configuration
- * Optimized for Remix SSR and client-side data fetching
- */
 export function createQueryClient() {
   return new QueryClient({
     defaultOptions: {
@@ -29,26 +20,9 @@ export function createQueryClient() {
         refetchOnReconnect: false,
       },
       mutations: {
-        // Retry failed mutations 1 time
-        retry: 1,
+        // Writes need an explicit, qualified idempotency policy before retrying.
+        retry: false,
       },
     },
   });
-}
-
-/**
- * Singleton QueryClient instance
- * Created once and reused across the application
- */
-let browserQueryClient: QueryClient | undefined;
-
-export function getQueryClient() {
-  if (typeof window === "undefined") {
-    // Server: always make a new query client
-    return createQueryClient();
-  } else {
-    // Browser: use singleton pattern to keep the same query client
-    browserQueryClient ??= createQueryClient();
-    return browserQueryClient;
-  }
 }

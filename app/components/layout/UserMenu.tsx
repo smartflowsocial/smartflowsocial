@@ -1,4 +1,3 @@
-import { useQueryClient } from "@tanstack/react-query";
 import { LogOut } from "lucide-react";
 import {
   forwardRef,
@@ -27,6 +26,7 @@ import { getCanonicalPlanPolicy } from "~/features/payments/plan-policy";
 import { useSubscription } from "~/features/payments/types";
 import { handleErrorSafely } from "~/lib/error-handler.client";
 import { formatNpubShort } from "~/lib/nostr-conversion";
+import { useQueryScope } from "~/lib/query/QueryProvider";
 import { useOptionalUser } from "~/lib/remix-utils";
 import { cn } from "~/lib/utils";
 
@@ -271,7 +271,7 @@ export default function UserMenu() {
   const fetcher = useFetcher<{ children: ChildAccount[] }>();
   const parentFetcher = useFetcher<{ parent: ChildAccount | null }>();
   const logoutFetcher = useFetcher();
-  const queryClient = useQueryClient();
+  const queryScope = useQueryScope();
   const hasReloadedRef = useRef(false);
   const wasSubmittingRef = useRef(false);
   const [open, setOpen] = useState(false);
@@ -340,18 +340,24 @@ export default function UserMenu() {
       wasSubmittingRef.current = false;
       // Clear all client-side state
       clearActiveSignerConfig();
-      queryClient.clear();
+      queryScope.dispose();
       // Force full page reload to ensure all Remix loader data is fresh
       window.location.href = "/";
     }
-  }, [logoutFetcher.state, queryClient]);
+  }, [logoutFetcher.state, queryScope]);
 
   // Don't render if no user
   if (!user) return null;
 
   const onSwitch = async (childNpub: string) => {
     try {
-      await fetch("/logout", { method: "POST", credentials: "same-origin" });
+      const response = await fetch("/logout", {
+        method: "POST",
+        credentials: "same-origin",
+      });
+      if (!response.ok)
+        throw new Error("Could not log out before switching accounts");
+      queryScope.dispose();
       window.location.assign(
         `/login?expectedPubkey=${encodeURIComponent(childNpub)}`
       );
@@ -366,7 +372,13 @@ export default function UserMenu() {
   const onSwitchParent = async () => {
     if (!parentNpub) return;
     try {
-      await fetch("/logout", { method: "POST", credentials: "same-origin" });
+      const response = await fetch("/logout", {
+        method: "POST",
+        credentials: "same-origin",
+      });
+      if (!response.ok)
+        throw new Error("Could not log out before switching accounts");
+      queryScope.dispose();
       window.location.assign(
         `/login?expectedPubkey=${encodeURIComponent(parentNpub)}`
       );
