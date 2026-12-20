@@ -7,9 +7,7 @@ import type {
 } from "~/features/giveaway/data/giveaway-prisma-types.server";
 import {
   financialCustody,
-  protectFinancialNotes,
-  qualifyingNotes,
-  exactPostSource,
+  protectGiveawayObligation,
 } from "~/lib/nostrmash-financial-custody.server";
 import { prisma } from "~/lib/prisma.server";
 
@@ -42,23 +40,7 @@ export async function updateGiveaway(
           data,
         });
         if (row.lockedAt && (row.plannedPayoutSats ?? 0) > 0) {
-          const ids = qualifyingNotes(row.winnerSnapshot);
-          if (row.scopeType === "SINGLE_POST") {
-            const ref = row.scopeReference;
-            const postId =
-              ref &&
-              typeof ref === "object" &&
-              !Array.isArray(ref) &&
-              ref["postId"];
-            if (typeof postId !== "string" || !postId)
-              throw new Error("Missing giveaway source");
-            const post = await tx.post.findFirst({
-              where: { id: postId, userId: row.userId },
-              select: { nostrEventId: true, signedEvent: true },
-            });
-            ids.push(exactPostSource(postId, post));
-          }
-          await protectFinancialNotes(tx, custody, ids);
+          await protectGiveawayObligation(tx, custody, row);
         }
         return row;
       },

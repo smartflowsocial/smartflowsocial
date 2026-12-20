@@ -19,6 +19,7 @@ import { getPlanDisplayName, getUserPlanType } from "~/features/payments/types";
 import { env } from "~/lib/env.server";
 import { logError } from "~/lib/error-logger.server";
 import { ExternalServiceError } from "~/lib/errors";
+import { protectContestQuote } from "~/lib/nostrmash-financial-custody.server";
 
 import {
   isUniqueConstraintError,
@@ -194,6 +195,7 @@ export async function createContestFinalizationInvoice(params: {
       if (again.kind !== "collect" || again.quote.feeSats !== due.feeSats) {
         throw new Error(NO_CONTEST_FINALIZATION_FEE);
       }
+      await protectContestQuote(tx, contest);
       await expireContestFinalizationByIds(again.expireIds);
       const request = await withOwnerWalletInvoiceRequestTimeout(
         ln.requestPayment(SATS(due.feeSats) as unknown as { amount: number })

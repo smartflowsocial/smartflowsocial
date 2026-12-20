@@ -1,5 +1,3 @@
-import type { Prisma } from "@prisma/client";
-
 import { singleFlight } from "~/features/payments/finalization-invoice-guard";
 import { prisma } from "~/lib/prisma.server";
 
@@ -13,7 +11,9 @@ const FINALIZATION_CREATE_LOCK_MS = 70_000;
  */
 export async function runLockedFinalizationCreate<T>(
   lockKey: string,
-  run: (tx: Prisma.TransactionClient) => Promise<T>
+  run: (
+    tx: Parameters<Parameters<typeof prisma.$transaction>[0]>[0]
+  ) => Promise<T>
 ): Promise<T> {
   return singleFlight(lockKey, async () =>
     prisma.$transaction(
@@ -23,7 +23,7 @@ export async function runLockedFinalizationCreate<T>(
             ('x' || substr(md5(${lockKey}), 1, 16))::bit(64)::bigint
           )
         `;
-        return run(tx as unknown as Prisma.TransactionClient);
+        return run(tx);
       },
       { timeout: FINALIZATION_CREATE_LOCK_MS, maxWait: 15_000 }
     )

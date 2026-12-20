@@ -1,5 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+const finance = vi.hoisted(() => ({
+  financialCustody: vi.fn(),
+  protectFinancialNotes: vi.fn(),
+}));
+vi.mock("~/lib/nostrmash-financial-custody.server", () => finance);
+
 const prismaMock = vi.hoisted(() => {
   const query = () => vi.fn<(...args: unknown[]) => Promise<unknown>>();
   return {
@@ -279,6 +285,32 @@ describe("freezeContestAtDeadline", () => {
     await expect(
       freezeContestAtDeadline("user-1", "contest-1")
     ).rejects.toThrow("relay down");
+  });
+
+  it("requires custody of positive review winners before the snapshot can commit", async () => {
+    const custody = {};
+    finance.financialCustody.mockReturnValueOnce(custody);
+    finance.protectFinancialNotes.mockRejectedValueOnce(new Error("refused"));
+    vi.mocked(getContestById).mockResolvedValueOnce(
+      buildContest({
+        status: "LIVE",
+        winnerCount: 1,
+        prizeMode: "EQUAL",
+        equalRewardSats: 500,
+      })
+    );
+    vi.mocked(resolveContestEntries).mockResolvedValueOnce([
+      resolved("paid"),
+      resolved("alternate"),
+    ]);
+    await expect(
+      freezeContestAtDeadline("user-1", "contest-1")
+    ).rejects.toThrow("refused");
+    expect(finance.protectFinancialNotes).toHaveBeenCalledWith(tx, custody, [
+      "note-source-1",
+      "paid",
+    ]);
+    expect(tx.contestSnapshot.create).not.toHaveBeenCalled();
   });
 
   it("freezes equal rewards, alternates, and a default tie-break", async () => {

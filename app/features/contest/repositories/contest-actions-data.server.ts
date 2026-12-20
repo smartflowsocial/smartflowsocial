@@ -8,7 +8,7 @@ import {
 } from "~/features/posts/repositories/post-reference-custody.server";
 import {
   financialCustody,
-  protectFinancialNotes,
+  protectContestObligation,
 } from "~/lib/nostrmash-financial-custody.server";
 import { prisma } from "~/lib/prisma.server";
 
@@ -94,16 +94,7 @@ export async function updateContest(
       async (tx) => {
         const row = await tx.contest.update({ where: { id: contestId }, data });
         if (row.lockedAt && (row.plannedPayoutSats ?? 0) > 0) {
-          const winners = await tx.contestWinner.findMany({
-            where: { contestId, isAlternate: false, rewardSats: { gt: 0 } },
-            select: { entry: { select: { entryEventId: true } } },
-            take: 513,
-          });
-          if (winners.length > 512 || !winners.length)
-            throw new Error("Unverified contest winners");
-          const ids = winners.map((w) => w.entry.entryEventId);
-          if (row.sourceNoteId) ids.push(row.sourceNoteId);
-          await protectFinancialNotes(tx, custody, ids);
+          await protectContestObligation(tx, custody, contestId, row);
         }
         return row;
       },

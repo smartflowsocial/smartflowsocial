@@ -5,6 +5,10 @@ import { getUserSubscription } from "~/features/payments/data";
 import { getPlanDisplayName, getUserPlanType } from "~/features/payments/types";
 import type { UserSubscription } from "~/features/payments/types";
 import { prisma } from "~/lib/prisma.server";
+import {
+  financialCustody,
+  protectFinancialNotes,
+} from "~/lib/nostrmash-financial-custody.server";
 
 import type { Prisma } from "./data/contest-prisma-types.server";
 import { quoteContestFinalization } from "./contest-finalization-fee.server";
@@ -97,6 +101,16 @@ export async function freezeContestAtDeadline(
       sourceNote,
       ...entries.map((row) => row.entryEventId),
     ]);
+    const custody = financialCustody();
+    if (custody) {
+      const positive = winners.filter((_, idx) => rewardForRank(idx + 1) > 0);
+      if (positive.length) {
+        await protectFinancialNotes(tx, custody, [
+          sourceNote,
+          ...positive.map((winner) => winner.entryEventId),
+        ]);
+      }
+    }
     const snapshot = await tx.contestSnapshot.create({
       data: {
         contestId,
