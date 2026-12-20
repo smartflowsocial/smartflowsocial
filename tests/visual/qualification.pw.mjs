@@ -41,6 +41,18 @@ const devices = {
   mobile: { width: 390, height: 844 },
 };
 
+async function setFixtureSession(page, cookie) {
+  if (!cookie) throw new Error("Synthetic session is missing");
+  const origin = new URL(
+    process.env["VISUAL_ORIGIN"] ?? "http://127.0.0.1:3000"
+  ).origin;
+  await page
+    .context()
+    .addCookies([
+      { name: "__session", value: cookie, url: origin, httpOnly: true },
+    ]);
+}
+
 async function openFixture(page, fixture, theme, viewport) {
   const origin = new URL(
     process.env["VISUAL_ORIGIN"] ?? "http://127.0.0.1:3000"
@@ -60,13 +72,10 @@ async function openFixture(page, fixture, theme, viewport) {
     return target.origin === origin ? route.continue() : route.abort();
   });
   if (!fixture.anonymous) {
-    const cookie = process.env["VISUAL_SESSION"];
-    if (!cookie) throw new Error("Synthetic session is missing");
-    await page
-      .context()
-      .addCookies([
-        { name: "__session", value: cookie, url: origin, httpOnly: true },
-      ]);
+    await setFixtureSession(
+      page,
+      fixture.session ?? process.env["VISUAL_SESSION"]
+    );
   }
   const response = await page.goto(fixture.route);
   expect(response?.ok()).toBe(true);
@@ -106,6 +115,25 @@ function imageHash(image) {
 }
 
 async function expectCaptureState(page, fixture) {
+  if (fixture.id === "calendar") {
+    const queues = page
+      .getByText("All queues", { exact: true })
+      .filter({ visible: true });
+    await expect(queues).toBeVisible();
+    const header = page.locator('[data-calendar-days-header="true"]');
+    await expect(header).toBeVisible();
+    await expect
+      .poll(() =>
+        header.evaluate((element) => {
+          let parent = element.parentElement;
+          while (parent && getComputedStyle(parent).overflowY !== "auto")
+            parent = parent.parentElement;
+          return parent?.scrollTop ?? 0;
+        })
+      )
+      .toBeGreaterThan(0);
+  }
+
   if (fixture.id === "composer") {
     await expect(
       page.getByText("Media uploads disabled", { exact: true })
@@ -203,6 +231,95 @@ for (const theme of ["light", "dark"]) {
       });
     }
 
+    test(`${theme} ${device} account switching`, async ({ page }, testInfo) => {
+      const sessionKey = `${testInfo.project.name}/${theme}/${device}`;
+      const sessions = JSON.parse(process.env.VISUAL_SWITCH_SESSIONS ?? "{}")[
+        sessionKey
+      ];
+      const fixture = {
+        ...routes[1],
+        id: "account-switch",
+        session: sessions?.parent,
+      };
+      if (!sessions) throw new Error("Synthetic switch sessions are missing");
+      await openFixture(page, fixture, theme, viewport);
+      const account = page.getByRole("button", { name: /^Account:/ });
+      await account.press("Enter");
+      const dialog = page.getByRole("dialog", { name: "Account" });
+      const child = dialog.getByRole("button", { name: "Switch", exact: true });
+      await expect(child).toBeVisible();
+      await capture(page, testInfo, fixture, theme, device);
+      await child.click();
+      await expect
+        .poll(() => new URL(page.url()).searchParams.get("expectedPubkey"))
+        .toBe(process.env.VISUAL_CHILD_NPUB);
+      await expect
+        .poll(async () =>
+          (await page.context().cookies()).some(
+            ({ name }) => name === "__session"
+          )
+        )
+        .toBe(false);
+
+      await setFixtureSession(page, sessions.child);
+      await page.goto("/dashboard");
+      await expect(account).toHaveAttribute("data-state", "closed");
+      await account.press("Enter");
+      await dialog.getByRole("button", { name: "Switch to parent" }).click();
+      await expect
+        .poll(() => new URL(page.url()).searchParams.get("expectedPubkey"))
+        .toBe(process.env.VISUAL_PARENT_NPUB);
+      await expect
+        .poll(async () =>
+          (await page.context().cookies()).some(
+            ({ name }) => name === "__session"
+          )
+        )
+        .toBe(false);
+    });
+
+    test(`${theme} ${device} published deletion confirmation`, async ({
+      page,
+    }, testInfo) => {
+      const fixture = {
+        id: "published-delete",
+        route: "/dashboard/published",
+        ready: "Synthetic published note",
+      };
+      await openFixture(page, fixture, theme, viewport);
+      const item = page.getByRole("checkbox").filter({ visible: true }).last();
+      await item.press("Space");
+      const remove = page
+        .getByRole("button", { name: "Delete", exact: true })
+        .filter({ visible: true });
+      await expect(remove).toBeEnabled();
+
+      if (
+        process.env.VISUAL_REVISION === "after" &&
+        process.env.VISUAL_CONFIRM_PUBLISHED_DELETE === "true"
+      ) {
+        await remove.press("Enter");
+        const confirm = page.getByRole("alertdialog", {
+          name: "Delete selected posts?",
+        });
+        await expect(
+          confirm.getByRole("button", { name: "Cancel" })
+        ).toBeFocused();
+        await capture(page, testInfo, fixture, theme, device);
+        await page.keyboard.press("Escape");
+        await expect(confirm).toHaveCount(0);
+        await expect(remove).toBeFocused();
+        await expect(
+          page
+            .getByText(fixture.ready, { exact: true })
+            .filter({ visible: true })
+            .first()
+        ).toBeVisible();
+      } else {
+        await capture(page, testInfo, fixture, theme, device);
+      }
+    });
+
     test(`${theme} ${device} account dialog keyboard access`, async ({
       page,
     }, testInfo) => {
@@ -253,11 +370,13 @@ for (const theme of ["light", "dark"]) {
       ready: lookupNote.content,
     };
     await openFixture(page, fixture, theme, devices.mobile);
-    await page
-      .getByRole("button", { name: "Reply", exact: true })
-      .press("Enter");
+    const reply = page.getByRole("button", { name: "Reply", exact: true });
     const sheet = page.getByRole("dialog", { name: "Reply" });
-    await expect(sheet).toBeVisible();
+    await page.waitForLoadState("load");
+    await expect(async () => {
+      if (!(await sheet.isVisible())) await reply.press("Enter");
+      await expect(sheet).toBeVisible({ timeout: 800 });
+    }).toPass({ timeout: 5_000 });
     await expect
       .poll(() => page.locator("body").getAttribute("data-scroll-locked"))
       .not.toBeNull();

@@ -18,7 +18,7 @@ export default defineConfig({
     reducedMotion: "reduce",
     serviceWorkers: "block",
   },
-  projects: ["chromium", "firefox"].map((browserName) => ({
+  projects: ["chromium", "firefox", "webkit"].map((browserName) => ({
     name: browserName,
     use: { browserName },
   })),

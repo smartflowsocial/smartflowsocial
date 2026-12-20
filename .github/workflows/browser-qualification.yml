@@ -58,6 +58,7 @@ jobs:
       PRIMAL_UPSTREAM_URLS: ws://127.0.0.1:3999/primal/ws
       TZ: UTC
       VISUAL_COMMIT: ${{ matrix.sha }}
+      VISUAL_REVISION: ${{ matrix.version }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -104,15 +105,19 @@ jobs:
             await client.end();
           }
           JS
+          node --import "$clock" --import tsx ../tests/visual/seed-workflows.mjs "$fixture"
           node --import "$clock" --import tsx tests/e2e/support/create-scheduled-post.ts "$fixture" "Synthetic calendar entry"
       - name: Install and audit the pinned browser tooling
         working-directory: tests/visual
         run: |
           pnpm install --ignore-workspace --frozen-lockfile --prod=false
           pnpm --ignore-workspace audit --audit-level high
-          pnpm exec playwright install --with-deps chromium firefox
+          pnpm exec playwright install --with-deps chromium firefox webkit
       - name: Capture the production build
         run: |
+          if git -C application grep -q 'Delete selected posts?' -- app/features/posts/components/ContentBulkActions.tsx; then
+            export VISUAL_CONFIRM_PUBLISHED_DELETE=true
+          fi
           node tests/visual/serve-lookup-fixture.mjs &
           fixture_pid=$!
           (cd application && exec node --import "$GITHUB_WORKSPACE/tests/visual/freeze-fixture-clock.mjs" build/server.js) > "$RUNNER_TEMP/sfs-visual-server.log" 2>&1 &
