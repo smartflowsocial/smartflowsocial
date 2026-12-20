@@ -80,7 +80,8 @@ async function deletePublishedItems(
       await cascadeDeleteScheduledDependentsForSourcePost(item.id, userId);
       const remove = item.type === "post" ? deletePost : deleteLongFormPost;
       const deleted = await remove({ id: item.id, userId });
-      return { ...item, outcome: deleted ? "deleted" : "rejected" };
+      // Another request may remove the source after the cascade has started.
+      return { ...item, outcome: deleted ? "deleted" : "unconfirmed" };
     } catch (error) {
       logError(error instanceof Error ? error : new Error(String(error)), {
         userId,
