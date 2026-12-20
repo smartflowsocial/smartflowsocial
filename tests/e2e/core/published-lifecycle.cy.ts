@@ -58,7 +58,10 @@ describe("Core: Published lifecycle", () => {
       cy.contains("tr", caption)
         .find('[role="checkbox"]')
         .should("be.visible")
-        .click()
+        .focus();
+      cy.press(Cypress.Keyboard.Keys.SPACE);
+      cy.contains("tr", caption)
+        .find('[role="checkbox"]')
         .should("have.attr", "aria-checked", "true");
       cy.contains("button", /^Delete$/)
         .filter(":visible")
