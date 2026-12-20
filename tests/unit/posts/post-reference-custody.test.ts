@@ -231,3 +231,22 @@ it("verifies and deduplicates standalone short and long-form signed dependencies
   ).rejects.toThrow("coverage");
   expect(query).toHaveBeenCalledOnce();
 });
+
+it("reserves signed sources on publishing and leaves unrelated drafts alone", async () => {
+  enableCustody();
+  const { protectPersistedPost } =
+    await import("../../../app/features/posts/repositories/post-reference-custody.server");
+  const signedEvent = finalizeEvent(
+    { kind: 30023, content: "article", tags: [["e", parent]], created_at: 123 },
+    generateSecretKey()
+  );
+  const tx = { $executeRaw: vi.fn() } as unknown as Parameters<
+    typeof protectPersistedPost
+  >[0];
+  const row = { signedEvent, currentState: "DRAFT", publishedAt: null };
+  await protectPersistedPost(tx, row);
+  expect(query).not.toHaveBeenCalled();
+  query.mockResolvedValueOnce({ rows: [{ receipt: "1" }] });
+  await protectPersistedPost(tx, { ...row, currentState: "PUBLISHING" });
+  expect((query.mock.calls[0]?.[1] as unknown[])[3]).toEqual([parent]);
+});

@@ -62,3 +62,97 @@ it("fails closed on partial configuration or a refused receipt", async () => {
     protectFinancialNotes(tx, custody, ["malformed"])
   ).rejects.toThrow("Invalid");
 });
+
+const tx = vi.hoisted(() => ({
+  $executeRaw: vi.fn(),
+  contest: { update: vi.fn() },
+  contestWinner: { findMany: vi.fn() },
+  giveaway: { update: vi.fn() },
+  post: { findFirst: vi.fn() },
+}));
+const commit = vi.hoisted(() => vi.fn());
+vi.mock("~/lib/prisma.server", () => ({
+  prisma: {
+    $transaction: async (
+      run: (client: typeof tx) => Promise<unknown>,
+      options: { isolationLevel: string }
+    ) => {
+      expect(options.isolationLevel).toBe("Serializable");
+      const result = await run(tx);
+      commit();
+      return result;
+    },
+  },
+}));
+function enable() {
+  vi.stubEnv("NOSTRMASH_FINANCIAL_CUSTODY_GENERATION", "1");
+  vi.stubEnv("NOSTRMASH_FINANCIAL_CUSTODY_DIGEST", "c".repeat(64));
+  vi.stubEnv("NOSTRMASH_FINANCIAL_CUSTODY_DATABASE_URL", "postgres://fixture");
+}
+const lock = { lockedAt: new Date(), plannedPayoutSats: 100 };
+const other = "b".repeat(64);
+it("commits only after protecting the contest source and positive non-alternate entries", async () => {
+  enable();
+  const { updateContest } =
+    await import("../../../app/features/contest/repositories/contest-actions-data.server");
+  tx.contest.update.mockResolvedValue({ ...lock, sourceNoteId: other });
+  tx.contestWinner.findMany.mockResolvedValueOnce([]);
+  await expect(updateContest("c", lock)).rejects.toThrow("Unverified");
+  expect(commit).not.toHaveBeenCalled();
+  tx.contestWinner.findMany.mockResolvedValue([
+    { entry: { entryEventId: note } },
+  ]);
+  query.mockResolvedValueOnce({ rows: [{ receipt: "1" }, { receipt: "2" }] });
+  await updateContest("c", lock);
+  expect(tx.contestWinner.findMany).toHaveBeenCalledWith(
+    expect.objectContaining({
+      where: { contestId: "c", isAlternate: false, rewardSats: { gt: 0 } },
+    })
+  );
+  expect((query.mock.calls[0]?.[1] as unknown[])[3]).toEqual([note, other]);
+  expect(query).toHaveBeenCalledBefore(commit);
+});
+it("checks owned giveaway source and rolls back a rejected remote hold", async () => {
+  enable();
+  const { updateGiveaway } =
+    await import("../../../app/features/giveaway/repositories/giveaway-actions-data.server");
+  const row = {
+    ...lock,
+    userId: "u",
+    scopeType: "SINGLE_POST",
+    winnerSnapshot: [{ qualifyingActions: [{ kind: 1, eventId: other }] }],
+  };
+  tx.giveaway.update
+    .mockResolvedValueOnce(row)
+    .mockResolvedValue({ ...row, scopeReference: { postId: "p" } });
+  await expect(updateGiveaway("g", lock)).rejects.toThrow(
+    "Missing giveaway source"
+  );
+  tx.post.findFirst.mockResolvedValue({
+    nostrEventId: note,
+    signedEvent: null,
+  });
+  query.mockResolvedValueOnce({ rows: [] });
+  await expect(updateGiveaway("g", lock)).rejects.toThrow("refused");
+  expect(commit).not.toHaveBeenCalled();
+  expect(tx.post.findFirst).toHaveBeenCalledWith(
+    expect.objectContaining({ where: { id: "p", userId: "u" } })
+  );
+  query.mockResolvedValueOnce({ rows: [{ receipt: "1" }, { receipt: "2" }] });
+  await updateGiveaway("g", lock);
+  expect(commit).toHaveBeenCalledTimes(1);
+  expect((query.mock.calls[1]?.[1] as unknown[])[3]).toEqual([note, other]);
+});
+it("checks a local signed post against the publication ID", async () => {
+  const { finalizeEvent, generateSecretKey } = await import("nostr-tools");
+  const signedEvent = finalizeEvent(
+    { kind: 1, content: "", tags: [], created_at: 123 },
+    generateSecretKey()
+  );
+  expect(
+    exactPostSource("p", { signedEvent, nostrEventId: signedEvent.id })
+  ).toBe(signedEvent.id);
+  expect(() =>
+    exactPostSource("p", { signedEvent, nostrEventId: other })
+  ).toThrow("Unverified");
+});
