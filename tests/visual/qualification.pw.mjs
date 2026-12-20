@@ -115,6 +115,17 @@ function imageHash(image) {
 }
 
 async function expectCaptureState(page, fixture) {
+  if (fixture.route === "/dashboard") {
+    await expect(
+      page
+        .getByText("Synthetic calendar entry", { exact: true })
+        .filter({ visible: true })
+        .first()
+    ).toBeVisible();
+  }
+  if (fixture.id === "mobile-navigation") {
+    await expect(page.locator("#page-sidebar")).toBeInViewport({ ratio: 0.9 });
+  }
   if (fixture.id === "calendar") {
     const queues = page
       .getByText("All queues", { exact: true })
@@ -185,11 +196,33 @@ async function capture(page, testInfo, fixture, theme, device, readFocus) {
   }).toPass({ timeout: 5_000 });
   await writeFile(join(directory, "screen.png"), stable);
 
-  const results = await new AxeBuilder({ page })
+  const dialog = page.getByRole("dialog").or(page.getByRole("alertdialog"));
+  const dialogOpen = (await dialog.count()) > 0;
+  let audit = new AxeBuilder({ page })
     .options({ xpath: true })
-    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
-    .analyze();
-  const violations = results.violations
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]);
+  if (dialogOpen)
+    audit = audit.include('[role="dialog"], [role="alertdialog"]');
+  if (fixture.id === "mobile-navigation")
+    audit = audit.include("#page-sidebar");
+  const results = await audit.analyze();
+  // Dimmed or covered content has its own page capture. Keep hidden-focus
+  // checks document-wide even while the open dialog or sidebar is audited.
+  const background =
+    dialogOpen || fixture.id === "mobile-navigation"
+      ? (
+          await new AxeBuilder({ page })
+            .options({ xpath: true })
+            .withRules(["aria-hidden-focus"])
+            .analyze()
+        ).violations
+      : [];
+  const violations = [
+    ...results.violations.filter(
+      ({ id }) => !background.some((violation) => violation.id === id)
+    ),
+    ...background,
+  ]
     .filter(({ impact }) => impact === "serious" || impact === "critical")
     .map(({ id, impact, nodes }) => ({
       id,
@@ -212,6 +245,11 @@ async function capture(page, testInfo, fixture, theme, device, readFocus) {
         fixtureTimestamp: fixtureTime.toISOString(),
         imageSha256: imageHash(stable),
         violations,
+        accessibilityScope: dialogOpen
+          ? "active dialog and document hidden-focus"
+          : fixture.id === "mobile-navigation"
+            ? "mobile navigation and document hidden-focus"
+            : "document",
         focusRestored,
         csp,
       },
@@ -338,6 +376,9 @@ for (const theme of ["light", "dark"]) {
       await trigger.press("Enter");
       const dialog = page.getByRole("dialog", { name: "Account" });
       await expect(dialog).toBeVisible();
+      await expect(
+        dialog.getByRole("button", { name: "Switch", exact: true })
+      ).toBeVisible();
       await expect
         .poll(() => page.locator("body").getAttribute("data-scroll-locked"))
         .not.toBeNull();
