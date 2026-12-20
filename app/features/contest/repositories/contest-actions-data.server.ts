@@ -2,6 +2,10 @@ import type {
   Contest,
   Prisma,
 } from "~/features/contest/data/contest-prisma-types.server";
+import {
+  financialCustody,
+  protectFinancialNotes,
+} from "~/lib/nostrmash-financial-custody.server";
 import { prisma } from "~/lib/prisma.server";
 
 export async function findContestByIdAndUser(
@@ -68,6 +72,27 @@ export async function updateContest(
   contestId: string,
   data: Prisma.ContestUpdateInput
 ): Promise<Contest> {
+  const custody = data.lockedAt && financialCustody();
+  if (custody)
+    return prisma.$transaction(
+      async (tx) => {
+        const row = await tx.contest.update({ where: { id: contestId }, data });
+        if (row.lockedAt && (row.plannedPayoutSats ?? 0) > 0) {
+          const winners = await tx.contestWinner.findMany({
+            where: { contestId, isAlternate: false, rewardSats: { gt: 0 } },
+            select: { entry: { select: { entryEventId: true } } },
+            take: 513,
+          });
+          if (winners.length > 512 || !winners.length)
+            throw new Error("Unverified contest winners");
+          const ids = winners.map((w) => w.entry.entryEventId);
+          if (row.sourceNoteId) ids.push(row.sourceNoteId);
+          await protectFinancialNotes(tx, custody, ids);
+        }
+        return row;
+      },
+      { isolationLevel: "Serializable" }
+    );
   return prisma.contest.update({ where: { id: contestId }, data });
 }
 

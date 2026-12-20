@@ -188,3 +188,65 @@ it("holds an exact predecessor before an existing post is rescheduled", async ()
   expect(tx.post.update).toHaveBeenCalledOnce();
   expect(tx.postStateTransition.create).toHaveBeenCalledOnce();
 });
+
+it("verifies and deduplicates standalone short and long-form signed dependencies", async () => {
+  enableCustody();
+  const signed = finalizeEvent(
+    {
+      kind: 30023,
+      tags: [
+        ["e", parent],
+        ["q", parent],
+        ["E", reply],
+        ["p", "c".repeat(64)],
+      ],
+      content: "article",
+      created_at: 1700000000,
+    },
+    generateSecretKey()
+  );
+  const tx = { $executeRaw: vi.fn() } as unknown as Parameters<
+    typeof protectScheduledPostSources
+  >[0];
+  await protectScheduledPostSources(tx, { signedEvent: signed }, false);
+  expect(query).not.toHaveBeenCalled();
+  query.mockResolvedValueOnce({ rows: [{ receipt: "3" }, { receipt: "4" }] });
+  await protectScheduledPostSources(
+    tx,
+    { signedEvent: signed, nostrEvent: signed },
+    true
+  );
+  expect(query.mock.calls[0]?.[1]).toEqual([
+    "1",
+    "c".repeat(64),
+    [expect.any(Buffer), expect.any(Buffer)],
+    [parent, reply],
+  ]);
+  await expect(
+    protectScheduledPostSources(
+      tx,
+      { signedEvent: { ...signed, content: "changed" } },
+      true
+    )
+  ).rejects.toThrow("coverage");
+  expect(query).toHaveBeenCalledOnce();
+});
+
+it("reserves signed sources on publishing and leaves unrelated drafts alone", async () => {
+  enableCustody();
+  const { protectPersistedPost } =
+    await import("../../../app/features/posts/repositories/post-reference-custody.server");
+  const signedEvent = finalizeEvent(
+    { kind: 30023, content: "article", tags: [["e", parent]], created_at: 123 },
+    generateSecretKey()
+  );
+  const tx = { $executeRaw: vi.fn() } as unknown as Parameters<
+    typeof protectPersistedPost
+  >[0];
+  const row = { signedEvent, currentState: "DRAFT", publishedAt: null };
+  await protectPersistedPost(tx, row);
+  expect(query).not.toHaveBeenCalled();
+  query.mockResolvedValueOnce({ rows: [{ receipt: "1" }] });
+  await protectPersistedPost(tx, { ...row, currentState: "PUBLISHING" });
+  expect((query.mock.calls[0]?.[1] as unknown[])[3]).toEqual([parent]);
+});

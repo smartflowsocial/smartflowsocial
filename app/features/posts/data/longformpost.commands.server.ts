@@ -1,9 +1,12 @@
 /**
  * LongFormPost write/state commands: create, update, delete, publish.
  */
-
 import type { LongFormPost, Prisma } from "@prisma/client";
 
+import {
+  postReferenceCustodyEnabled,
+  protectPersistedPost,
+} from "~/features/posts/repositories/post-reference-custody.server";
 import {
   calculateLongFormStatus,
   LongFormPostStateMachine,
@@ -192,7 +195,7 @@ export async function createLongFormPost({
       ? "SCHEDULED"
       : "DRAFT";
 
-  return prisma.longFormPost.create({
+  const args = {
     data: {
       userId,
       title,
@@ -213,7 +216,11 @@ export async function createLongFormPost({
       queueTypeId,
       hashTagPresetId,
     },
-  });
+  } satisfies Prisma.LongFormPostCreateArgs;
+  if (!postReferenceCustodyEnabled()) return prisma.longFormPost.create(args);
+  return prisma.$transaction(async (tx) =>
+    protectPersistedPost(tx, await tx.longFormPost.create(args))
+  );
 }
 
 export async function updateLongFormPost({
@@ -312,6 +319,16 @@ export async function updateLongFormPost({
     }
   }
 
+  if (postReferenceCustodyEnabled())
+    return prisma.$transaction(async (tx) =>
+      protectPersistedPost(
+        tx,
+        await tx.longFormPost.update({
+          where: { id, userId },
+          data: updateData,
+        })
+      )
+    );
   return prisma.longFormPost.update({
     where: { id, userId },
     data: updateData,
