@@ -443,6 +443,16 @@ jobs:
                 exit 1
               fi
               node -e 'const body=require("/tmp/health.json"); if (body.deploymentMode!=="self-hosted" || body.publisherBackend!=="internal" || body.nostrReadBackend!=="internal") { console.error(body); process.exit(1); }'
+              # Start each real entrypoint with no producer configuration.
+              # A missing module must fail this test, as must an authorized write.
+              for pair in reconcile-checkpoint-evidence:checkpoint reconcile-engagement-evidence:engagement reconcile-post-references:scheduled-reference; do
+                tool="${pair%:*}"
+                if output="$(docker exec smartflow-ci node "build/$tool.js" 2>&1)"; then
+                  echo "Unexpected custody authority in image smoke test"
+                  exit 1
+                fi
+                grep -Fxq "The bounded ${pair#*:} custody page did not settle" <<<"$output"
+              done
               echo "healthcheck ok source=$reported mode=self-hosted backends=internal"
               exit 0
             fi
