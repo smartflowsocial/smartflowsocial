@@ -5,6 +5,10 @@
 import type { Prisma as PrismaClient } from "@prisma/client";
 
 import type { Prisma } from "~/features/posts/data/posts-prisma-types.server";
+import {
+  postReferenceCustodyEnabled,
+  protectPersistedPost,
+} from "~/features/posts/repositories/post-reference-custody.server";
 import { createOutboxEventInTransaction } from "~/infra/outbox/outbox.server";
 import type { LongFormPostScheduledPayload } from "~/infra/outbox/outbox.server";
 import { isPrismaUniqueViolationOnFields } from "~/lib/prisma-unique-violation.server";
@@ -50,6 +54,13 @@ export async function updateLongFormPost(
   userId: string,
   data: Parameters<typeof prisma.longFormPost.update>[0]["data"]
 ) {
+  if (postReferenceCustodyEnabled())
+    return prisma.$transaction(async (tx) =>
+      protectPersistedPost(
+        tx,
+        await tx.longFormPost.update({ where: { id: postId, userId }, data })
+      )
+    );
   return prisma.longFormPost.update({
     where: { id: postId, userId },
     data,
@@ -62,10 +73,11 @@ export async function updateLongFormPostInTx(
   userId: string,
   data: Parameters<typeof prisma.longFormPost.update>[0]["data"]
 ) {
-  return tx.longFormPost.update({
+  const updated = await tx.longFormPost.update({
     where: { id: postId, userId },
     data,
   });
+  return protectPersistedPost(tx, updated);
 }
 
 export async function createLongFormPostStateTransitionInTx(
@@ -120,6 +132,7 @@ export async function runCreateScheduledLongFormPostInTransaction(
     await import("~/lib/idempotency.server");
   return prisma.$transaction(async (tx) => {
     const post = await tx.longFormPost.create({ data });
+    await protectPersistedPost(tx, post);
     const payload: LongFormPostScheduledPayload = {
       ...outboxParams.payload,
       postId: post.id,
@@ -177,7 +190,7 @@ export async function runScheduleLongFormPostInTransaction(
       },
     });
 
-    await tx.longFormPost.update({
+    const updated = await tx.longFormPost.update({
       where: { id: postId, userId },
       data: {
         scheduledAtUtc: data.scheduledAtUtc,
@@ -193,6 +206,7 @@ export async function runScheduleLongFormPostInTransaction(
         queueHeldByQueueTypeId: null,
       },
     });
+    await protectPersistedPost(tx, updated);
     await tx.longFormPostStateTransition.create({
       data: { longFormPostId: postId, fromState, toState, reason },
     });

@@ -33,13 +33,25 @@ export async function schedulePostInTx(
     const source = await tx.post.findUniqueOrThrow({
       where: { id: postId },
       select: {
+        signedEvent: true,
+        nostrEvent: true,
         replyToEventId: true,
         expectedParentEventId: true,
         quoteOfPostId: true,
         repostOfPostId: true,
       },
     });
-    await protectScheduledPostSources(tx, source, true);
+    await protectScheduledPostSources(
+      tx,
+      {
+        ...source,
+        signedEvent:
+          data.signedEvent === undefined
+            ? source.signedEvent
+            : data.signedEvent,
+      },
+      true
+    );
   }
   await tx.post.update({
     where: { id: postId },

@@ -11,6 +11,7 @@ import type { SignedEvent, NostrEvent } from "~/features/nostr/types";
 import {
   postReferenceCustodyEnabled,
   protectPostReferences,
+  protectPersistedPost,
   protectScheduledPostSources,
 } from "~/features/posts/repositories/post-reference-custody.server";
 import type { PostScheduledPayload } from "~/infra/outbox/outbox.server";
@@ -232,11 +233,18 @@ export function createPost(data: CreatePostData): Promise<Post> {
     !postReferenceCustodyEnabled() ||
     (!replyToEventId &&
       !expectedParentEventId &&
-      !(scheduledAtUtc && (quoteOfPostId || repostOfPostId)))
+      !(
+        (scheduledAtUtc || publishedAt) &&
+        (quoteOfPostId || repostOfPostId || signedEvent || nostrEvent)
+      ))
   )
     return prisma.post.create(args);
   return prisma.$transaction(async (tx) => {
-    await protectScheduledPostSources(tx, data, Boolean(scheduledAtUtc));
+    await protectScheduledPostSources(
+      tx,
+      data,
+      Boolean(scheduledAtUtc ?? publishedAt)
+    );
     return tx.post.create(args);
   });
 }
@@ -263,7 +271,11 @@ export async function createPostWithOutbox(
         })
       : null;
 
-    await protectScheduledPostSources(tx, data, Boolean(scheduledAtUtcDate));
+    await protectScheduledPostSources(
+      tx,
+      data,
+      Boolean(scheduledAtUtcDate ?? data.publishedAt)
+    );
     // Create post
     const post = await tx.post.create({
       data: {
@@ -606,6 +618,13 @@ export function reschedulePost({
     }
   }
 
+  if (postReferenceCustodyEnabled())
+    return prisma.$transaction(async (tx) =>
+      protectPersistedPost(
+        tx,
+        await tx.post.update({ where: { id, userId }, data: updateData })
+      )
+    );
   return prisma.post.update({
     where: {
       id,
@@ -704,13 +723,20 @@ export async function updatePost({
     updateData.queueHeldByQueueTypeId = null;
   }
 
-  const post = await prisma.post.update({
-    where: {
-      id,
-      userId,
-    },
-    data: updateData,
-  });
+  const post = postReferenceCustodyEnabled()
+    ? await prisma.$transaction(async (tx) =>
+        protectPersistedPost(
+          tx,
+          await tx.post.update({ where: { id, userId }, data: updateData })
+        )
+      )
+    : await prisma.post.update({
+        where: {
+          id,
+          userId,
+        },
+        data: updateData,
+      });
 
   // Emit POST_UPDATED event for read model updates
   const { createOutboxEvent } = await import("~/infra/outbox/outbox.server");
