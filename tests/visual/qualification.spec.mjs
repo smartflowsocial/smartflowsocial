@@ -5,7 +5,6 @@ import { join } from "node:path";
 import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 
-const origin = "http://localhost:3000";
 const routes = [
   { id: "sign-in", route: "/", ready: "Browser Extension", anonymous: true },
   { id: "dashboard", route: "/dashboard", ready: "main" },
@@ -35,6 +34,9 @@ const devices = {
 };
 
 async function openFixture(page, fixture, theme, viewport) {
+  const origin = new URL(
+    process.env["VISUAL_ORIGIN"] ?? "http://127.0.0.1:3000"
+  ).origin;
   await page.setViewportSize(viewport);
   await page.emulateMedia({ colorScheme: theme });
   await page.addInitScript(() => {
@@ -95,11 +97,14 @@ async function capture(page, testInfo, fixture, theme, device) {
   await mkdir(directory, { recursive: true });
   // Stabilize motion using Playwright's screenshot option while keeping the page's production CSP.
   const options = { animations: "disabled", caret: "hide", scale: "css" };
-  const first = await page.screenshot(options);
+  let stable;
   await expect(async () => {
-    expect(imageHash(await page.screenshot(options))).toBe(imageHash(first));
-  }).toPass({ timeout: 2500 });
-  await writeFile(join(directory, "screen.png"), first);
+    const first = await page.screenshot(options);
+    const next = await page.screenshot(options);
+    expect(imageHash(next)).toBe(imageHash(first));
+    stable = next;
+  }).toPass({ timeout: 5_000 });
+  await writeFile(join(directory, "screen.png"), stable);
 
   const results = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
@@ -122,7 +127,7 @@ async function capture(page, testInfo, fixture, theme, device) {
         viewport: devices[device],
         route: fixture.route,
         fixture: fixture.id,
-        imageSha256: imageHash(first),
+        imageSha256: imageHash(stable),
         violations,
         csp,
       },
@@ -183,10 +188,30 @@ for (const theme of ["light", "dark"]) {
 }
 
 for (const theme of ["light", "dark"]) {
+  test(`${theme} desktop calendar dropdown`, async ({ page }, testInfo) => {
+    const fixture = { ...routes[2], id: "calendar-dropdown" };
+    await openFixture(page, fixture, theme, devices.desktop);
+    await page.getByRole("button", { name: "Next", exact: true }).click();
+    await page
+      .getByRole("button", { name: "Open composer in this slot" })
+      .first()
+      .press("Enter");
+    await page
+      .getByRole("button", { name: "Create in this slot" })
+      .press("Enter");
+    const menu = page.getByRole("menu");
+    await expect(
+      menu.getByRole("menuitem", { name: "Composer (Post)", exact: true })
+    ).toBeVisible();
+    await capture(page, testInfo, fixture, theme, "desktop");
+    await page.keyboard.press("Escape");
+    await expect(menu).toHaveCount(0);
+  });
+
   test(`${theme} mobile calendar popover`, async ({ page }, testInfo) => {
     const fixture = { ...routes[2], id: "calendar-popover" };
     await openFixture(page, fixture, theme, devices.mobile);
-    await page.getByRole("radio", { name: "Day", exact: true }).click();
+    await page.getByRole("radio", { name: "Day view", exact: true }).click();
     const trigger = page.getByRole("button", { name: "Pick a date" });
     await trigger.press("Enter");
     await expect(

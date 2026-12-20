@@ -78,7 +78,7 @@ jobs:
           CYPRESS_INSTALL_BINARY=0 HUSKY=0 pnpm install --frozen-lockfile --prod=false
           pnpm exec prisma migrate deploy
           pnpm build
-      - name: Start the production server with a synthetic account
+      - name: Seed the synthetic account
         working-directory: application
         run: |
           fixture=npub1vf8j2cdqlufr6w5sg03ak24frk3m36cxjmnw598f3adf6vuyvwuq2meyfk
@@ -87,14 +87,19 @@ jobs:
           echo "::add-mask::$session"
           echo "VISUAL_SESSION=$session" >> "$GITHUB_ENV"
           pnpm exec tsx tests/e2e/support/create-scheduled-post.ts "$fixture" "Synthetic calendar entry"
-          node build/server.js > "$RUNNER_TEMP/sfs-visual-server.log" 2>&1 &
-          curl --retry 30 --retry-connrefused --retry-delay 1 --max-time 5 --fail --silent http://localhost:3000/healthcheck > /dev/null
-      - name: Install the pinned browsers and capture evidence
+      - name: Install and audit the pinned browser tooling
         working-directory: tests/visual
         run: |
           pnpm install --ignore-workspace --frozen-lockfile --prod=false
+          pnpm --ignore-workspace audit --audit-level high
           pnpm exec playwright install --with-deps chromium firefox
-          pnpm test
+      - name: Capture the production build
+        run: |
+          (cd application && exec node build/server.js) > "$RUNNER_TEMP/sfs-visual-server.log" 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          curl --retry 30 --retry-connrefused --retry-delay 1 --max-time 5 --fail --silent http://127.0.0.1:3000/healthcheck > /dev/null
+          pnpm --dir tests/visual test
       - name: Upload screenshots and browser findings
         if: always()
         uses: actions/upload-artifact@v7
