@@ -39,6 +39,17 @@ vi.mock("~/features/analytics/data/checkpoint-custody.server", () => ({
   protectCreatorHistorySources,
 }));
 
+const { postReferenceCustodyEnabled, protectScheduledPostSources } = vi.hoisted(
+  () => ({
+    postReferenceCustodyEnabled: vi.fn(),
+    protectScheduledPostSources: vi.fn(),
+  })
+);
+vi.mock("~/features/posts/repositories/post-reference-custody.server", () => ({
+  postReferenceCustodyEnabled,
+  protectScheduledPostSources,
+}));
+
 import { TEST_USER_ID, TEST_POST_ID } from "../../utils/test-helpers";
 
 import { PostStateMachine } from "~/features/posts/state-machine/post-state-machine.server";
@@ -52,10 +63,39 @@ describe("PostStateMachine", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     creatorHistoryCustodyEnabled.mockReturnValue(false);
+    postReferenceCustodyEnabled.mockReturnValue(false);
     stateMachine = new PostStateMachine();
   });
 
   describe("transition", () => {
+    it.each(["SCHEDULED", "PUBLISHING", "PUBLISHED"] as const)(
+      "reacquires signed source custody on a %s metadata retry",
+      async (state) => {
+        postReferenceCustodyEnabled.mockReturnValue(true);
+        const source = { currentState: state, quoteOfPostId: "source-post" };
+        const tx = { post: { update: vi.fn().mockResolvedValue(source) } };
+        mockPrisma.post.findUnique.mockResolvedValue({ currentState: state });
+        mockPrisma.$transaction.mockImplementation(
+          (run: (connection: typeof tx) => Promise<unknown>) => run(tx)
+        );
+        await stateMachine.transition(
+          TEST_POST_ID,
+          TEST_USER_ID,
+          state,
+          "retry",
+          {
+            additionalPostData: { caption: "Updated metadata" },
+          }
+        );
+        expect(mockPrisma.post.update).not.toHaveBeenCalled();
+        expect(protectScheduledPostSources).toHaveBeenCalledWith(
+          tx,
+          source,
+          true
+        );
+      }
+    );
+
     it("protects the trigger's kind-1 publication in the state transaction", async () => {
       const eventId = "a".repeat(64);
       const tx = {

@@ -9,6 +9,7 @@ import {
   protectScheduledPostSources,
   reconcilePostReferences,
 } from "../../../app/features/posts/repositories/post-reference-custody.server";
+import { schedulePostInTx } from "../../../app/features/posts/repositories/schedule-post-data.server";
 
 const query = vi.hoisted(() => vi.fn());
 vi.mock("pg", () => ({
@@ -157,4 +158,33 @@ it("reconciles only its own receipt after locking and rechecking the post source
   });
   expect(order).toEqual(["source lock", "local source", "release"]);
   expect(query.mock.calls[1]?.[1]).toEqual(["1", "c".repeat(64), "1", key]);
+});
+
+it("holds an exact predecessor before an existing post is rescheduled", async () => {
+  enableCustody();
+  const tx = {
+    $executeRaw: vi.fn(),
+    post: {
+      findUniqueOrThrow: vi.fn().mockResolvedValue({ replyToEventId: parent }),
+      update: vi.fn(),
+    },
+    postStateTransition: { create: vi.fn() },
+  };
+  query.mockImplementationOnce(async () => {
+    expect(tx.post.update).not.toHaveBeenCalled();
+    return { rows: [{ receipt: "1" }] };
+  });
+  await schedulePostInTx(
+    tx as unknown as Parameters<typeof schedulePostInTx>[0],
+    "post",
+    {
+      scheduledAtUtc: new Date("2027-01-01T12:00:00Z"),
+      enqueueIdempotencyKey: "once",
+    },
+    "DRAFT",
+    "SCHEDULED",
+    "scheduled"
+  );
+  expect(tx.post.update).toHaveBeenCalledOnce();
+  expect(tx.postStateTransition.create).toHaveBeenCalledOnce();
 });
