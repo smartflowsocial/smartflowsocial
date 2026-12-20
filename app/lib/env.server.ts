@@ -50,6 +50,7 @@ interface EnvConfig {
   /** Sent as Bearer token only when the deployment requires one. */
   NOSTRMASH_API_TOKEN?: string;
   NOSTRMASH_CREATOR_ANALYTICS_TOKEN?: string;
+  NOSTRMASH_RELATIONSHIP_WITNESS_TOKEN?: string;
   /**
    * How often (minutes) the worker snapshots paid-profile post analytics.
    * Defaults to 60. Set to "0" to disable. GET/POST `/cron/post-analytics`
@@ -325,6 +326,7 @@ function addOptionalConfig(config: EnvConfig): void {
     "NOSTR_READ_TIMEOUT_MS",
     "NOSTRMASH_API_TOKEN",
     "NOSTRMASH_CREATOR_ANALYTICS_TOKEN",
+    "NOSTRMASH_RELATIONSHIP_WITNESS_TOKEN",
     "POST_ANALYTICS_INTERVAL_MINUTES",
     "POST_ANALYTICS_BATCH_SIZE",
     "POST_ANALYTICS_CONCURRENCY",

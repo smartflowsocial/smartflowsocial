@@ -108,6 +108,7 @@ import {
   findLatestContestSnapshot,
 } from "~/features/contest/repositories/contest-detail-queries.server";
 import { listContestFinalizationRecords } from "~/features/contest/repositories/contest-finalization-payment.server";
+import { RelationshipEvidencePending } from "~/features/nostr/relationship-evidence.server";
 import { resolveFinalizationCollection } from "~/features/payments/campaign-finalization-charge";
 import { getUserSubscription } from "~/features/payments/data";
 import { getEffectiveGiveawayPlanLimits } from "~/features/payments/entitlements/deployment-mode.server";
@@ -207,6 +208,24 @@ describe("contest detail and public pages", () => {
       getContestDetailPageData("user-1", "missing")
     ).resolves.toBeNull();
     expect(getUserNWC).not.toHaveBeenCalled();
+  });
+
+  it("leaves the live leaderboard unmeasured when eligibility cannot be verified", async () => {
+    vi.mocked(getContestById).mockResolvedValueOnce(
+      buildContest({ status: "LIVE", sourceNoteId: "note-source" })
+    );
+    vi.mocked(resolveContestEntries).mockRejectedValueOnce(
+      new RelationshipEvidencePending(2001, 2001, {
+        reason: "candidate_limit",
+        limit: 2000,
+      })
+    );
+    const page = await getContestDetailPageData("user-1", "contest-1");
+    expect(page?.livePreview).toEqual([]);
+    expect(page?.liveStats).toBeNull();
+    expect(page?.eligibilityMessage).toContain(
+      "at most 2000 distinct candidates"
+    );
   });
 
   it("builds a draft without a leaderboard and maps logs, quote, and nwc", async () => {
@@ -829,6 +848,25 @@ describe("getContestPublicPageData", () => {
       await expect(getContestPublicPageData("contest-1")).resolves.toBeNull();
     }
     expect(findContestEntriesForDetail).not.toHaveBeenCalled();
+  });
+
+  it("makes unresolved eligibility distinguishable from a known empty leaderboard", async () => {
+    const liveContest = buildContest({
+      status: "LIVE",
+      sourceNoteId: "note-source",
+    });
+    vi.mocked(getContestByIdPublic).mockResolvedValue(liveContest);
+    vi.mocked(resolveContestEntries).mockRejectedValueOnce(
+      new RelationshipEvidencePending(1, 2)
+    );
+    await expect(getContestPublicPageData("contest-1")).resolves.toMatchObject({
+      rows: [],
+      eligibilityUnavailable: true,
+    });
+    await expect(getContestPublicPageData("contest-1")).resolves.toMatchObject({
+      rows: [],
+      eligibilityUnavailable: false,
+    });
   });
 
   it("ranks a live note from resolution and falls back to stored entries", async () => {

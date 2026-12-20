@@ -1,3 +1,4 @@
+import { RelationshipEvidencePending } from "~/features/nostr/relationship-evidence.server";
 import { resolveFinalizationCollection } from "~/features/payments/campaign-finalization-charge";
 import { getUserSubscription } from "~/features/payments/data";
 import type { UserSubscription } from "~/features/payments/types";
@@ -5,6 +6,11 @@ import { getPlanDisplayName, getUserPlanType } from "~/features/payments/types";
 
 import { Prisma } from "./data/giveaway-prisma-types.server";
 import { getGiveawayById } from "./giveaway-actions-crud.server";
+import {
+  getEligibleParticipantsForGiveaway,
+  giveawayRelationshipPreview,
+  giveawayUsesRelationships,
+} from "./giveaway-actions-eligibility.server";
 import { ERROR_GIVEAWAY_NOT_FOUND } from "./giveaway-actions-shared.server";
 import { appendGiveawayActivityLog } from "./giveaway-activity-log.server";
 import { quoteGiveawayFinalization } from "./giveaway-finalization-fee.server";
@@ -13,7 +19,14 @@ import {
   buildInitialPayoutState,
   normalizePayoutState,
 } from "./giveaway-payout.server";
-import { updateGiveaway as updateGiveawayRow } from "./repositories/giveaway-actions-data.server";
+import {
+  giveawayDecisionLeaseMs,
+  type GiveawayRelationshipDecision,
+} from "./giveaway-relationship-checkpoint.server";
+import {
+  updateGiveaway as updateGiveawayRow,
+  updateGiveawayIfUnchanged,
+} from "./repositories/giveaway-actions-data.server";
 import {
   expireGiveawayFinalizationByIds,
   findPaidFinalizationForLock,
@@ -94,6 +107,43 @@ export async function lockGiveaway(
     }
   }
 
+  let decision: GiveawayRelationshipDecision | undefined;
+  if (giveawayUsesRelationships(g)) {
+    const meta = g.lastPreviewMeta as Record<string, unknown> | null;
+    if (typeof meta?.["relationshipPoolHash"] !== "string") {
+      return {
+        success: false,
+        error:
+          "Preview the giveaway again under the current relationship policy before locking winners.",
+      };
+    }
+    try {
+      const current = await getEligibleParticipantsForGiveaway(userId, g);
+      decision = current.decision;
+      const next = giveawayRelationshipPreview(
+        g,
+        current.relatedEvents,
+        decision
+      );
+      if (
+        meta["relationshipPolicy"] !== next.relationshipPolicy ||
+        meta["relationshipPoolHash"] !== next.relationshipPoolHash ||
+        (meta["relationshipCandidateHash"] ?? null) !==
+          (next.relationshipCandidateHash ?? null)
+      ) {
+        return {
+          success: false,
+          error:
+            "The locally indexed eligible audience changed. Preview the giveaway again before locking winners.",
+        };
+      }
+    } catch (error) {
+      if (error instanceof RelationshipEvidencePending)
+        return { success: false, error: error.message };
+      throw error;
+    }
+  }
+
   const planLabel = getPlanDisplayName(subscription as UserSubscription | null);
   const lockedAt = new Date();
 
@@ -106,27 +156,43 @@ export async function lockGiveaway(
     finalizationFeeStatus = "PAID";
   }
 
-  await updateGiveawayRow(giveawayId, {
-    status: "LOCKED",
-    lockedAt,
-    lockedByUserId: userId,
-    plannedPayoutSats: quote.plannedPayoutSats,
-    finalizationFeeRateBps: quote.feeRateBps,
-    finalizationFeeSats: quote.feeSats,
-    finalizationFeeStatus,
-    planAtFinalization: planLabel,
-    lockConfigHash: quote.lockConfigHash,
-    payoutState: buildInitialPayoutState(
-      snapshot
-    ) as unknown as Prisma.InputJsonValue,
-    activityLog: appendGiveawayActivityLog(g.activityLog, "giveaway_locked", {
-      lockedAt: lockedAt.toISOString(),
+  const locked = await updateGiveawayIfUnchanged(
+    g,
+    {
+      status: "LOCKED",
+      lockedAt,
+      lockedByUserId: userId,
       plannedPayoutSats: quote.plannedPayoutSats,
+      finalizationFeeRateBps: quote.feeRateBps,
       finalizationFeeSats: quote.feeSats,
       finalizationFeeStatus,
       planAtFinalization: planLabel,
-    }),
-  });
+      lockConfigHash: quote.lockConfigHash,
+      payoutState: buildInitialPayoutState(
+        snapshot
+      ) as unknown as Prisma.InputJsonValue,
+      activityLog: appendGiveawayActivityLog(g.activityLog, "giveaway_locked", {
+        lockedAt: lockedAt.toISOString(),
+        plannedPayoutSats: quote.plannedPayoutSats,
+        finalizationFeeSats: quote.feeSats,
+        finalizationFeeStatus,
+        planAtFinalization: planLabel,
+        ...(decision
+          ? {
+              relationshipAsOf: decision.asOf,
+              relationshipCandidateHash: decision.candidateHash,
+            }
+          : {}),
+      }),
+    },
+    decision ? decision.startedAt + giveawayDecisionLeaseMs : undefined
+  );
+  if (!locked)
+    return {
+      success: false,
+      error:
+        "The giveaway changed or the eligibility decision expired before lock. Refresh and retry.",
+    };
   return { success: true };
 }
 

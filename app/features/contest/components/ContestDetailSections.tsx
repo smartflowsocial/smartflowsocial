@@ -221,6 +221,13 @@ export function ContestDetailLiveSection({
   announcementText: string;
   updateText: string;
 }) {
+  if (data.eligibilityMessage) {
+    return (
+      <p role="status" className="text-text-secondary text-sm">
+        {data.eligibilityMessage}
+      </p>
+    );
+  }
   if (!data.liveStats) {
     return null;
   }

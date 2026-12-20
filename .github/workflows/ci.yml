@@ -360,6 +360,11 @@ jobs:
           pnpm exec vitest run tests/integration/state-machine/post-state-machine.integration.test.ts
           -t 'rolls back (the migrated queue publication|a retry transition)'
 
+      - name: Verify relationship and broadcast jobs on the migrated schema
+        env:
+          TEST_DATABASE_URL: ${{ env.DATABASE_URL }}?options=-c%20TimeZone%3DPacific%2FAuckland
+        run: pnpm exec vitest run tests/integration/giveaway-relationship-checkpoint.integration.test.ts tests/integration/broadcast-dispatch.integration.test.ts tests/integration/broadcast-custom-checkpoint.integration.test.ts tests/integration/broadcast-mutual-checkpoint.integration.test.ts
+
   build:
     name: Build & Bundle Budget
     runs-on: ubuntu-latest

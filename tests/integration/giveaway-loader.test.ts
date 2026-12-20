@@ -5,11 +5,26 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
-// Mock global fetch
-global.fetch = vi.fn();
-// Mock dependencies
-vi.mock("~/lib/nostrwebsocket.server", () => ({
-  connectToPrimalCache: vi.fn(),
+
+const transport = vi.hoisted(() => ({
+  profiles: vi.fn<(params: unknown) => Promise<unknown[]>>(),
+  threads:
+    vi.fn<
+      (
+        params: unknown
+      ) => Promise<{ ok: boolean; json: () => Promise<unknown[]> } | undefined>
+    >(),
+}));
+
+vi.mock("~/features/cache/primalCache.server", () => ({
+  connectToPrimalCache: async (type: string, params: unknown) => {
+    if (type === "user_profile") return transport.profiles(params);
+    if (type === "thread_view") {
+      const response = await transport.threads(params);
+      return response?.ok ? response.json() : [];
+    }
+    throw new Error(`Unexpected Primal request: ${type}`);
+  },
 }));
 
 vi.mock("~/features/posts/server", () => ({
@@ -30,7 +45,7 @@ vi.mock("~/features/giveaway/giveaway.server", () => ({
   fetchGiveawayParticipants: vi.fn(),
 }));
 
-vi.mock("~/features/engagement/trustScore", () => ({
+vi.mock("~/features/engagement/trust-score", () => ({
   calculateTrustScore: vi.fn((user) => {
     const userObj = user as { followersCount?: number };
     return (userObj.followersCount ?? 0) > 100 ? 50 : 30;
@@ -50,7 +65,6 @@ import {
 
 import { loadGiveawayData } from "~/features/giveaway/giveaway-loader.server";
 import { fetchGiveawayParticipants } from "~/features/giveaway/giveaway.server";
-import type { RelatedEvent } from "~/features/giveaway/types";
 import { getRecentPublishedPosts } from "~/features/posts/server";
 import {
   getGiveawayBlacklist,
@@ -58,11 +72,12 @@ import {
   getQueueTypes,
 } from "~/features/user";
 import { getQueueTypesCached } from "~/features/user/services/user-cache.server";
-import { connectToPrimalCache } from "~/lib/nostrwebsocket.server";
 
 describe("Giveaway Loader", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    transport.profiles.mockReset();
+    transport.threads.mockReset();
     // Loader uses getQueueTypesCached; default to one enabled queue type
     (getQueueTypesCached as ReturnType<typeof vi.fn>).mockResolvedValue([
       createMockQueueType({ id: "queue-1", name: "posts", isEnabled: true }),
@@ -100,7 +115,7 @@ describe("Giveaway Loader", () => {
           relatedEvents: mockRelatedEvents,
         }
       );
-      (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValue({
+      transport.threads.mockResolvedValue({
         ok: true,
         json: async () => [
           [
@@ -108,12 +123,16 @@ describe("Giveaway Loader", () => {
             "sub-id",
             {
               kind: 10000100,
-              content: JSON.stringify({ likes: 5, replies: 2 }),
+              content: JSON.stringify({
+                event_id: "event-1",
+                likes: 5,
+                replies: 2,
+              }),
             },
           ],
         ],
       });
-      (connectToPrimalCache as ReturnType<typeof vi.fn>).mockResolvedValue([
+      transport.profiles.mockResolvedValue([
         [
           "EVENT",
           "sub-id",
@@ -141,7 +160,7 @@ describe("Giveaway Loader", () => {
       });
       expect(result).toHaveProperty("posts");
       expect(result).toHaveProperty("stats");
-      expect(result).toHaveProperty("relatedEvents");
+      expect(result.relatedEvents).toEqual(mockRelatedEvents);
       expect(result).toHaveProperty("user");
       expect(result).toHaveProperty("queueTypes");
       expect(result).toHaveProperty("selectedQueueType");
@@ -167,7 +186,7 @@ describe("Giveaway Loader", () => {
         }
       );
       // Mock fetchPostStats - one call per event ID
-      (global.fetch as ReturnType<typeof vi.fn>)
+      transport.threads
         .mockResolvedValueOnce({
           ok: true,
           json: async () => [
@@ -244,7 +263,7 @@ describe("Giveaway Loader", () => {
           relatedEvents: mockRelatedEvents,
         }
       );
-      (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValue({
+      transport.threads.mockResolvedValue({
         ok: true,
         json: async () => [
           [
@@ -252,12 +271,12 @@ describe("Giveaway Loader", () => {
             "sub-id",
             {
               kind: 10000100,
-              content: JSON.stringify({ likes: 5 }),
+              content: JSON.stringify({ event_id: "event-1", likes: 5 }),
             },
           ],
         ],
       });
-      (connectToPrimalCache as ReturnType<typeof vi.fn>).mockResolvedValue([
+      transport.profiles.mockResolvedValue([
         [
           "EVENT",
           "sub-id",
@@ -278,14 +297,9 @@ describe("Giveaway Loader", () => {
 
       const result = await loadGiveawayData(TEST_USER_ID, "posts", 7);
 
-      // Should filter out blacklisted participants
-      expect(result.relatedEvents.length).toBeLessThan(
-        mockRelatedEvents.length
-      );
-      const blacklistedEvent = result.relatedEvents.find(
-        (e: RelatedEvent) => e.pubkey === "blacklisted-pubkey"
-      );
-      expect(blacklistedEvent).toBeUndefined();
+      expect(result.relatedEvents.map(({ pubkey }) => pubkey)).toEqual([
+        "normal-pubkey",
+      ]);
     });
 
     it("should filter participants by lud16 and totalZapped requirements", async () => {
@@ -318,7 +332,7 @@ describe("Giveaway Loader", () => {
         }
       );
       // Mock fetchPostStats for posts
-      (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValue({
+      transport.threads.mockResolvedValue({
         ok: true,
         json: async () => [
           [
@@ -335,7 +349,7 @@ describe("Giveaway Loader", () => {
         ],
       });
       // Mock connectToPrimalCache for user profiles (one per relatedEvent)
-      (connectToPrimalCache as ReturnType<typeof vi.fn>)
+      transport.profiles
         .mockResolvedValueOnce([
           // Valid user profile (valid-pubkey)
           [
@@ -377,16 +391,9 @@ describe("Giveaway Loader", () => {
 
       const result = await loadGiveawayData(TEST_USER_ID, "posts", 7);
 
-      // Should only include users with lud16 and totalZapped > 5
-      // The function filters participants based on lud16 and totalZapped
-      // valid-pubkey has lud16 and totalZapped=10, invalid-pubkey has no lud16 and totalZapped=3
-      expect(result.relatedEvents.length).toBeGreaterThanOrEqual(0);
-      const validEvent = result.relatedEvents.find(
-        (e: RelatedEvent) => e.pubkey === "valid-pubkey"
-      );
-      if (result.relatedEvents.length > 0) {
-        expect(validEvent).toBeDefined();
-      }
+      expect(result.relatedEvents.map(({ pubkey }) => pubkey)).toEqual([
+        "valid-pubkey",
+      ]);
     });
 
     it("should filter participants by trust score when enabled", async () => {
@@ -422,7 +429,7 @@ describe("Giveaway Loader", () => {
         }
       );
       // Mock fetchPostStats for posts
-      (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValue({
+      transport.threads.mockResolvedValue({
         ok: true,
         json: async () => [
           [
@@ -439,7 +446,7 @@ describe("Giveaway Loader", () => {
         ],
       });
       // Mock connectToPrimalCache for user profiles (one per relatedEvent)
-      (connectToPrimalCache as ReturnType<typeof vi.fn>)
+      transport.profiles
         .mockResolvedValueOnce([
           // Low trust user (low-trust-pubkey)
           [
@@ -487,16 +494,10 @@ describe("Giveaway Loader", () => {
 
       const result = await loadGiveawayData(TEST_USER_ID, "posts", 7);
 
-      // Should filter out low trust users (score < 40)
-      // The function filters participants based on trust score
-      // Low trust user has 50 followers (score < 40), high trust user has 200 followers (score >= 40)
-      expect(result.relatedEvents.length).toBeGreaterThanOrEqual(0);
-      const highTrustEvent = result.relatedEvents.find(
-        (e: RelatedEvent) => e.pubkey === "high-trust-pubkey"
-      );
-      if (result.relatedEvents.length > 0) {
-        expect(highTrustEvent).toBeDefined();
-      }
+      expect(result.relatedEvents.map(({ pubkey }) => pubkey)).toEqual([
+        "high-trust-pubkey",
+      ]);
+      expect(transport.profiles).toHaveBeenCalledTimes(2);
     });
   });
 
@@ -533,9 +534,7 @@ describe("Giveaway Loader", () => {
           relatedEvents: [],
         }
       );
-      (global.fetch as ReturnType<typeof vi.fn>).mockRejectedValue(
-        new Error("Fetch error")
-      );
+      transport.threads.mockRejectedValue(new Error("Fetch error"));
 
       const result = await loadGiveawayData(TEST_USER_ID, "posts", 7);
 

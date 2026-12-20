@@ -1,5 +1,6 @@
 /* eslint-disable no-restricted-imports, import/order, sonarjs/no-duplicate-string, @typescript-eslint/prefer-nullish-coalescing, @typescript-eslint/consistent-type-assertions -- Contest v1 domain scaffolding will be hardened in follow-up cleanup. */
 import { protectContestSources } from "~/features/posts/repositories/post-reference-custody.server";
+import { RelationshipEvidencePending } from "~/features/nostr/relationship-evidence.server";
 import { resolveFinalizationCollection } from "~/features/payments/campaign-finalization-charge";
 import { getUserSubscription } from "~/features/payments/data";
 import { getPlanDisplayName, getUserPlanType } from "~/features/payments/types";
@@ -78,14 +79,21 @@ export async function freezeContestAtDeadline(
     };
   }
   const snapshotAt = new Date();
-  const entries = await resolveContestEntries({
-    userId,
-    sourceNoteId: sourceNote,
-    metric: contest.rankingMetric,
-    deadlineUnix: Math.floor(contest.contestEndAt.getTime() / 1000),
-    filters:
-      (contest.fairnessConfig as Record<string, unknown> | null) ?? undefined,
-  });
+  let entries: Awaited<ReturnType<typeof resolveContestEntries>>;
+  try {
+    entries = await resolveContestEntries({
+      userId,
+      sourceNoteId: sourceNote,
+      metric: contest.rankingMetric,
+      deadlineUnix: Math.floor(contest.contestEndAt.getTime() / 1000),
+      filters:
+        (contest.fairnessConfig as Record<string, unknown> | null) ?? undefined,
+    });
+  } catch (error) {
+    if (error instanceof RelationshipEvidencePending)
+      return { success: false, error: error.message };
+    throw error;
+  }
 
   const winnerCount = Math.max(1, contest.winnerCount);
   const winners = entries.slice(0, winnerCount);

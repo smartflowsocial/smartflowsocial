@@ -360,6 +360,8 @@ model BroadcastCampaign {
   parseSnapshotJson   Json?
   /** Optional exclusion rules, e.g. { excludeMessagedWithinDays: 7 } */
   exclusionRulesJson  Json?
+  /// Private bounded relationship evidence. Read and updated only by checkpoint queries.
+  relationshipCheckpoint Json?             @ignore
   archivedAt       DateTime?
   /** When duplicated from another campaign */
   duplicatedFromId String?
@@ -683,6 +685,8 @@ model Giveaway {
   payoutAutoRunSpendCapSats Int?
   /** Fairness/preview audit: pool size, filters, timestamps (updated on preview/reroll) */
   lastPreviewMeta    Json?
+  // Private, TTL-bounded relationship checkpoint. Read only via the eligibility repository.
+  relationshipCheckpoint Json? @ignore
   rerollCount        Int                  @default(0)
   /** Append-only log: { at, type, payload? }[] */
   activityLog        Json?
