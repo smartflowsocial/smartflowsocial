@@ -1,5 +1,25 @@
 # Dependency advisories
 
+## CI policy and 20 December 2026 review
+
+CI checks the production install and publishes JSON for the complete locked graph and the advisory
+report, including build tools. High and critical findings in either audit fail the job. A failed or
+malformed audit also fails. Low and moderate findings remain visible in the report. Review the
+reachable dependency path and available update with each lockfile change before increasing exposure.
+CI uses the Node version from `.nvmrc` and pnpm from `package.json`.
+
+Against `main` at `36e617a`, pnpm 12.21.0 reported zero high or critical findings. The
+lower-severity findings below are recorded for review. They apply to the locked versions and paths
+at that commit.
+
+| Advisory                                                                                                                                           | Locked version                                        | Decision                                                                                                     |
+| -------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| [GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249), [GHSA-c859-jr93-m5j4](https://github.com/advisories/GHSA-c859-jr93-m5j4) | `minimatch` 10.2.6 via the React Router route scanner | Keep route discovery on the supported dependency range. Recheck when the route scanner updates.              |
+| [GHSA-3924-r96c-gp9w](https://github.com/advisories/GHSA-3924-r96c-gp9w)                                                                           | `minimatch` 11.0.9                                    | Qualify the patched release in a separate dependency update, including the build and route discovery checks. |
+| [GHSA-rfgr-cjwv-66j6](https://github.com/advisories/GHSA-rfgr-cjwv-66j6)                                                                           | `semver` 7.8.5 and 6.3.1                              | Qualify patch upgrades on each compatible major in a dependency PR. Keep both paths visible in the report.   |
+
+## Prior reviews
+
 Refreshed on 20 November 2026 against `pnpm-lock.yaml` with pnpm 12.21.0.
 
 ## effect in Prisma config
