@@ -5,6 +5,10 @@ import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { useBulkDeletePostsMutation } from "~/features/posts/publishing/hooks/usePublishedPostsQuery";
+import {
+  clearUploadProviderCache,
+  getUploadProvider,
+} from "~/lib/query/hooks/useApiQuery";
 import { QueryProvider, useQueryScope } from "~/lib/query/QueryProvider";
 
 const cacheKey = ["published-posts", "list"];
@@ -167,5 +171,25 @@ describe("session query boundary", () => {
       await cancelled;
       expect(scope.client.getQueryCache().getAll()).toEqual([]);
     });
+  });
+});
+
+describe("upload provider memoization", () => {
+  it("keeps a late read from repopulating a cleared provider cache", async () => {
+    const first = deferred<Response>();
+    const request = vi
+      .fn()
+      .mockReturnValueOnce(first.promise)
+      .mockResolvedValueOnce(Response.json({ provider: "fresh" }));
+    vi.stubGlobal("fetch", request);
+    clearUploadProviderCache();
+    const previous = getUploadProvider();
+    clearUploadProviderCache();
+    await expect(getUploadProvider()).resolves.toEqual({ provider: "fresh" });
+    first.resolve(Response.json({ provider: "previous" }));
+    await previous;
+    await expect(getUploadProvider()).resolves.toEqual({ provider: "fresh" });
+    expect(request).toHaveBeenCalledTimes(2);
+    clearUploadProviderCache();
   });
 });
