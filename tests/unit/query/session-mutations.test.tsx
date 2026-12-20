@@ -40,9 +40,12 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe("published delete acknowledgement", () => {
   it("sends one request when the connection drops after submission", async () => {
-    const request = vi
-      .fn()
-      .mockRejectedValue(new Error("fixture connection lost"));
+    const writes: string[] = [];
+    const request = vi.fn(async () => {
+      writes.push(postA.id);
+      await Promise.resolve();
+      throw new Error("fixture connection lost");
+    });
     vi.stubGlobal("fetch", request);
     const { result } = renderPublishedMutation();
     const invalidate = vi.spyOn(
@@ -54,6 +57,7 @@ describe("published delete acknowledgement", () => {
         result.current.mutation.mutateAsync({ postIds: [postA.id] })
       ).rejects.toMatchObject({ outcome: "unconfirmed" });
     });
+    expect(writes).toEqual([postA.id]);
     expect(invalidate).not.toHaveBeenCalled();
     expect(request).toHaveBeenCalledExactlyOnceWith(
       "/api/dashboard/published",
@@ -121,7 +125,10 @@ describe("published delete acknowledgement", () => {
         postIds: [postA.id, postB.id],
       });
       await started.promise;
-      client.setQueryData(cacheKey, { posts: [postA, postB, unrelated] });
+      client.setQueryData(cacheKey, {
+        posts: [postA, postB, unrelated],
+        longformPosts: [postA],
+      });
       reply.resolve(
         Response.json({
           success: false,
@@ -133,8 +140,9 @@ describe("published delete acknowledgement", () => {
       );
       await pending;
     });
-    expect(client.getQueryData(cacheKey)).toEqual({
+    expect(client.getQueryData(cacheKey)).toMatchObject({
       posts: [postB, unrelated],
+      longformPosts: [postA],
     });
   });
 
