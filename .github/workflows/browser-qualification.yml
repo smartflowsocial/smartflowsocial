@@ -89,10 +89,16 @@ jobs:
           echo "VISUAL_SESSION=$session" >> "$GITHUB_ENV"
           node --input-type=module - "$fixture" <<'JS'
           import { Client } from 'pg';
+          import { fixtureTime } from '../tests/visual/fixture-time.mjs';
           const client = new Client({ connectionString: process.env.DATABASE_URL });
           await client.connect();
           try {
-            const result = await client.query('UPDATE "User" SET "hideFromLanding" = true WHERE "npub" = $1', [process.argv[2]]);
+            const result = await client.query(`
+              UPDATE "User"
+              SET "hideFromLanding" = true, "timeFormat" = '24h',
+                  "dateFormat" = 'ddmmyyyy', "localeDefaultsAppliedAt" = $2
+              WHERE "npub" = $1
+            `, [process.argv[2], fixtureTime]);
             if (result.rowCount !== 1) throw new Error('Synthetic account is missing');
           } finally {
             await client.end();

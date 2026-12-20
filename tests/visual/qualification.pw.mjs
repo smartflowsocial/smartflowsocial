@@ -26,7 +26,8 @@ const routes = [
   {
     id: "broadcast-builder",
     route: "/dashboard/broadcasts/new",
-    ready: "New broadcast",
+    ready:
+      "The local estimate is incomplete or unavailable. Retry or choose explicit recipients.",
   },
   { id: "settings", route: "/dashboard/settings", ready: "Settings" },
 ];
@@ -295,10 +296,10 @@ for (const theme of ["light", "dark"]) {
     const fixture = { ...routes[6], id: "broadcast-validation" };
     await openFixture(page, fixture, theme, devices.desktop);
     const input = page.locator("#broadcast-internal-name");
+    await input.scrollIntoViewIfNeeded();
     const valid = await input.evaluate((field) => field.reportValidity());
     expect(valid).toBe(false);
     await expect(input).toBeFocused();
-    await input.scrollIntoViewIfNeeded();
     await capture(page, testInfo, fixture, theme, "desktop");
   });
 }
