@@ -1,13 +1,20 @@
 import { createHash } from "node:crypto";
 
 import type { Prisma, PrismaClient } from "@prisma/client";
+import { verifyEvent } from "nostr-tools";
 
 import { configuredUserReferenceCustody } from "~/lib/nostrmash-user-custody.server";
+import type { prisma } from "~/lib/prisma.server";
+import { signedEventSchema } from "~/lib/validation/schemas/nostr-events.schemas";
 
 type ReferenceTransaction = Pick<
   Prisma.TransactionClient,
   "$executeRaw" | "$queryRaw"
 >;
+
+type PostSourceTransaction = Parameters<
+  Parameters<typeof prisma.$transaction>[0]
+>[0];
 
 export function postReferenceCustodyEnabled() {
   return process.env["NOSTRMASH_SCHEDULED_REFERENCE_CUSTODY"] === "true";
@@ -44,7 +51,7 @@ export async function protectPostReferences(
   const custody = configuredUserReferenceCustody();
   if (
     !custody ||
-    ids.length > 2 ||
+    ids.length > 4 ||
     ids.some((id) => !/^[a-f0-9]{64}$/.test(id))
   ) {
     throw new Error(
@@ -55,7 +62,7 @@ export async function protectPostReferences(
   const held = await custody.pool.query<{ receipt: string | null }>(
     `SELECT lifecycle_expiry.reserve_producer_reference($1,$2,h.key,h.event_id)::text AS receipt
      FROM unnest($3::bytea[],$4::text[]) AS h(key,event_id)`,
-    [custody.generation, custody.digest, ids.map(referenceKey), ids]
+    [custody.generation, custody.digest, ids.map((id) => referenceKey(id)), ids]
   );
   if (
     held.rows.length !== ids.length ||
@@ -63,6 +70,51 @@ export async function protectPostReferences(
   ) {
     throw new Error("Scheduled source custody reservation was refused");
   }
+}
+
+// A scheduled in-product quote or repost is backed by the exact published
+// source. Other kinds and unpublished attached parents use their own paths.
+export async function protectScheduledPostSources(
+  tx: PostSourceTransaction,
+  source: {
+    replyToEventId?: string | null;
+    expectedParentEventId?: string | null;
+    quoteOfPostId?: string | null;
+    repostOfPostId?: string | null;
+  },
+  scheduled: boolean
+) {
+  if (!postReferenceCustodyEnabled()) return;
+  const related = [source.quoteOfPostId, source.repostOfPostId].filter(
+    (id): id is string => Boolean(id)
+  );
+  const published =
+    scheduled && related.length
+      ? await tx.post.findMany({
+          where: { id: { in: related }, publishedAt: { not: null } },
+          select: { nostrEventId: true, signedEvent: true, nostrEvent: true },
+        })
+      : [];
+  const sources = published.flatMap((post) => {
+    for (const raw of [post.signedEvent, post.nostrEvent]) {
+      const event = signedEventSchema.safeParse(raw);
+      if (
+        event.success &&
+        event.data.kind === 1 &&
+        event.data.id === post.nostrEventId &&
+        verifyEvent(event.data)
+      ) {
+        return [event.data.id];
+      }
+    }
+    return [];
+  });
+  await protectPostReferences(
+    tx,
+    source.replyToEventId,
+    source.expectedParentEventId,
+    ...sources
+  );
 }
 
 export async function reconcilePostReferences(
@@ -83,7 +135,11 @@ export async function reconcilePostReferences(
       "Scheduled source reconciliation requires a configured producer and a bounded receipt page"
     );
   }
-  type Receipt = { receipt: string; event_id: string; reference_key: Buffer };
+  interface Receipt {
+    receipt: string;
+    event_id: string;
+    reference_key: Buffer;
+  }
   const { rows } = await custody.pool.query<Receipt>(
     "SELECT receipt::text, event_id, reference_key FROM lifecycle_expiry.producer_reference_page($1,$2)",
     [after, limit]
@@ -100,7 +156,14 @@ export async function reconcilePostReferences(
         SELECT EXISTS (SELECT FROM "Post" p
           WHERE (p."replyToEventId"=${row.event_id} OR p."expectedParentEventId"=${row.event_id})
             AND NOT (p."currentState"='CANCELLED' AND p."publishedAt" IS NULL AND p."nostrEventId" IS NULL
-              AND (p."signedEvent" IS NULL OR p."signedEvent"='null'::jsonb))) AS retained
+              AND (p."signedEvent" IS NULL OR p."signedEvent"='null'::jsonb))
+          UNION ALL
+          SELECT FROM "Post" source
+          JOIN "Post" p ON (p."quoteOfPostId"=source.id OR p."repostOfPostId"=source.id)
+          WHERE source."nostrEventId"=${row.event_id} AND source."publishedAt" IS NOT NULL
+            AND (p."currentState" IN ('SCHEDULED', 'PUBLISHING', 'PUBLISHED')
+              OR p."publishedAt" IS NOT NULL)
+        ) AS retained
       `;
         if (!source || source.retained) return false;
         const result = await custody.pool.query<{ released: boolean }>(

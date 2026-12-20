@@ -34,6 +34,15 @@ vi.mock("~/features/analytics/data/checkpoint-custody.server", () => ({
   protectCreatorHistorySources,
 }));
 
+const reserveUserReferences = vi.hoisted(() => vi.fn());
+vi.mock("~/lib/nostrmash-user-custody.server", () => ({
+  configuredUserReferenceCustody: () => ({
+    pool: { query: reserveUserReferences },
+    generation: "1",
+    digest: "a".repeat(64),
+  }),
+}));
+
 import { setupTestDatabase } from "../../database/test-db";
 import { createValidSignedEvent } from "../../utils/test-helpers";
 
@@ -87,6 +96,7 @@ describe.skipIf(!TEST_DATABASE_URL || SHOULD_SKIP_DB_TESTS)(
     });
 
     afterEach(async () => {
+      vi.unstubAllEnvs();
       // Clean up test data - handle errors gracefully
       try {
         await prisma.postStateTransition.deleteMany({
@@ -112,6 +122,61 @@ describe.skipIf(!TEST_DATABASE_URL || SHOULD_SKIP_DB_TESTS)(
     });
 
     describe("transition", () => {
+      it("rolls back a retry transition when signed source custody refuses", async () => {
+        vi.stubEnv("NOSTRMASH_SCHEDULED_REFERENCE_CUSTODY", "true");
+        const event = createValidSignedEvent({
+          kind: 1,
+          content: "Published source",
+        });
+        const source = await prisma.post.create({
+          data: {
+            userId,
+            content: event.content,
+            fileUrl: [],
+            tags: [],
+            postType: "TEXT",
+            currentState: "PUBLISHED",
+            publishedAt: new Date(),
+            nostrEventId: event.id,
+            signedEvent: event,
+          },
+        });
+        const quote = await prisma.post.create({
+          data: {
+            userId,
+            content: "Retryable quote",
+            fileUrl: [],
+            tags: [],
+            postType: "TEXT",
+            currentState: "FAILED",
+            quoteOfPostId: source.id,
+          },
+        });
+        const retry = () =>
+          stateMachine.transition(quote.id, userId, "SCHEDULED", "retry");
+        reserveUserReferences.mockResolvedValueOnce({
+          rows: [{ receipt: null }],
+        });
+        await expect(retry()).rejects.toThrow("reservation was refused");
+        expect(await stateMachine.getCurrentState(quote.id)).toBe("FAILED");
+        expect(
+          await prisma.postStateTransition.count({
+            where: { postId: quote.id },
+          })
+        ).toBe(0);
+        reserveUserReferences.mockResolvedValueOnce({
+          rows: [{ receipt: "1" }],
+        });
+        await retry();
+        expect(await stateMachine.getCurrentState(quote.id)).toBe("SCHEDULED");
+        expect(reserveUserReferences.mock.calls.at(-1)?.[1]).toEqual([
+          "1",
+          "a".repeat(64),
+          [expect.any(Buffer)],
+          [event.id],
+        ]);
+      });
+
       it.runIf(process.env["VERIFY_QUEUE_CUSTODY_TRIGGER"] === "true")(
         "rolls back the migrated queue publication when custody refuses",
         async () => {

@@ -11,6 +11,7 @@ import type { SignedEvent, NostrEvent } from "~/features/nostr/types";
 import {
   postReferenceCustodyEnabled,
   protectPostReferences,
+  protectScheduledPostSources,
 } from "~/features/posts/repositories/post-reference-custody.server";
 import type { PostScheduledPayload } from "~/infra/outbox/outbox.server";
 import { BRAND_DELETE_REASON } from "~/lib/brand";
@@ -229,11 +230,13 @@ export function createPost(data: CreatePostData): Promise<Post> {
   } satisfies Prisma.PostCreateArgs;
   if (
     !postReferenceCustodyEnabled() ||
-    (!replyToEventId && !expectedParentEventId)
+    (!replyToEventId &&
+      !expectedParentEventId &&
+      !(scheduledAtUtc && (quoteOfPostId || repostOfPostId)))
   )
     return prisma.post.create(args);
   return prisma.$transaction(async (tx) => {
-    await protectPostReferences(tx, replyToEventId, expectedParentEventId);
+    await protectScheduledPostSources(tx, data, Boolean(scheduledAtUtc));
     return tx.post.create(args);
   });
 }
@@ -260,11 +263,7 @@ export async function createPostWithOutbox(
         })
       : null;
 
-    await protectPostReferences(
-      tx,
-      data.replyToEventId,
-      data.expectedParentEventId
-    );
+    await protectScheduledPostSources(tx, data, Boolean(scheduledAtUtcDate));
     // Create post
     const post = await tx.post.create({
       data: {

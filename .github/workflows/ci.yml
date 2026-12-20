@@ -358,7 +358,7 @@ jobs:
           VERIFY_QUEUE_CUSTODY_TRIGGER: "true"
         run: >-
           pnpm exec vitest run tests/integration/state-machine/post-state-machine.integration.test.ts
-          -t 'rolls back the migrated queue publication when custody refuses'
+          -t 'rolls back (the migrated queue publication|a retry transition)'
 
   build:
     name: Build & Bundle Budget

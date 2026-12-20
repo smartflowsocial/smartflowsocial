@@ -8,6 +8,11 @@ import {
 } from "~/features/analytics/data/checkpoint-custody.server";
 import { prisma } from "~/lib/prisma.server";
 
+import {
+  postReferenceCustodyEnabled,
+  protectScheduledPostSources,
+} from "./post-reference-custody.server";
+
 export type Tx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
 
 export function runTransaction<T>(fn: (tx: Tx) => Promise<T>): Promise<T> {
@@ -32,6 +37,14 @@ export async function updatePostInTx(
     where: { id: postId, userId },
     data,
   });
+  if (
+    postReferenceCustodyEnabled() &&
+    (updated.currentState === "SCHEDULED" ||
+      updated.currentState === "PUBLISHING" ||
+      updated.currentState === "PUBLISHED")
+  ) {
+    await protectScheduledPostSources(tx, updated, true);
+  }
   if (
     updated.currentState === "PUBLISHED" &&
     updated.nostrEventId &&
