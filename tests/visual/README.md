@@ -27,3 +27,8 @@ pnpm install --ignore-workspace --frozen-lockfile
 pnpm exec playwright install chromium firefox
 pnpm test
 ```
+
+The hosted matrix includes Playwright WebKit. Tests run through a loopback TLS proxy so browsers can
+enforce the same production CSP, including HTTPS resource upgrades. The browser accepts the
+disposable fixture certificate only for this loopback origin. These results qualify Playwright
+WebKit. Native Safari qualification is separate.
