@@ -7,7 +7,7 @@ if (origin.protocol !== "http:" || origin.hostname !== "127.0.0.1") {
 
 export default defineConfig({
   testDir: ".",
-  testMatch: "qualification.spec.mjs",
+  testMatch: "qualification.pw.mjs",
   timeout: 45_000,
   workers: 2,
   reporter: "list",
