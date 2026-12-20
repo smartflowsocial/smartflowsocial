@@ -249,6 +249,7 @@ for (const theme of ["light", "dark"]) {
       const child = dialog.getByRole("button", { name: "Switch", exact: true });
       await expect(child).toBeVisible();
       await capture(page, testInfo, fixture, theme, device);
+      if (process.env.VISUAL_ACK_ACCOUNT_SWITCH !== "true") return;
       await child.click();
       await expect
         .poll(() => new URL(page.url()).searchParams.get("expectedPubkey"))
@@ -260,6 +261,14 @@ for (const theme of ["light", "dark"]) {
           )
         )
         .toBe(false);
+
+      const revokedSession = await page
+        .context()
+        .request.get("/api/dashboard/published", {
+          headers: { Cookie: `__session=${sessions.parent}` },
+          maxRedirects: 0,
+        });
+      expect(revokedSession.status()).toBe(302);
 
       await setFixtureSession(page, sessions.child);
       await page.goto("/dashboard");

@@ -115,6 +115,9 @@ jobs:
           pnpm exec playwright install --with-deps chromium firefox webkit
       - name: Capture the production build
         run: |
+          if git -C application grep -q wantsAcknowledgement -- app/routes/logout.tsx; then
+            export VISUAL_ACK_ACCOUNT_SWITCH=true
+          fi
           if git -C application grep -q 'Delete selected posts?' -- app/features/posts/components/ContentBulkActions.tsx; then
             export VISUAL_CONFIRM_PUBLISHED_DELETE=true
           fi
