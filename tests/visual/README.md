@@ -1,9 +1,10 @@
 # Browser qualification
 
 The Browser qualification workflow builds the exact PR base and head. It seeds a disposable hosted
-workspace, uses the production server and routes Nostr reads to loopback. The app worker stays off.
-Browser traffic is limited to the loopback server and the fixture never publishes or pays. The
-separate Playwright dependency lock pins the browser revisions and accessibility scanner.
+workspace, uses the production server and routes Nostr reads to loopback. The fixture clock is fixed
+across server rendering and browser interactions. The app worker stays off. Browser traffic is
+limited to the loopback server and the fixture never publishes or pays. The separate Playwright
+dependency lock pins the browser revisions and accessibility scanner.
 
 Each artifact contains a viewport screenshot and JSON with the application commit, route, fixture,
 browser, viewport, theme, screenshot digest, CSP findings, and serious or critical axe findings. The
@@ -14,9 +15,10 @@ Cypress continues to cover product workflows and release qualification.
 ## Run locally
 
 Use the isolated PostgreSQL and Redis settings in the workflow. Apply migrations and create the
-synthetic session with the existing Cypress fixture script. Build and start the application server
-in production mode. Pass the session cookie by environment variable and the exact application SHA as
-`VISUAL_COMMIT`. Do not record the cookie in the evidence.
+synthetic session with the existing Cypress fixture script. Use the `freeze-fixture-clock.mjs`
+preload shown in the workflow when seeding data and starting the production build. Pass the session
+cookie by environment variable and the exact application SHA as `VISUAL_COMMIT`. Do not record the
+cookie in the evidence.
 
 ```sh
 cd tests/visual

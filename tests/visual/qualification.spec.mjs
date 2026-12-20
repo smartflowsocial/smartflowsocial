@@ -5,6 +5,8 @@ import { join } from "node:path";
 import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 
+import { fixtureTime } from "./fixture-time.mjs";
+
 const routes = [
   { id: "sign-in", route: "/", ready: "Browser Extension", anonymous: true },
   { id: "dashboard", route: "/dashboard", ready: "main" },
@@ -38,6 +40,7 @@ async function openFixture(page, fixture, theme, viewport) {
     process.env["VISUAL_ORIGIN"] ?? "http://127.0.0.1:3000"
   ).origin;
   await page.setViewportSize(viewport);
+  await page.clock.setFixedTime(fixtureTime);
   await page.emulateMedia({ colorScheme: theme });
   await page.addInitScript(() => {
     const violations = [];
@@ -127,6 +130,7 @@ async function capture(page, testInfo, fixture, theme, device) {
         viewport: devices[device],
         route: fixture.route,
         fixture: fixture.id,
+        fixtureTimestamp: fixtureTime.toISOString(),
         imageSha256: imageHash(stable),
         violations,
         csp,
@@ -242,6 +246,7 @@ for (const theme of ["light", "dark"]) {
     const valid = await input.evaluate((field) => field.reportValidity());
     expect(valid).toBe(false);
     await expect(input).toBeFocused();
+    await input.scrollIntoViewIfNeeded();
     await capture(page, testInfo, fixture, theme, "desktop");
   });
 }
