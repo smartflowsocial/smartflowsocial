@@ -5,6 +5,7 @@ import { verifyEvent } from "nostr-tools";
 import { Pool } from "pg";
 import { z } from "zod";
 
+import { reserveWithLockRetry } from "~/lib/nostrmash-reservation.server";
 import { signedEventSchema } from "~/lib/validation/schemas/nostr-events.schemas";
 
 const exactID = /^[a-f0-9]{64}$/;
@@ -105,10 +106,12 @@ export async function protectFinancialNotes(
       .update(id)
       .digest()
   );
-  const held = await custody.pool.query<{ receipt: string | null }>(
-    `SELECT lifecycle_expiry.reserve_producer_reference($1,$2,h.key,h.event_id)::text AS receipt
+  const held = await reserveWithLockRetry(() =>
+    custody.pool.query<{ receipt: string | null }>(
+      `SELECT lifecycle_expiry.reserve_producer_reference($1,$2,h.key,h.event_id)::text AS receipt
      FROM unnest($3::bytea[],$4::text[]) AS h(key,event_id)`,
-    [custody.generation, custody.digest, keys, ids]
+      [custody.generation, custody.digest, keys, ids]
+    )
   );
   if (
     held.rows.length !== ids.length ||

@@ -9,6 +9,7 @@ import type {
 } from "@prisma/client";
 
 import { toSignedEvent } from "~/features/posts/queue-payload.server";
+import { protectContestSources } from "~/features/posts/repositories/post-reference-custody.server";
 import { getPostById } from "~/features/posts/server";
 import { cancelPostJob, enqueuePostJob } from "~/infra/queue";
 import { prisma } from "~/lib/prisma.server";
@@ -108,6 +109,7 @@ export async function maybeActivateContestAfterSourcePostPublish(input: {
 
   try {
     await prisma.$transaction(async (tx) => {
+      await protectContestSources(tx, [input.publishedEventId]);
       await tx.contest.update({
         where: { id: contest.id },
         data: {
@@ -199,9 +201,12 @@ export async function processDueScheduledContestLaunches(): Promise<{
     }
 
     if (contest.sourceNoteId !== noteId) {
-      await prisma.contest.update({
-        where: { id: contest.id },
-        data: { sourceNoteId: noteId },
+      await prisma.$transaction(async (tx) => {
+        await protectContestSources(tx, [noteId]);
+        await tx.contest.update({
+          where: { id: contest.id },
+          data: { sourceNoteId: noteId },
+        });
       });
     }
 
@@ -278,18 +283,21 @@ export async function retryContestLaunchOrchestration(
     const post = await getPostById({ id: postId, userId });
     const noteId = post?.nostrEventId?.trim() ?? "";
     if (noteId) {
-      await prisma.contest.update({
-        where: { id: contestId },
-        data: { sourceNoteId: noteId, sourcePostId: postId },
-      });
-      await prisma.contestLaunchOrchestration.update({
-        where: { id: orch.id },
-        data: {
-          sourcePostPublishStatus: "published",
-          publishedSourceEventId: noteId,
-          lastErrorCode: null,
-          lastErrorMessage: null,
-        },
+      await prisma.$transaction(async (tx) => {
+        await protectContestSources(tx, [noteId]);
+        await tx.contest.update({
+          where: { id: contestId },
+          data: { sourceNoteId: noteId, sourcePostId: postId },
+        });
+        await tx.contestLaunchOrchestration.update({
+          where: { id: orch.id },
+          data: {
+            sourcePostPublishStatus: "published",
+            publishedSourceEventId: noteId,
+            lastErrorCode: null,
+            lastErrorMessage: null,
+          },
+        });
       });
     }
   }

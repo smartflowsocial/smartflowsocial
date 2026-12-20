@@ -1,4 +1,5 @@
 /* eslint-disable no-restricted-imports, import/order, sonarjs/no-duplicate-string, @typescript-eslint/prefer-nullish-coalescing, @typescript-eslint/consistent-type-assertions -- Contest v1 domain scaffolding will be hardened in follow-up cleanup. */
+import { protectContestSources } from "~/features/posts/repositories/post-reference-custody.server";
 import { resolveFinalizationCollection } from "~/features/payments/campaign-finalization-charge";
 import { getUserSubscription } from "~/features/payments/data";
 import { getPlanDisplayName, getUserPlanType } from "~/features/payments/types";
@@ -92,6 +93,10 @@ export async function freezeContestAtDeadline(
   };
 
   await prisma.$transaction(async (tx) => {
+    await protectContestSources(tx, [
+      sourceNote,
+      ...entries.map((row) => row.entryEventId),
+    ]);
     const snapshot = await tx.contestSnapshot.create({
       data: {
         contestId,

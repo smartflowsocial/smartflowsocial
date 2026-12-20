@@ -3,6 +3,10 @@ import type {
   Prisma,
 } from "~/features/contest/data/contest-prisma-types.server";
 import {
+  postReferenceCustodyEnabled,
+  protectContestSources,
+} from "~/features/posts/repositories/post-reference-custody.server";
+import {
   financialCustody,
   protectFinancialNotes,
 } from "~/lib/nostrmash-financial-custody.server";
@@ -65,6 +69,18 @@ export async function listContestsByUserWithFilters(
 export async function createContest(
   data: Prisma.ContestCreateInput
 ): Promise<Contest> {
+  if (
+    postReferenceCustodyEnabled() &&
+    data.sourceNoteId &&
+    data.status &&
+    !["DRAFT", "CANCELLED"].includes(data.status)
+  ) {
+    return prisma.$transaction(async (tx) => {
+      const row = await tx.contest.create({ data });
+      if (row.sourceNoteId) await protectContestSources(tx, [row.sourceNoteId]);
+      return row;
+    });
+  }
   return prisma.contest.create({ data });
 }
 
@@ -93,6 +109,14 @@ export async function updateContest(
       },
       { isolationLevel: "Serializable" }
     );
+  if (postReferenceCustodyEnabled() && (data.status || data.sourceNoteId)) {
+    return prisma.$transaction(async (tx) => {
+      const row = await tx.contest.update({ where: { id: contestId }, data });
+      if (row.sourceNoteId && !["DRAFT", "CANCELLED"].includes(row.status))
+        await protectContestSources(tx, [row.sourceNoteId]);
+      return row;
+    });
+  }
   return prisma.contest.update({ where: { id: contestId }, data });
 }
 

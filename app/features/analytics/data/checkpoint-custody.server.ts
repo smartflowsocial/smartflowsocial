@@ -3,6 +3,8 @@ import { createHash } from "node:crypto";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { Pool } from "pg";
 
+import { reserveWithLockRetry } from "~/lib/nostrmash-reservation.server";
+
 const eventID = /^[a-f0-9]{64}$/;
 let pool: Pool | undefined;
 
@@ -75,10 +77,12 @@ export async function protectCreatorHistorySources(
     );
   }
   await lockSources(tx, ids);
-  const held = await custody.pool.query<{ receipt: string | null }>(
-    `SELECT lifecycle_expiry.reserve_producer_reference($1,$2,h.key,h.event_id)::text AS receipt
+  const held = await reserveWithLockRetry(() =>
+    custody.pool.query<{ receipt: string | null }>(
+      `SELECT lifecycle_expiry.reserve_producer_reference($1,$2,h.key,h.event_id)::text AS receipt
      FROM unnest($3::bytea[],$4::text[]) AS h(key,event_id)`,
-    [custody.generation, custody.digest, ids.map(receiptKey), ids]
+      [custody.generation, custody.digest, ids.map((id) => receiptKey(id)), ids]
+    )
   );
   if (
     held.rows.length !== ids.length ||
