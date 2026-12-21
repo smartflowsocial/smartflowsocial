@@ -198,7 +198,7 @@ export async function createContestFinalizationInvoice(params: {
       await protectContestQuote(tx, contest);
       await expireContestFinalizationByIds(again.expireIds);
       const request = await withOwnerWalletInvoiceRequestTimeout(
-        ln.requestPayment(SATS(due.feeSats) as unknown as { amount: number })
+        ln.requestPayment(SATS(due.feeSats))
       );
       const accepted = acceptFinalizationWalletInvoice({
         request,

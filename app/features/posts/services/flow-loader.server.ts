@@ -52,11 +52,7 @@ function toAppQueueTypes(
   prismaQueueTypes: Awaited<ReturnType<typeof getQueueTypesCached>>
 ): QueueType[] {
   return prismaQueueTypes
-    .map((qt) =>
-      convertPrismaQueueTypeToQueueType(
-        qt as Parameters<typeof convertPrismaQueueTypeToQueueType>[0]
-      )
-    )
+    .map((qt) => convertPrismaQueueTypeToQueueType(qt))
     .filter((qt): qt is QueueType => qt != null);
 }
 
@@ -360,9 +356,7 @@ export async function loadFlowData({
           ),
     ]);
 
-    const pastPostsData: PostData[] = pastPostsRaw.map((p) =>
-      toPostData(p as Parameters<typeof toPostData>[0])
-    );
+    const pastPostsData: PostData[] = pastPostsRaw.map((p) => toPostData(p));
     const pastLongFormData: LongFormPostData[] = pastLongFormRaw.map((p) =>
       toLongFormPostData(
         p as unknown as Parameters<typeof toLongFormPostData>[0]
@@ -467,7 +461,7 @@ export async function loadFlowData({
     );
 
     const scheduledPostsData: PostData[] = scheduledPosts.map((p) =>
-      toPostData(p as Parameters<typeof toPostData>[0])
+      toPostData(p)
     );
     const scheduledLongFormData: LongFormPostData[] = filteredLongForm.map(
       (p) =>
@@ -589,9 +583,7 @@ export async function loadFlowData({
         }),
   ]);
 
-  const pastPostsData: PostData[] = pastPostsRaw.map((p) =>
-    toPostData(p as Parameters<typeof toPostData>[0])
-  );
+  const pastPostsData: PostData[] = pastPostsRaw.map((p) => toPostData(p));
   const pastLongFormData: LongFormPostData[] = pastLongFormRaw.map((p) =>
     toLongFormPostData(p as unknown as Parameters<typeof toLongFormPostData>[0])
   );
@@ -604,7 +596,7 @@ export async function loadFlowData({
   );
 
   const scheduledPostsData: PostData[] = scheduledPosts.map((p) =>
-    toPostData(p as Parameters<typeof toPostData>[0])
+    toPostData(p)
   );
   const scheduledLongFormData: LongFormPostData[] = filteredLongForm.map((p) =>
     toLongFormPostData(p as unknown as Parameters<typeof toLongFormPostData>[0])
