@@ -32,6 +32,7 @@ import {
 import { requireAnySubscription } from "~/features/payments";
 import { PublishingPageHeader } from "~/features/posts/ui";
 import { dateLikeToIsoString } from "~/lib/date";
+import { streamLoaderData } from "~/lib/remix/stream-loader-data.server";
 import { cn } from "~/lib/utils";
 
 const BROADCAST_AUDIENCES_PATH = "/dashboard/broadcasts/audiences";
@@ -77,7 +78,7 @@ export async function loader({ request, url }: LoaderFunctionArgs) {
   })();
 
   return {
-    audiences: audiencesPromise,
+    audiences: streamLoaderData(audiencesPromise),
   };
 }
 

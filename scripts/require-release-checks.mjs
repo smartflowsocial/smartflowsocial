@@ -76,6 +76,7 @@ async function main() {
     ownerApproval: process.env.OWNER_APPROVAL,
     headSha: process.argv.includes("--expect-head") ? headSha() : undefined,
     expectHead: process.argv.includes("--expect-head"),
+    qualificationOnly: process.argv.includes("--qualify-only"),
   });
   if (inputErrors.length > 0) {
     for (const error of inputErrors) console.error(error);

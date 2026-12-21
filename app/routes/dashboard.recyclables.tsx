@@ -11,13 +11,11 @@ import { withCSRFProtection } from "~/lib/csrf.server";
 import { DeferredRouteLoaderProvider } from "~/lib/remix/deferred-route-loader-context";
 import type { RecyclablesLoaderData } from "~/lib/validation/schemas/loader-responses.schemas";
 
-import { loadRecyclablesValidated } from "./dashboard.recyclables.loader.server";
+import { loadRecyclablesRouteData } from "./dashboard.recyclables.loader.server";
 
 export async function loader({ request, params }: LoaderFunctionArgs) {
   try {
-    return {
-      recyclables: loadRecyclablesValidated(request, params),
-    };
+    return await loadRecyclablesRouteData(request, params);
   } catch (error) {
     if (error instanceof Response) {
       return error;

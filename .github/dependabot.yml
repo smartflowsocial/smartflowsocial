@@ -36,13 +36,11 @@ updates:
           - "eslint*"
           - "eslint-plugin-*"
           - "eslint-config-*"
-      # Group all testing-related packages
+      # Browser runner and property-testing updates get their own PRs.
       testing:
         patterns:
           - "@vitest/*"
           - "vitest"
-          - "cypress"
-          - "fast-check"
           - "@testing-library/*"
           - "@faker-js/*"
       # Group all TypeScript-related packages
@@ -59,7 +57,7 @@ updates:
           - "tailwindcss"
           - "postcss"
           - "autoprefixer"
-      # Group all Remix-related packages
+      # Keep the React Router runtime, adapters, and build tools aligned.
       react-router:
         patterns:
           - "react-router"

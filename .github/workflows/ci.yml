@@ -129,6 +129,9 @@ jobs:
       - name: TypeScript
         run: pnpm exec bash scripts/typecheck.sh
 
+      - name: Exercise production gate fixtures
+        run: node --test scripts/production-promotion.fixtures.mjs
+
       - name: Lint workflows
         uses: raven-actions/actionlint@v2
         with:
@@ -257,7 +260,7 @@ jobs:
 
       - name: Comment coverage on PR
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && steps.coverage.outputs.lines != ''
-        uses: marocchino/sticky-pull-request-comment@v3
+        uses: marocchino/sticky-pull-request-comment@v4
         with:
           recreate: true
           message: |

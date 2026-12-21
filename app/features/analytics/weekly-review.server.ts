@@ -8,6 +8,7 @@ import { logInfo, logWarning } from "~/lib/error-logger.server";
 import { convertToHex } from "~/lib/nostr-conversion";
 
 import { captureFollowerObservation } from "./audience-history.server";
+import { pruneVersionedAudienceHistory } from "./audience-retention.server";
 import {
   recordWeeklyFindingInteraction,
   recordWeeklyRefresh,
@@ -318,6 +319,7 @@ export async function pruneAnalyticsHistory(now = new Date()) {
       new Date(now.getTime() - RETENTION_MS - 8 * REFRESH_MAX_AGE_MS)
     ),
     pruneMobileVitals(now),
+    pruneVersionedAudienceHistory(now),
     pruneBasicPerformance(new Date(+now - RETENTION_MS)),
   ]);
 }

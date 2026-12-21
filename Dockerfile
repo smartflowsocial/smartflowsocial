@@ -1,6 +1,6 @@
 # Production image. Coolify builds this file. The patch matches .nvmrc.
 # Node 25 and later do not ship Corepack.
-FROM node:26.14.0-bookworm-slim AS base
+FROM node:26.15.0-bookworm-slim AS base
 
 # set for base and all layers that inherit from it
 ENV NODE_ENV=production

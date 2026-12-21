@@ -22,6 +22,11 @@ const { parseCookie } = requireApp("cookie");
 const { createUserSession } = await import(
   pathToFileURL(resolve("app/features/auth/session.server.ts")).href
 );
+const { ensureUserHasFreePlan } = await import(
+  pathToFileURL(
+    resolve("app/features/payments/data/payment-free-plan.server.ts")
+  ).href
+);
 
 const client = new Client({ connectionString: database.href });
 const childNpub = nip19.npubEncode("ab".repeat(32));
@@ -41,6 +46,10 @@ try {
   `,
     [childId, childNpub, fixtureTime, parentNpub]
   );
+  // First render can load the dashboard layout and index in parallel. Give
+  // the existing-account fixture its plan before both loaders use the frozen clock.
+  await ensureUserHasFreePlan(childId);
+
   await client.query(
     `
     INSERT INTO "Post" (id, "userId", caption, content, "fileUrl", tags, "postType", "currentState", "publishedAt", "updatedAt")

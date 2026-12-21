@@ -893,3 +893,24 @@ upstream smartflow {
 - [Operations Guide](./operations.md)
 - [Troubleshooting Guide](../troubleshooting/common-issues.md)
 - [Architecture](../getting-started/architecture.md)
+
+## Hosted staging and production rollback
+
+Coolify builds staging from canonical `develop`. Keep production on canonical `main` and disable
+pull-request previews on the production resource. The
+[release workflow](../releases/release-validation.md) records the qualified staging commit and
+running Docker image before promotion.
+
+For rollback, pause production auto-deploy and cancel a queued superseding replacement if needed. In
+the production application's **Rollback** tab, choose the last qualified, retained image using the
+previously recorded source revision and Docker image ID. Verify that the running revision returned
+to that image. Check health, restart count, sign-in CSP and signed-out navigation. Keep additive
+schema changes in place and verify worker compatibility with pending jobs. Apply forward source
+fixes through `develop`; resume automatic deployment after the recovery release is qualified.
+
+The December 2026 staging migration bridge records four already-applied, byte-identical relationship
+migrations under their canonical names. Run `scripts/reconcile-staging-migration-history.sql` once
+against staging before the reconciled rollout. Rehearse on an isolated database first. Keep the
+staging journal aliases while the previous staging image remains available for rollback. Prisma
+`migrate deploy` tolerates those retained aliases. `migrate status` can report them as
+database-only.

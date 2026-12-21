@@ -39,6 +39,7 @@ import {
   DeferredRouteLoaderProvider,
   useDeferredRouteLoaderData,
 } from "~/lib/remix/deferred-route-loader-context";
+import { streamLoaderData } from "~/lib/remix/stream-loader-data.server";
 
 type ContestIntentResponse = Response | ReturnType<typeof routeData> | object;
 
@@ -287,7 +288,13 @@ async function handleContestDetailIntent(args: {
   }
 }
 
-async function loadContestDetailData({ request, params }: LoaderFunctionArgs) {
+async function loadContestDetailData(userId: string, id: string) {
+  const data = await getContestDetailPageData(userId, id);
+  if (!data) throw new Response("Not found", { status: 404 });
+  return data;
+}
+
+export async function loader({ request, params }: LoaderFunctionArgs) {
   if (!featureFlags.contestsV1Enabled) {
     throw new Response("Not found", { status: 404 });
   }
@@ -296,14 +303,8 @@ async function loadContestDetailData({ request, params }: LoaderFunctionArgs) {
   const id = params["id"];
   if (!id) throw new Response("Not found", { status: 404 });
 
-  const data = await getContestDetailPageData(userId, id);
-  if (!data) throw new Response("Not found", { status: 404 });
-  return data;
-}
-
-export async function loader(args: LoaderFunctionArgs) {
   return {
-    contestDetail: loadContestDetailData(args),
+    contestDetail: streamLoaderData(loadContestDetailData(userId, id)),
   };
 }
 

@@ -49,6 +49,7 @@ import {
   DeferredRouteLoaderProvider,
   useDeferredRouteLoaderData,
 } from "~/lib/remix/deferred-route-loader-context";
+import { streamLoaderData } from "~/lib/remix/stream-loader-data.server";
 import { cn } from "~/lib/utils";
 
 const PAGE_SIZE = 50;
@@ -56,10 +57,7 @@ interface ActionData {
   error?: string;
 }
 
-async function loadSettingsMediaData({ request, url }: LoaderFunctionArgs) {
-  const userId = await requireUserId(request);
-  await requireAnySubscription(userId);
-
+async function loadSettingsMediaData(userId: string, url: URL) {
   const page = Math.max(1, parseInt(url.searchParams.get("page") ?? "1", 10));
 
   const SFS_PROVIDER = "BLOSSOM_SFS";
@@ -89,9 +87,12 @@ async function loadSettingsMediaData({ request, url }: LoaderFunctionArgs) {
   };
 }
 
-export async function loader(args: LoaderFunctionArgs) {
+export async function loader({ request, url }: LoaderFunctionArgs) {
+  const userId = await requireUserId(request);
+  await requireAnySubscription(userId);
+
   return {
-    mediaSettings: loadSettingsMediaData(args),
+    mediaSettings: streamLoaderData(loadSettingsMediaData(userId, url)),
   };
 }
 

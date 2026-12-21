@@ -16,13 +16,11 @@ import { withCSRFProtection } from "~/lib/csrf.server";
 import { DeferredRouteLoaderProvider } from "~/lib/remix/deferred-route-loader-context";
 import type { DraftsLoaderData } from "~/lib/validation/schemas/loader-responses.schemas";
 
-import { loadDraftsValidated } from "./dashboard.drafts.loader.server";
+import { loadDraftsRouteData } from "./dashboard.drafts.loader.server";
 
 export async function loader({ request, params }: LoaderFunctionArgs) {
   try {
-    return {
-      drafts: loadDraftsValidated(request, params),
-    };
+    return await loadDraftsRouteData(request, params);
   } catch (error) {
     if (error instanceof Response) {
       return error;

@@ -9,6 +9,7 @@ import {
   AnalyticsPeriodField,
   analyticsPath,
 } from "./AnalyticsNavigation";
+import type { AudienceMetric } from "./audience-observation";
 import { followerTrendLengths } from "./follower-trends";
 import type { FollowerTrends } from "./follower-trends.server";
 
@@ -67,6 +68,76 @@ function ObservationChart({ data }: { data: FollowerTrends }) {
         </div>
       </div>
     </figure>
+  );
+}
+
+const gapLabels = {
+  pending: "Pending",
+  stale: "Stale",
+  unknown: "Unknown",
+  unavailable: "Unavailable",
+} as const;
+
+function metricValue(metric: AudienceMetric) {
+  return metric.status === "ready"
+    ? counts.format(metric.count)
+    : gapLabels[metric.status];
+}
+
+function VersionedAudienceHistory({
+  points,
+}: {
+  points: NonNullable<FollowerTrends["audiencePoints"]>;
+}) {
+  return (
+    <section
+      aria-labelledby="versioned-audience-history"
+      className="border-border bg-surface min-w-0 space-y-3 rounded-2xl border p-4 sm:p-5"
+    >
+      <h2 className="text-h3" id="versioned-audience-history">
+        Versioned audience history
+      </h2>
+      <p className="text-muted text-sm">
+        Observed followers are indexed by NostrMash. Qualified followers also
+        meet its audience rules. Days without a saved check are gaps.
+      </p>
+      {points.length === 0 ? (
+        <p className="text-muted text-sm">
+          No saved versioned audience checks in this period.
+        </p>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-sm">
+            <thead className="border-border border-b">
+              <tr>
+                <th scope="col">Checked</th>
+                <th scope="col" className="text-right">
+                  Observed followers
+                </th>
+                <th scope="col" className="text-right">
+                  Qualified followers
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-border divide-y">
+              {[...points].reverse().map((point) => (
+                <tr key={point.checkedAt}>
+                  <td className="py-2 pr-3">
+                    <time dateTime={point.checkedAt}>{point.checkLabel}</time>
+                  </td>
+                  <td className="text-right tabular-nums">
+                    {metricValue(point.observed)}
+                  </td>
+                  <td className="text-right tabular-nums">
+                    {metricValue(point.qualified)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -273,6 +344,9 @@ export function AnalyticsFollowerTrendsPage({
         Changes can reflect follow activity or changes in NostrMash’s graph
         coverage.
       </p>
+      {data.audiencePoints ? (
+        <VersionedAudienceHistory points={data.audiencePoints} />
+      ) : null}
       <AnalyticsLink
         to={`${analyticsPath}?view=history&category=audience`}
         className={linkClass}

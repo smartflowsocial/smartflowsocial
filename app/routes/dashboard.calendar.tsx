@@ -14,7 +14,7 @@ import type { CalendarLoaderData } from "~/lib/validation/schemas/loader-respons
 
 import {
   loadCalendarRange,
-  loadCalendarValidated,
+  loadCalendarRouteData,
 } from "./dashboard.calendar.loader.server";
 
 export async function loader({ request, url, params }: LoaderFunctionArgs) {
@@ -24,9 +24,7 @@ export async function loader({ request, url, params }: LoaderFunctionArgs) {
       return await loadCalendarRange(request, params);
     }
 
-    return {
-      calendar: loadCalendarValidated(request, params),
-    };
+    return await loadCalendarRouteData(request, params);
   } catch (error) {
     if (error instanceof Response) {
       return error;

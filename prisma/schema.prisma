@@ -94,6 +94,7 @@ model User {
   analyticsWeeklyDismissals AnalyticsWeeklyDismissal[]
   analyticsFindingPreferences AnalyticsFindingPreference[]
   analyticsFollowerObservations AnalyticsFollowerObservation[]
+  analyticsAudienceObservations AnalyticsAudienceObservation[]
   analyticsFollowerActivityArchives AnalyticsFollowerActivityArchive[]
   analyticsFollowUps AnalyticsFollowUp[]
   analyticsOpportunityPreferences AnalyticsOpportunityPreference[]
@@ -1992,6 +1993,20 @@ model AnalyticsFollowerObservation {
 
   @@id([userId, day])
   @@index([day])
+}
+
+// Independent local graph metrics with a named provider definition.
+model AnalyticsAudienceObservation {
+  userId     String
+  version    String
+  day        DateTime @db.Date
+  checkedAt  DateTime
+  observed   Json
+  qualified  Json
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, version, day])
+  @@index([version, day, userId])
 }
 
 model AnalyticsFollowerActivityArchive {
