@@ -21,6 +21,11 @@ on:
         description: Running staging Docker image ID, required for promotion.
         required: false
         type: string
+      verify_gate_credentials:
+        description: Verify the release App and its check publisher without merging a PR.
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -33,6 +38,7 @@ concurrency:
 jobs:
   checks:
     name: Require release checks
+    if: "!inputs.verify_gate_credentials"
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -248,3 +254,37 @@ jobs:
         env:
           RELEASE_APP_TOKEN: ${{ steps.release-token.outputs.token }}
         run: node scripts/production-promotion.mjs --promote
+
+  probe:
+    name: Verify release App credentials
+    if: >-
+      inputs.verify_gate_credentials &&
+      inputs.promotion_pr == '' &&
+      github.ref == 'refs/heads/release-policy-v1' &&
+      github.actor_id == '34356024' &&
+      github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: release-approval
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Obtain a check-only release token
+        id: release-token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          permission-checks: write
+          permission-contents: read
+
+      - name: Verify the trusted publisher on the frozen policy commit
+        env:
+          GH_TOKEN: ${{ steps.release-token.outputs.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/check-runs" \
+            -f 'name=Production promotion / qualified develop' \
+            -f "head_sha=$GITHUB_SHA" -f status=completed -f conclusion=failure \
+            -f 'output[title]=Credential probe, no release candidate' \
+            -f 'output[summary]=The App can report this check. A release must have a successful PR-specific check.' \
+            --jq '{name, conclusion, head_sha, app: .app.slug}'
