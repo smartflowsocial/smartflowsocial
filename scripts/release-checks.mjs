@@ -106,6 +106,7 @@ export function publisherReleasePlan(input) {
  *   ownerApproval?: string,
  *   headSha?: string,
  *   expectHead?: boolean,
+ *   qualificationOnly?: boolean,
  * }} input
  */
 export function releaseInputErrors(input) {
@@ -115,7 +116,10 @@ export function releaseInputErrors(input) {
     errors.push("candidate_sha must be the full 40-character commit");
   }
   errors.push(...publisherReleasePlan(input).errors);
-  if (input.ownerApproval !== OWNER_APPROVAL_PHRASE) {
+  if (
+    !input.qualificationOnly &&
+    input.ownerApproval !== OWNER_APPROVAL_PHRASE
+  ) {
     errors.push(
       "owner approval must be approve-release. This workflow does not publish or deploy."
     );
