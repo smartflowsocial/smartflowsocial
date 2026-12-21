@@ -417,6 +417,43 @@ describe("createGiveawayFinalizationInvoice", () => {
     vi.restoreAllMocks();
   });
 
+  it("refuses a stale or unverified preview before contacting the wallet", async () => {
+    vi.stubEnv("NOSTRMASH_FINANCIAL_CUSTODY_GENERATION", "1");
+    vi.stubEnv("NOSTRMASH_FINANCIAL_CUSTODY_DIGEST", "c".repeat(64));
+    vi.stubEnv(
+      "NOSTRMASH_FINANCIAL_CUSTODY_DATABASE_URL",
+      "postgres://fixture"
+    );
+    try {
+      Object.assign(tx, {
+        $queryRaw: vi
+          .fn()
+          .mockResolvedValueOnce([])
+          .mockResolvedValue([{ current: true }]),
+      });
+      await expect(create()).rejects.toThrow(
+        "Failed to create payment invoice"
+      );
+      expect(logger.logError).toHaveBeenLastCalledWith(
+        expect.objectContaining({ message: "Stale giveaway preview" }),
+        expect.anything()
+      );
+
+      // A current preview with missing qualifying evidence also fails.
+      await expect(create()).rejects.toThrow(
+        "Failed to create payment invoice"
+      );
+      expect(logger.logError).toHaveBeenLastCalledWith(
+        expect.objectContaining({ name: "ZodError" }),
+        expect.anything()
+      );
+      expect(ln.requestPayment).not.toHaveBeenCalled();
+      expect(tx.payment.create).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("rejects a missing or unpreviewed giveaway before quoting", async () => {
     giveaways.findGiveawayByIdAndUser.mockResolvedValueOnce(null);
     await expect(create()).rejects.toThrow("Giveaway not found");

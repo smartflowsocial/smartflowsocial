@@ -1,12 +1,15 @@
 /**
  * Giveaway actions data access. All prisma usage for giveaway CRUD/lifecycle confined here.
  */
-
 import {
   type Giveaway,
   Prisma,
 } from "~/features/giveaway/data/giveaway-prisma-types.server";
 import { GIVEAWAY_RELATIONSHIP_JOB } from "~/infra/outbox/outbox.server";
+import {
+  financialCustody,
+  protectGiveawayObligation,
+} from "~/lib/nostrmash-financial-custody.server";
 import { prisma } from "~/lib/prisma.server";
 
 export async function findGiveawayByIdAndUser(
@@ -29,6 +32,21 @@ export async function updateGiveaway(
   giveawayId: string,
   data: Prisma.GiveawayUpdateInput
 ): Promise<Giveaway> {
+  const custody = data.lockedAt && financialCustody();
+  if (custody)
+    return prisma.$transaction(
+      async (tx) => {
+        const row = await tx.giveaway.update({
+          where: { id: giveawayId },
+          data,
+        });
+        if (row.lockedAt && (row.plannedPayoutSats ?? 0) > 0) {
+          await protectGiveawayObligation(tx, custody, row);
+        }
+        return row;
+      },
+      { isolationLevel: "Serializable" }
+    );
   return prisma.giveaway.update({
     where: { id: giveawayId },
     data,
@@ -184,26 +202,44 @@ export async function updateGiveawayIfUnchanged(
     winnerSnapshot: { equals: expectedJSON(giveaway.winnerSnapshot) },
     lastPreviewMeta: { equals: expectedJSON(giveaway.lastPreviewMeta) },
   };
-  if (decisionDeadline === undefined) {
+  // A positive payout must reserve its sources even without a relationship
+  // filter. Only ordinary preview updates can take the single-statement path.
+  const custody = data.lockedAt ? financialCustody() : null;
+  if (decisionDeadline === undefined && !data.lockedAt) {
     const result = await prisma.giveaway.updateMany({ where, data });
     return result.count === 1;
   }
   try {
     return await prisma.$transaction(
       async (tx) => {
-        if (performance.now() >= decisionDeadline) return false;
+        if (
+          decisionDeadline !== undefined &&
+          performance.now() >= decisionDeadline
+        )
+          return false;
         await tx.$executeRaw`SET LOCAL lock_timeout = '1s'`;
         const result = await tx.giveaway.updateMany({ where, data });
         if (result.count !== 1) return false;
+        if (custody) {
+          const locked = await tx.giveaway.findUniqueOrThrow({
+            where: { id: giveaway.id },
+          });
+          if (locked.lockedAt && (locked.plannedPayoutSats ?? 0) > 0) {
+            await protectGiveawayObligation(tx, custody, locked);
+          }
+        }
         await tx.$executeRaw`
         UPDATE "Giveaway" SET "relationshipCheckpoint" = NULL
         WHERE id = ${giveaway.id}
       `;
-        if (performance.now() >= decisionDeadline)
+        if (
+          decisionDeadline !== undefined &&
+          performance.now() >= decisionDeadline
+        )
           throw new ExpiredGiveawayDecision();
         return true;
       },
-      { maxWait: 1000, timeout: 3000 }
+      { isolationLevel: "Serializable", maxWait: 1000, timeout: 3000 }
     );
   } catch (error) {
     if (

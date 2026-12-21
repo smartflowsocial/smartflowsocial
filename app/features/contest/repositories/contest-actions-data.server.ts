@@ -2,6 +2,14 @@ import type {
   Contest,
   Prisma,
 } from "~/features/contest/data/contest-prisma-types.server";
+import {
+  postReferenceCustodyEnabled,
+  protectContestSources,
+} from "~/features/posts/repositories/post-reference-custody.server";
+import {
+  financialCustody,
+  protectContestObligation,
+} from "~/lib/nostrmash-financial-custody.server";
 import { prisma } from "~/lib/prisma.server";
 
 export async function findContestByIdAndUser(
@@ -61,6 +69,18 @@ export async function listContestsByUserWithFilters(
 export async function createContest(
   data: Prisma.ContestCreateInput
 ): Promise<Contest> {
+  if (
+    postReferenceCustodyEnabled() &&
+    data.sourceNoteId &&
+    data.status &&
+    !["DRAFT", "CANCELLED"].includes(data.status)
+  ) {
+    return prisma.$transaction(async (tx) => {
+      const row = await tx.contest.create({ data });
+      if (row.sourceNoteId) await protectContestSources(tx, [row.sourceNoteId]);
+      return row;
+    });
+  }
   return prisma.contest.create({ data });
 }
 
@@ -68,6 +88,26 @@ export async function updateContest(
   contestId: string,
   data: Prisma.ContestUpdateInput
 ): Promise<Contest> {
+  const custody = data.lockedAt && financialCustody();
+  if (custody)
+    return prisma.$transaction(
+      async (tx) => {
+        const row = await tx.contest.update({ where: { id: contestId }, data });
+        if (row.lockedAt && (row.plannedPayoutSats ?? 0) > 0) {
+          await protectContestObligation(tx, custody, contestId, row);
+        }
+        return row;
+      },
+      { isolationLevel: "Serializable" }
+    );
+  if (postReferenceCustodyEnabled() && (data.status || data.sourceNoteId)) {
+    return prisma.$transaction(async (tx) => {
+      const row = await tx.contest.update({ where: { id: contestId }, data });
+      if (row.sourceNoteId && !["DRAFT", "CANCELLED"].includes(row.status))
+        await protectContestSources(tx, [row.sourceNoteId]);
+      return row;
+    });
+  }
   return prisma.contest.update({ where: { id: contestId }, data });
 }
 

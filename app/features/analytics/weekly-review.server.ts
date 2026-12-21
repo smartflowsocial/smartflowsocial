@@ -43,6 +43,7 @@ import {
   saveWeeklyReview,
 } from "./data/weekly-review-store.server";
 import { captureEngagementHistory } from "./engagement-calendar.server";
+import { followerComparisonHeld } from "./follower-comparison.server";
 import {
   readAnalyticsThread,
   readAnalyticsZapGoal,
@@ -782,6 +783,7 @@ export async function loadWeeklyReview(
     lookback,
     participation,
     audience: reviewAudience(data, detail === "audience" ? previous : []),
+    followerComparisonHeld: followerComparisonHeld(followers),
     followers: followers.map((row) => ({
       count: row.count,
       checkedAt: row.checkedAt.toISOString(),
