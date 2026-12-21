@@ -260,7 +260,7 @@ jobs:
     if: >-
       inputs.verify_gate_credentials &&
       inputs.promotion_pr == '' &&
-      github.ref == 'refs/heads/release-policy-v1' &&
+      github.ref == 'refs/heads/release-policy-v3' &&
       github.actor_id == '34356024' &&
       github.run_attempt == 1
     runs-on: ubuntu-latest
