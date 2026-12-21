@@ -1,47 +1,48 @@
-# Release validation
+# Release validation and production promotion
 
-Use this before publishing a release. It does not create a tag, edit a GitHub Release, or deploy.
+Coolify deploys merged `develop` commits to staging. Open a release PR from the canonical
+`smartflowsocial/smartflowsocial:develop` branch into `main`. Keep it current with `main`. After a
+production merge, synchronize `main` ancestry into `develop` through an integration PR. Resolve any
+conflicts before staging qualification. The release PR uses a merge commit.
 
-1. Push the candidate commit and wait until its CI, E2E, and secret-scan workflows finish. A green
-   run on a different commit does not count. A green run is not a deployment.
-2. Leave `publisher_mode` at `internal` and leave `publisher_sha` empty. Any other mode, or a
-   publisher SHA, fails the check. The application publishes from this repository.
-3. Run **Release validation** with `workflow_dispatch` on the candidate. Set `candidate_sha` to the
-   full 40-character application commit and `owner_approval` to `approve-release`.
-4. In the GitHub environment `release-approval`, add required reviewers. Until that protection
-   exists, anyone who can dispatch workflows can type the phrase. The phrase does not publish the
-   release.
+## Qualify and accept a candidate
 
-The workflow checks out `candidate_sha` and fails unless these application checks are `success` on
-that commit:
+1. Wait for the `develop` push jobs to finish. Check staging `/healthcheck` for the full build
+   revision and verify the corresponding running container and image ID in Coolify. Record the image
+   ID, deployment log, health, and restart count on the release PR. Verify sign-in and signed-out
+   redirects. For runtime, dependency, or boot changes, include a steady-state observation and the
+   synthetic browser results.
+2. Keep the versioned-audience and Social Graph Integrity settings within their separate activation
+   decisions. Review the migration plan and identify the qualified production rollback image.
+3. The project owner dispatches **Release validation** on the protected `release-policy-v1` branch.
+   Enter the full `candidate_sha`, `promotion_pr`, observed `staging_image_id`, and
+   `approve-release` as `owner_approval`. This authorizes promotion if the remaining checks pass.
+   Anyone running isolated validation leaves `promotion_pr` empty.
+4. The workflow qualifies clean-room acceptance, production CSP in Cypress, and Self-host Compose.
+   It verifies the current PR identity, successful push jobs on the staging candidate, live staging
+   health and the GitHub merge tree. A new `develop` revision or a rerun invalidates the dispatch.
+   When qualified, only the repository release App can record the trusted promotion check and merge
+   the accepted SHA.
 
-- Lint, Format & Type Check
-- Tests & Coverage
-- Internal Nostr paths
-- Clean install migrations
-- Build & Bundle Budget
-- Docker image boots
-- E2E Smoke
-- Gitleaks
-- E2E Core
-- Self-host Compose
+## Trust boundary and operation
 
-`Internal Nostr paths` runs the loopback relay publication and the Nostr read cache tests. A
-pending, failed, skipped, or missing required check fails the run. The workflow does not read checks
-from the historical publisher repository.
+The protected policy branch is frozen, and the `release-approval` environment is limited to that
+branch. The private release App's workload federation policy trusts this repository, the exact
+policy branch, `.github/workflows/release-validation.yml`, and `workflow_dispatch`. The privileged
+job checks out only the protected policy revision. Candidate build jobs run with read-only tokens
+and disposable services. The App has PR-only access through the branch update restriction. All other
+`main` rules still apply to the App.
 
-The same workflow then builds the candidate and runs the clean-room self-host acceptance test. That
-job is not a check that already exists on the commit. CI success does not skip it, and it does not
-mean a live deployment is on that commit.
+GitHub Free supports repository rulesets. Organization required workflows are unavailable for this
+organization. Repository administrators with ruleset and App administration access govern the policy
+itself. Keep access for both limited to the project owner.
 
-The Self-host Compose job in this workflow calls the reusable compose workflow with `candidate_sha`.
-That job checks out that commit, not the branch selected in the dispatch form. Its health check
-requires `sourceCommit` to equal that same SHA. A green compose run on another commit does not
-satisfy it.
+Coolify currently builds the staging and production Dockerfile deployments separately. The owner
+attests the staging Docker image ID, while the gate checks a fresh live staging revision and an
+identical production merge tree. The Docker IDs are local to the deployment server. Configure
+digest-based registry promotion and a trusted running-image observation before claiming that
+production runs the same immutable artifact. Keep production webhook deployment disabled during gate
+bootstrap. Activate production push deployment only after verifying the trusted check and the
+application source, branch, and preview settings in Coolify.
 
-After those checks pass, the workflow builds that same commit and opens it in Cypress. The sign-in
-page has to hydrate under the production content security policy. A nonce in the HTML is not the
-assertion. `ALLOW_HYDRATION_EXCEPTIONS` is false for that job.
-
-Do not point this workflow at a production database or a production publisher. The browser job uses
-the disposable Postgres and Redis started by the workflow.
+See the [deployment guide](../guides/deployment.md) for rollback.

@@ -129,6 +129,9 @@ jobs:
       - name: TypeScript
         run: pnpm exec bash scripts/typecheck.sh
 
+      - name: Exercise production gate fixtures
+        run: node --test scripts/production-promotion.test.mjs
+
       - name: Lint workflows
         uses: raven-actions/actionlint@v2
         with:

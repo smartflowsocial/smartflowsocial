@@ -94,3 +94,9 @@ publisher. Those trees were not opened in this pass.
 
 The web app is React Router 8.5.1 and React 19.2.7. Remix packages are gone except
 `@remix-run/form-data-parser`, which parses multipart uploads.
+
+Dependabot version update PRs target `develop` for npm, GitHub Actions, and Docker. GitHub generates
+automatic security-update PRs for the default branch only. Triage Dependabot alerts and the full
+locked-graph audit in a security PR to `develop` and use the normal expedited staging and owner
+release workflow. Keep package families aligned and review browser-runner and property-test upgrades
+independently.
