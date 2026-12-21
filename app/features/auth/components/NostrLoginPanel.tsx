@@ -1,4 +1,3 @@
-import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 
@@ -29,6 +28,7 @@ import {
 } from "~/features/referral/referral-context.client";
 import { BRAND_NAME } from "~/lib/brand";
 import { nostrAdapter } from "~/lib/nostr-adapter.client";
+import { useQueryScope } from "~/lib/query/QueryProvider";
 import { safeInternalPath } from "~/lib/safe-internal-path";
 
 import {
@@ -51,7 +51,7 @@ const LOGIN_EVENT_KIND = 27235;
 export default function NostrLoginPanel() {
   const location = useLocation();
   const navigate = useNavigate();
-  const queryClient = useQueryClient();
+  const queryScope = useQueryScope();
   const expectedPubkey = useMemo(() => {
     const params = new URLSearchParams(location.search);
     const raw = params.get("expectedPubkey");
@@ -605,7 +605,7 @@ export default function NostrLoginPanel() {
         cacheNip46SignerFromLogin(signer);
         signerTransferredToManagerRef.current = true;
       }
-      queryClient.clear();
+      queryScope.dispose();
       clearPersistedState();
       const nextUrl = safeInternalPath(verify.redirectTo);
       // NIP-07: full navigation avoids a long blank "authenticated" state if SPA motion-fast waits on loaders.
@@ -649,7 +649,7 @@ export default function NostrLoginPanel() {
   }, [
     pubkey,
     signer,
-    queryClient,
+    queryScope,
     navigate,
     setError,
     setLastFailureOrigin,

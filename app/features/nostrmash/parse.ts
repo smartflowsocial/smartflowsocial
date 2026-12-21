@@ -1,3 +1,7 @@
+import { z } from "zod";
+
+import type { components } from "./native-contract.generated";
+
 const HEX_64 = /^[0-9a-f]{64}$/i;
 const EXCERPT_LIMIT = 280;
 
@@ -132,41 +136,37 @@ export function parseEventLookup(
   return { status: "present" };
 }
 
-function countField(
-  record: Record<string, unknown>,
-  key: string
-): number | null {
-  const value = record[key];
-  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
-    return null;
-  }
-  return Math.floor(value);
+const count = z.int().nonnegative();
+const noteCounts = z.object({
+  reaction_count: count,
+  reply_count: count,
+  repost_count: count,
+  zap_count: count,
+  zap_msats: count,
+});
+
+function toCountsSnapshot(
+  counts: z.infer<typeof noteCounts>
+): EventCountsSnapshot {
+  return {
+    reactionCount: counts.reaction_count,
+    replyCount: counts.reply_count,
+    repostCount: counts.repost_count,
+    zapCount: counts.zap_count,
+    zapMsats: BigInt(counts.zap_msats),
+  };
 }
 
+const canonicalNoteCounts = noteCounts.extend({
+  quote_count: count,
+}) satisfies z.ZodType<components["schemas"]["NoteCountMetrics"]>;
+
+export const canonicalNoteCountsSchema =
+  canonicalNoteCounts.transform(toCountsSnapshot);
+const noteCountsSchema = noteCounts.transform(toCountsSnapshot);
+
 export function parseCounts(body: unknown): EventCountsSnapshot | null {
-  const record = asRecord(body);
-  if (!record) return null;
-  const reactionCount = countField(record, "reaction_count");
-  const replyCount = countField(record, "reply_count");
-  const repostCount = countField(record, "repost_count");
-  const zapCount = countField(record, "zap_count");
-  const zapMsats = countField(record, "zap_msats");
-  if (
-    reactionCount === null ||
-    replyCount === null ||
-    repostCount === null ||
-    zapCount === null ||
-    zapMsats === null
-  ) {
-    return null;
-  }
-  return {
-    reactionCount,
-    replyCount,
-    repostCount,
-    zapCount,
-    zapMsats: BigInt(zapMsats),
-  };
+  return noteCountsSchema.safeParse(body).data ?? null;
 }
 
 export function satsFromMsats(zapMsats: bigint | null): number {

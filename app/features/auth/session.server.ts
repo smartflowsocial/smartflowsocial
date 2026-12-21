@@ -1,3 +1,5 @@
+import { createHmac } from "node:crypto";
+
 import { createCookieSessionStorage, redirect } from "react-router";
 import invariant from "tiny-invariant";
 
@@ -46,6 +48,13 @@ export async function getSessionId(
   return typeof sessionId === "string" && sessionId.length > 0
     ? sessionId
     : undefined;
+}
+
+/** Browser cache identity derived from the session without serializing its credential. */
+export function querySessionIdentity(sessionId: string): string {
+  return createHmac("sha256", env.SESSION_SECRET)
+    .update(`query-session:${sessionId}`)
+    .digest("base64url");
 }
 
 export async function getSessionPubkey(

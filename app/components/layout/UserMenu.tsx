@@ -1,4 +1,3 @@
-import { useQueryClient } from "@tanstack/react-query";
 import { LogOut } from "lucide-react";
 import {
   forwardRef,
@@ -27,6 +26,7 @@ import { getCanonicalPlanPolicy } from "~/features/payments/plan-policy";
 import { useSubscription } from "~/features/payments/types";
 import { handleErrorSafely } from "~/lib/error-handler.client";
 import { formatNpubShort } from "~/lib/nostr-conversion";
+import { useQueryScope } from "~/lib/query/QueryProvider";
 import { useOptionalUser } from "~/lib/remix-utils";
 import { cn } from "~/lib/utils";
 
@@ -243,7 +243,7 @@ const UserMenuAccountTrigger = forwardRef<
       )}
       {...buttonProps}
     >
-      <Avatar className={triggerAvatarClass}>
+      <Avatar className={triggerAvatarClass} aria-hidden="true">
         {currentAvatar ? (
           <AvatarImage
             src={currentAvatar}
@@ -271,7 +271,7 @@ export default function UserMenu() {
   const fetcher = useFetcher<{ children: ChildAccount[] }>();
   const parentFetcher = useFetcher<{ parent: ChildAccount | null }>();
   const logoutFetcher = useFetcher();
-  const queryClient = useQueryClient();
+  const queryScope = useQueryScope();
   const hasReloadedRef = useRef(false);
   const wasSubmittingRef = useRef(false);
   const [open, setOpen] = useState(false);
@@ -340,40 +340,34 @@ export default function UserMenu() {
       wasSubmittingRef.current = false;
       // Clear all client-side state
       clearActiveSignerConfig();
-      queryClient.clear();
+      queryScope.dispose();
       // Force full page reload to ensure all Remix loader data is fresh
       window.location.href = "/";
     }
-  }, [logoutFetcher.state, queryClient]);
+  }, [logoutFetcher.state, queryScope]);
 
   // Don't render if no user
   if (!user) return null;
 
-  const onSwitch = async (childNpub: string) => {
+  const switchAccount = async (targetNpub: string) => {
     try {
-      await fetch("/logout", { method: "POST", credentials: "same-origin" });
-      window.location.assign(
-        `/login?expectedPubkey=${encodeURIComponent(childNpub)}`
-      );
-    } catch (e) {
-      handleErrorSafely(e, {
-        component: "UserMenu",
-        action: "onSwitchAccount",
+      const response = await fetch("/logout", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { Accept: "application/json" },
+        redirect: "error",
       });
-    }
-  };
-
-  const onSwitchParent = async () => {
-    if (!parentNpub) return;
-    try {
-      await fetch("/logout", { method: "POST", credentials: "same-origin" });
+      if (response.status !== 204)
+        throw new Error("Could not confirm logout before switching accounts");
+      clearActiveSignerConfig();
+      queryScope.dispose();
       window.location.assign(
-        `/login?expectedPubkey=${encodeURIComponent(parentNpub)}`
+        `/login?expectedPubkey=${encodeURIComponent(targetNpub)}`
       );
-    } catch (e) {
-      handleErrorSafely(e, {
+    } catch (error) {
+      handleErrorSafely(error, {
         component: "UserMenu",
-        action: "onSwitchParent",
+        action: "switchAccount",
       });
     }
   };
@@ -483,7 +477,7 @@ export default function UserMenu() {
                         <Button
                           size="sm"
                           onClick={() => {
-                            void onSwitch(c.npub);
+                            void switchAccount(c.npub);
                           }}
                           disabled={accountActionPending}
                         >
@@ -528,7 +522,7 @@ export default function UserMenu() {
                   size="sm"
                   className="shrink-0"
                   onClick={() => {
-                    void onSwitchParent();
+                    void switchAccount(parentNpub);
                   }}
                   disabled={accountActionPending}
                 >

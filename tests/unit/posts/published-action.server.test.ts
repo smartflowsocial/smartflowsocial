@@ -1,18 +1,34 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const auth = vi.hoisted(() => ({
-  requireUserId: vi.fn<(request: Request) => Promise<string>>(),
+  requireSession:
+    vi.fn<
+      (request: Request) => Promise<{ userId: string; sessionId: string }>
+    >(),
+  querySessionIdentity: vi.fn<(sessionId: string) => string>(),
 }));
 
 const cascade = vi.hoisted(() => ({
+  findOwnedPublishedDeletionTargets:
+    vi.fn<
+      (
+        items: Array<{ id: string; type: string }>,
+        userId: string
+      ) => Promise<Set<string>>
+    >(),
   cascadeDeleteScheduledDependentsForSourcePost:
     vi.fn<(postId: string, userId: string) => Promise<void>>(),
 }));
 
 const posts = vi.hoisted(() => ({
-  deletePost: vi.fn<(input: { id: string; userId: string }) => Promise<void>>(),
+  deletePost:
+    vi.fn<
+      (input: { id: string; userId: string }) => Promise<{ id: string } | null>
+    >(),
   deleteLongFormPost:
-    vi.fn<(input: { id: string; userId: string }) => Promise<void>>(),
+    vi.fn<
+      (input: { id: string; userId: string }) => Promise<{ id: string } | null>
+    >(),
   getPostsByIds:
     vi.fn<(input: { ids: string[]; userId: string }) => Promise<unknown[]>>(),
   getLongFormPostsByIds:
@@ -64,10 +80,19 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   );
 }
 
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((settle) => {
+    resolve = settle;
+  });
+  return { promise, resolve };
+}
+
 function postRequest(fields: Record<string, string>): Request {
   const formData = new FormData();
+  formData.set("X-SFS-Query-Session", "active-cache-identity");
   for (const [key, value] of Object.entries(fields)) {
-    formData.append(key, value);
+    formData.set(key, value);
   }
   return new Request("https://example.test/dashboard/published", {
     method: "POST",
@@ -251,15 +276,67 @@ const longformScenarios: Array<{
 describe("publishedPostsAction", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    auth.requireUserId.mockResolvedValue(USER_ID);
+    auth.requireSession.mockResolvedValue({
+      userId: USER_ID,
+      sessionId: "active-session",
+    });
+    auth.querySessionIdentity.mockReturnValue("active-cache-identity");
     cascade.cascadeDeleteScheduledDependentsForSourcePost.mockResolvedValue(
       undefined
     );
-    posts.deletePost.mockResolvedValue(undefined);
-    posts.deleteLongFormPost.mockResolvedValue(undefined);
+    posts.deletePost.mockImplementation(async ({ id }) => ({ id }));
+    posts.deleteLongFormPost.mockImplementation(async ({ id }) => ({ id }));
+    cascade.findOwnedPublishedDeletionTargets.mockImplementation(
+      async (items) => new Set(items.map(({ id, type }) => `${type}:${id}`))
+    );
     posts.getPostsByIds.mockResolvedValue([]);
     posts.getLongFormPostsByIds.mockResolvedValue([]);
     chain.isPureRepostSourcePost.mockReturnValue(false);
+  });
+
+  it("rejects an old query session before executing any deletion", async () => {
+    const request = postRequest({ _action: "delete", postId: "post-1" });
+    request.headers.set("X-SFS-Query-Session", "previous-cache-identity");
+    await expectError(
+      await publishedPostsAction({ request }),
+      409,
+      "Your session changed. Refresh before deleting posts."
+    );
+    expect(
+      cascade.cascadeDeleteScheduledDependentsForSourcePost
+    ).not.toHaveBeenCalled();
+    expect(posts.deletePost).not.toHaveBeenCalled();
+  });
+
+  it("rejects an unbound legacy form and an unauthenticated matching identity", async () => {
+    await expectError(
+      await runAction({
+        _action: "delete",
+        postId: "post-1",
+        "X-SFS-Query-Session": "",
+      }),
+      409,
+      "Your session changed. Refresh before deleting posts."
+    );
+    auth.requireSession.mockRejectedValueOnce(
+      new Response(null, { status: 401 })
+    );
+    await expect(
+      runAction({ _action: "delete", postId: "post-1" })
+    ).rejects.toMatchObject({ status: 401 });
+    expect(posts.deletePost).not.toHaveBeenCalled();
+  });
+
+  it("accepts a query session that matches the authenticated request", async () => {
+    const request = postRequest({ _action: "delete", postId: "post-1" });
+    request.headers.set("X-SFS-Query-Session", "active-cache-identity");
+    expect(await publishedPostsAction({ request })).toMatchObject({
+      success: true,
+    });
+    expect(posts.deletePost).toHaveBeenCalledWith({
+      id: "post-1",
+      userId: USER_ID,
+    });
   });
 
   describe("delete", () => {
@@ -269,7 +346,7 @@ describe("publishedPostsAction", () => {
         postId: "post-1",
       });
 
-      expect(result).toEqual({ success: true });
+      expect(result).toMatchObject({ success: true });
       expect(
         cascade.cascadeDeleteScheduledDependentsForSourcePost
       ).toHaveBeenCalledWith("post-1", USER_ID);
@@ -293,7 +370,10 @@ describe("publishedPostsAction", () => {
       posts.deletePost.mockRejectedValue(new Error("delete failed"));
       await expect(
         runAction({ _action: "delete", postId: "post-1" })
-      ).rejects.toThrow("delete failed");
+      ).resolves.toMatchObject({
+        success: false,
+        results: [expect.objectContaining({ outcome: "unconfirmed" })],
+      });
     });
   });
 
@@ -304,7 +384,7 @@ describe("publishedPostsAction", () => {
         postId: "article-1",
       });
 
-      expect(result).toEqual({ success: true });
+      expect(result).toMatchObject({ success: true });
       expect(
         cascade.cascadeDeleteScheduledDependentsForSourcePost
       ).toHaveBeenCalledWith("article-1", USER_ID);
@@ -328,7 +408,10 @@ describe("publishedPostsAction", () => {
       posts.deleteLongFormPost.mockRejectedValue(new Error("delete failed"));
       await expect(
         runAction({ _action: "deleteLongForm", postId: "article-1" })
-      ).rejects.toThrow("delete failed");
+      ).resolves.toMatchObject({
+        success: false,
+        results: [expect.objectContaining({ outcome: "unconfirmed" })],
+      });
     });
   });
 
@@ -339,7 +422,7 @@ describe("publishedPostsAction", () => {
         postIds: JSON.stringify(["post-1", "post-2"]),
       });
 
-      expect(result).toEqual({ success: true });
+      expect(result).toMatchObject({ success: true });
       expect(
         cascade.cascadeDeleteScheduledDependentsForSourcePost
       ).toHaveBeenCalledWith("post-1", USER_ID);
@@ -365,14 +448,81 @@ describe("publishedPostsAction", () => {
       expect(posts.deletePost).not.toHaveBeenCalled();
     });
 
-    it("rejects when one bulk delete fails", async () => {
-      posts.deletePost.mockRejectedValue(new Error("delete failed"));
+    it("keeps an overlapping deletion unconfirmed when the source disappears after cascading", async () => {
+      posts.deletePost.mockResolvedValueOnce(null);
       await expect(
         runAction({
           _action: "bulkDelete",
           postIds: JSON.stringify(["post-1", "post-2"]),
         })
-      ).rejects.toThrow("delete failed");
+      ).resolves.toEqual({
+        success: false,
+        results: [
+          { id: "post-1", type: "post", outcome: "unconfirmed" },
+          { id: "post-2", type: "post", outcome: "deleted" },
+        ],
+      });
+      expect(
+        cascade.cascadeDeleteScheduledDependentsForSourcePost
+      ).toHaveBeenCalledWith("post-1", USER_ID);
+    });
+
+    it("waits for the later deletion after an earlier operation rejects", async () => {
+      const delayed = deferred<{ id: string }>();
+      const started = deferred<void>();
+      posts.deletePost.mockImplementation(async ({ id }) => {
+        if (id === "post-1") throw new Error("delete failed");
+        started.resolve();
+        return delayed.promise;
+      });
+      const settled = vi.fn();
+      const action = runAction({
+        _action: "bulkDelete",
+        postIds: JSON.stringify(["post-1", "post-2"]),
+      }).then((result) => {
+        settled();
+        return result;
+      });
+      await started.promise;
+      expect(settled).not.toHaveBeenCalled();
+      delayed.resolve({ id: "post-2" });
+      await expect(action).resolves.toEqual({
+        success: false,
+        results: [
+          { id: "post-1", type: "post", outcome: "unconfirmed" },
+          { id: "post-2", type: "post", outcome: "deleted" },
+        ],
+      });
+    });
+
+    it("deduplicates items and does not cascade another account's resources", async () => {
+      cascade.findOwnedPublishedDeletionTargets.mockResolvedValueOnce(
+        new Set(["post:post-1"])
+      );
+      const fields = {
+        _action: "bulkDelete",
+        postIds: JSON.stringify(["post-1", "post-1", "other-account"]),
+      };
+      await expect(runAction(fields)).resolves.toEqual({
+        success: false,
+        results: [
+          { id: "post-1", type: "post", outcome: "deleted" },
+          { id: "other-account", type: "post", outcome: "rejected" },
+        ],
+      });
+      expect(
+        cascade.cascadeDeleteScheduledDependentsForSourcePost
+      ).toHaveBeenCalledExactlyOnceWith("post-1", USER_ID);
+      expect(posts.deletePost).toHaveBeenCalledTimes(1);
+
+      cascade.findOwnedPublishedDeletionTargets.mockResolvedValueOnce(
+        new Set()
+      );
+      await expect(runAction(fields)).resolves.toMatchObject({
+        success: false,
+        results: [{ outcome: "rejected" }, { outcome: "rejected" }],
+      });
+      expect(posts.deletePost).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -383,7 +533,7 @@ describe("publishedPostsAction", () => {
         postIds: JSON.stringify(["article-1", "article-2"]),
       });
 
-      expect(result).toEqual({ success: true });
+      expect(result).toMatchObject({ success: true });
       expect(posts.deleteLongFormPost).toHaveBeenCalledWith({
         id: "article-1",
         userId: USER_ID,
@@ -414,7 +564,10 @@ describe("publishedPostsAction", () => {
           _action: "bulkDeleteLongForm",
           postIds: JSON.stringify(["article-1"]),
         })
-      ).rejects.toThrow("delete failed");
+      ).resolves.toMatchObject({
+        success: false,
+        results: [expect.objectContaining({ outcome: "unconfirmed" })],
+      });
     });
   });
 
@@ -428,7 +581,7 @@ describe("publishedPostsAction", () => {
         ]),
       });
 
-      expect(result).toEqual({ success: true });
+      expect(result).toMatchObject({ success: true });
       expect(posts.deletePost).toHaveBeenCalledWith({
         id: "post-1",
         userId: USER_ID,
@@ -462,7 +615,10 @@ describe("publishedPostsAction", () => {
           _action: "bulkDeleteMixed",
           itemData: JSON.stringify([{ id: "article-1", type: "longform" }]),
         })
-      ).rejects.toThrow("delete failed");
+      ).resolves.toMatchObject({
+        success: false,
+        results: [expect.objectContaining({ outcome: "unconfirmed" })],
+      });
     });
   });
 
