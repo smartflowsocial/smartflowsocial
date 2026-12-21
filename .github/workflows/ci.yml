@@ -130,7 +130,7 @@ jobs:
         run: pnpm exec bash scripts/typecheck.sh
 
       - name: Exercise production gate fixtures
-        run: node --test scripts/production-promotion.test.mjs
+        run: node --test scripts/production-promotion.fixtures.mjs
 
       - name: Lint workflows
         uses: raven-actions/actionlint@v2
