@@ -7,12 +7,12 @@
  * - Normalization is idempotent
  */
 
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, it } from "vitest";
 describe("Property-Based Tests: Data Validation", () => {
   describe("String Sanitization Properties", () => {
-    it("should preserve valid strings after sanitization", () => {
-      fc.assert(
+    it("should preserve valid strings after sanitization", async () => {
+      await fc.assert(
         fc.property(
           fc.string({ minLength: 0, maxLength: 1000 }).filter((s: string) => {
             // Valid strings: no control characters except newlines/tabs
@@ -28,8 +28,8 @@ describe("Property-Based Tests: Data Validation", () => {
       );
     });
 
-    it("should remove or escape dangerous characters", () => {
-      fc.assert(
+    it("should remove or escape dangerous characters", async () => {
+      await fc.assert(
         fc.property(
           fc.string({ minLength: 1, maxLength: 100 }),
           (input: string) => {
@@ -44,8 +44,8 @@ describe("Property-Based Tests: Data Validation", () => {
   });
 
   describe("URL Validation Properties", () => {
-    it("should validate well-formed URLs", () => {
-      fc.assert(
+    it("should validate well-formed URLs", async () => {
+      await fc.assert(
         fc.property(fc.webUrl(), (url: string) => {
           try {
             new URL(url);
@@ -58,8 +58,8 @@ describe("Property-Based Tests: Data Validation", () => {
       );
     });
 
-    it("should reject malformed URLs", () => {
-      fc.assert(
+    it("should reject malformed URLs", async () => {
+      await fc.assert(
         fc.property(
           fc.string({ minLength: 1, maxLength: 200 }).filter((s: string) => {
             try {
@@ -84,10 +84,10 @@ describe("Property-Based Tests: Data Validation", () => {
   });
 
   describe("Email Validation Properties", () => {
-    it("should validate email format", () => {
+    it("should validate email format", async () => {
       const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-      fc.assert(
+      await fc.assert(
         fc.property(fc.emailAddress(), (email: string) => {
           return emailRegex.test(email);
         }),
@@ -97,8 +97,8 @@ describe("Property-Based Tests: Data Validation", () => {
   });
 
   describe("Number Validation Properties", () => {
-    it("should validate positive integers", () => {
-      fc.assert(
+    it("should validate positive integers", async () => {
+      await fc.assert(
         fc.property(fc.integer({ min: 1, max: 1000000 }), (num: number) => {
           return Number.isInteger(num) && num > 0;
         }),
@@ -106,8 +106,8 @@ describe("Property-Based Tests: Data Validation", () => {
       );
     });
 
-    it("should validate non-negative numbers", () => {
-      fc.assert(
+    it("should validate non-negative numbers", async () => {
+      await fc.assert(
         fc.property(fc.integer({ min: 0, max: 1000000 }), (num: number) => {
           return num >= 0;
         }),
@@ -117,8 +117,8 @@ describe("Property-Based Tests: Data Validation", () => {
   });
 
   describe("Array Validation Properties", () => {
-    it("should validate array length constraints", () => {
-      fc.assert(
+    it("should validate array length constraints", async () => {
+      await fc.assert(
         fc.property(
           fc.array(fc.string(), { minLength: 0, maxLength: 100 }),
           (arr: string[]) => {
@@ -129,8 +129,8 @@ describe("Property-Based Tests: Data Validation", () => {
       );
     });
 
-    it("should validate unique arrays", () => {
-      fc.assert(
+    it("should validate unique arrays", async () => {
+      await fc.assert(
         fc.property(
           fc.uniqueArray(fc.string(), { minLength: 0, maxLength: 50 }),
           (arr: string[]) => {
@@ -144,8 +144,8 @@ describe("Property-Based Tests: Data Validation", () => {
   });
 
   describe("Date Validation Properties", () => {
-    it("should validate dates are within reasonable range", () => {
-      fc.assert(
+    it("should validate dates are within reasonable range", async () => {
+      await fc.assert(
         fc.property(
           fc
             .date({ min: new Date("2000-01-01"), max: new Date("2100-12-31") })
@@ -162,10 +162,10 @@ describe("Property-Based Tests: Data Validation", () => {
       );
     });
 
-    it("should validate future dates", () => {
+    it("should validate future dates", async () => {
       // Capture the current time once at test start to avoid race conditions
       const now = new Date();
-      fc.assert(
+      await fc.assert(
         fc.property(
           fc.date({ min: now }).filter((date: Date) => !isNaN(date.getTime())),
           (date: Date) => {
@@ -179,8 +179,8 @@ describe("Property-Based Tests: Data Validation", () => {
   });
 
   describe("Normalization Idempotency", () => {
-    it("should be idempotent: normalizing twice equals normalizing once", () => {
-      fc.assert(
+    it("should be idempotent: normalizing twice equals normalizing once", async () => {
+      await fc.assert(
         fc.property(
           fc.string({ minLength: 0, maxLength: 100 }),
           (input: string) => {

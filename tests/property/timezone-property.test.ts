@@ -7,7 +7,7 @@
  * - DST handling
  */
 
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, it } from "vitest";
 // Valid IANA timezone identifiers
 const validTimezones = [
@@ -25,8 +25,8 @@ const validTimezones = [
 
 describe("Property-Based Tests: Timezone Handling", () => {
   describe("Timezone Conversion Properties", () => {
-    it("should maintain consistency: converting to UTC and back preserves time", () => {
-      fc.assert(
+    it("should maintain consistency: converting to UTC and back preserves time", async () => {
+      await fc.assert(
         fc.property(
           fc.constantFrom(...validTimezones),
           fc
@@ -50,8 +50,8 @@ describe("Property-Based Tests: Timezone Handling", () => {
       );
     });
 
-    it("should handle all valid timezones without errors", () => {
-      fc.assert(
+    it("should handle all valid timezones without errors", async () => {
+      await fc.assert(
         fc.property(
           fc.constantFrom(...validTimezones),
           fc.date({ min: new Date("2020-01-01"), max: new Date("2030-12-31") }),
@@ -73,8 +73,8 @@ describe("Property-Based Tests: Timezone Handling", () => {
   });
 
   describe("Date Arithmetic Properties", () => {
-    it("should maintain ordering when adding hours across timezones", () => {
-      fc.assert(
+    it("should maintain ordering when adding hours across timezones", async () => {
+      await fc.assert(
         fc.property(
           fc.constantFrom(...validTimezones),
           fc
@@ -90,8 +90,8 @@ describe("Property-Based Tests: Timezone Handling", () => {
       );
     });
 
-    it("should handle DST transitions correctly (date remains valid)", () => {
-      fc.assert(
+    it("should handle DST transitions correctly (date remains valid)", async () => {
+      await fc.assert(
         fc.property(
           fc.constantFrom(
             "America/New_York",
@@ -118,8 +118,8 @@ describe("Property-Based Tests: Timezone Handling", () => {
   });
 
   describe("Timezone String Properties", () => {
-    it("should validate timezone format", () => {
-      fc.assert(
+    it("should validate timezone format", async () => {
+      await fc.assert(
         fc.property(fc.constantFrom(...validTimezones), (timezone: string) => {
           // Valid timezone should match IANA format: Continent/City
           return (
@@ -130,8 +130,8 @@ describe("Property-Based Tests: Timezone Handling", () => {
       );
     });
 
-    it("should handle timezone normalization (trim, case)", () => {
-      fc.assert(
+    it("should handle timezone normalization (trim, case)", async () => {
+      await fc.assert(
         fc.property(fc.constantFrom(...validTimezones), (timezone: string) => {
           const normalized = timezone.trim();
           return validTimezones.includes(normalized);
@@ -141,8 +141,8 @@ describe("Property-Based Tests: Timezone Handling", () => {
   });
 
   describe("Scheduling Time Properties with Timezones", () => {
-    it("should always produce future dates when scheduling", () => {
-      fc.assert(
+    it("should always produce future dates when scheduling", async () => {
+      await fc.assert(
         fc.property(
           fc.constantFrom(...validTimezones),
           fc
@@ -160,8 +160,8 @@ describe("Property-Based Tests: Timezone Handling", () => {
       );
     });
 
-    it("should maintain relative ordering across timezones", () => {
-      fc.assert(
+    it("should maintain relative ordering across timezones", async () => {
+      await fc.assert(
         fc.property(
           fc.constantFrom(...validTimezones),
           fc.constantFrom(...validTimezones),
