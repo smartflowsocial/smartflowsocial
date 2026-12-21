@@ -44,6 +44,7 @@ import {
   DeferredRouteLoaderProvider,
   useDeferredRouteLoaderData,
 } from "~/lib/remix/deferred-route-loader-context";
+import { streamLoaderData } from "~/lib/remix/stream-loader-data.server";
 import { cn } from "~/lib/utils";
 
 const BROADCAST_FILTER_NARROW_FIELD_CLASS = "w-auto min-w-[9rem]";
@@ -120,10 +121,7 @@ function parseIndexFilters(url: URL): BroadcastIndexFilters {
 
 const BROADCASTS_INDEX_HREF = "/dashboard/broadcasts";
 
-async function loadBroadcastsIndexData(request: Request) {
-  const userId = await requireUserId(request);
-  await requireAnySubscription(userId);
-
+async function loadBroadcastsIndexData(userId: string, request: Request) {
   const url = appUrlFromRequest(request);
   const filters = parseIndexFilters(url);
   const [summary, campaigns] = await Promise.all([
@@ -135,8 +133,11 @@ async function loadBroadcastsIndexData(request: Request) {
 }
 
 export async function loader({ request }: LoaderFunctionArgs) {
+  const userId = await requireUserId(request);
+  await requireAnySubscription(userId);
+
   return {
-    broadcastsIndex: loadBroadcastsIndexData(request),
+    broadcastsIndex: streamLoaderData(loadBroadcastsIndexData(userId, request)),
   };
 }
 

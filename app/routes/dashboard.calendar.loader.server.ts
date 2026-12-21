@@ -8,6 +8,7 @@ import {
   loadCalendarPublishedRange,
 } from "~/features/posts/server/calendar";
 import { appUrlFromRequest } from "~/lib/app-url";
+import { streamLoaderData } from "~/lib/remix/stream-loader-data.server";
 import { validateLoaderResponse } from "~/lib/validation/loader-responses.server";
 import {
   calendarLoaderDataSchema,
@@ -19,9 +20,26 @@ export async function loadCalendarValidated(
   request: Request,
   params: LoaderFunctionArgs["params"]
 ): Promise<CalendarLoaderData> {
+  return (await loadCalendarRouteData(request, params)).calendar;
+}
+
+export async function loadCalendarRouteData(
+  request: Request,
+  params: LoaderFunctionArgs["params"]
+) {
   const userId = await requireUserId(request);
   await requireAnySubscription(userId);
 
+  return {
+    calendar: streamLoaderData(readCalendarData(userId, request, params)),
+  };
+}
+
+async function readCalendarData(
+  userId: string,
+  request: Request,
+  params: LoaderFunctionArgs["params"]
+): Promise<CalendarLoaderData> {
   const url = appUrlFromRequest(request);
   const queueType =
     params["queueType"] ?? url.searchParams.get("queueType") ?? "all";

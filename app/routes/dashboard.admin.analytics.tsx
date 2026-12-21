@@ -25,6 +25,7 @@ import { requireUser } from "~/features/auth/auth.server";
 import { readCreatorDeploymentCapability } from "~/features/nostrmash/deployment-capability.server";
 import { isReferralAdmin } from "~/features/referral/referral-admin.server";
 import { useFormattedDate } from "~/lib/hooks/useFormattedDate";
+import { streamLoaderData } from "~/lib/remix/stream-loader-data.server";
 
 export async function loader({ request, url }: LoaderFunctionArgs) {
   const user = await requireUser(request);
@@ -37,9 +38,9 @@ export async function loader({ request, url }: LoaderFunctionArgs) {
   );
 
   return {
-    analytics: getAdminAnalyticsPageData(preset),
-    creatorQuality: readAnalyticsQuality(),
-    creatorCapability: readCreatorDeploymentCapability(),
+    analytics: streamLoaderData(getAdminAnalyticsPageData(preset)),
+    creatorQuality: streamLoaderData(readAnalyticsQuality()),
+    creatorCapability: streamLoaderData(readCreatorDeploymentCapability()),
   };
 }
 

@@ -15,13 +15,11 @@ import { withCSRFProtection } from "~/lib/csrf.server";
 import { DeferredRouteLoaderProvider } from "~/lib/remix/deferred-route-loader-context";
 import type { CalendarQueueLoaderData } from "~/lib/validation/schemas/loader-responses.schemas";
 
-import { loadCalendarQueueValidated } from "./dashboard.calendar.queue.loader.server";
+import { loadCalendarQueueRouteData } from "./dashboard.calendar.queue.loader.server";
 
 export async function loader({ request, params }: LoaderFunctionArgs) {
   try {
-    return {
-      calendarQueue: loadCalendarQueueValidated(request, params),
-    };
+    return await loadCalendarQueueRouteData(request, params);
   } catch (error) {
     if (error instanceof Response) {
       return error;

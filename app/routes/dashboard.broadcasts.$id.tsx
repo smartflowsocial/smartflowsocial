@@ -35,6 +35,7 @@ import {
 } from "~/features/campaign-ui";
 import { requireAnySubscription } from "~/features/payments";
 import { formatNpubShort } from "~/lib/nostr-conversion";
+import { streamLoaderData } from "~/lib/remix/stream-loader-data.server";
 import { cn } from "~/lib/utils";
 
 async function getBroadcastDetailData({
@@ -103,7 +104,7 @@ export async function loader({ request, url, params }: LoaderFunctionArgs) {
   });
 
   return {
-    detail: detailPromise,
+    detail: streamLoaderData(detailPromise),
   };
 }
 

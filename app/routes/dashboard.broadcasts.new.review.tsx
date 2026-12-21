@@ -26,6 +26,7 @@ import { getUserPlanType, requireAnySubscription } from "~/features/payments";
 import { getEffectiveBroadcastPlanLimits } from "~/features/payments/entitlements/deployment-mode.server";
 import { getSubscriptionData } from "~/features/payments/subscriptions.server";
 import { getUserById } from "~/features/user";
+import { streamLoaderData } from "~/lib/remix/stream-loader-data.server";
 import { cn } from "~/lib/utils";
 
 function audienceResolvedMetadata(
@@ -174,7 +175,7 @@ export async function loader({ request, url }: LoaderFunctionArgs) {
   const reviewPromise = getBroadcastReviewData({ campaignId, userId, request });
 
   return {
-    review: reviewPromise,
+    review: streamLoaderData(reviewPromise),
   };
 }
 

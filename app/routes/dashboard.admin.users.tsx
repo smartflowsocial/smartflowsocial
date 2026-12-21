@@ -34,6 +34,7 @@ import { getAdminUsersPageData } from "~/features/admin/repositories/admin-users
 import { requireUser } from "~/features/auth/auth.server";
 import { isReferralAdmin } from "~/features/referral/referral-admin.server";
 import { useFormattedDate } from "~/lib/hooks/useFormattedDate";
+import { streamLoaderData } from "~/lib/remix/stream-loader-data.server";
 import { cn } from "~/lib/utils";
 
 export async function loader({ request, url }: LoaderFunctionArgs) {
@@ -52,7 +53,7 @@ export async function loader({ request, url }: LoaderFunctionArgs) {
     search,
   });
 
-  return { usersPage: usersPagePromise };
+  return { usersPage: streamLoaderData(usersPagePromise) };
 }
 
 const SEGMENTS: Array<{ id: AdminUserSegment | "all"; label: string }> = [
