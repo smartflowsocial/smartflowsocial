@@ -7,7 +7,7 @@
  * - Job data integrity
  */
 
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, it, vi, beforeEach } from "vitest";
 // Mock dependencies
 vi.mock("~/lib/prisma.server", () => ({
@@ -52,7 +52,7 @@ describe("Property-Based Tests: Queue Operations", () => {
       });
 
       await fc.assert(
-        fc.asyncProperty(
+        fc.property(
           fc.string({ minLength: 1, maxLength: 50 }), // postId
           fc.string({ minLength: 1, maxLength: 50 }), // userId
           async (postId: string, userId: string) => {
@@ -103,8 +103,8 @@ describe("Property-Based Tests: Queue Operations", () => {
   });
 
   describe("Job Data Integrity", () => {
-    it("should preserve job data through processing", () => {
-      fc.assert(
+    it("should preserve job data through processing", async () => {
+      await fc.assert(
         fc.property(
           fc.record({
             postId: fc.string({ minLength: 1, maxLength: 50 }),
@@ -131,8 +131,8 @@ describe("Property-Based Tests: Queue Operations", () => {
       );
     });
 
-    it("should handle missing required fields gracefully", () => {
-      fc.assert(
+    it("should handle missing required fields gracefully", async () => {
+      await fc.assert(
         fc.property(
           fc.record({
             postId: fc.oneof(
@@ -178,8 +178,8 @@ describe("Property-Based Tests: Queue Operations", () => {
   });
 
   describe("Scheduling Time Properties", () => {
-    it("should always schedule jobs in the future (or present)", () => {
-      fc.assert(
+    it("should always schedule jobs in the future (or present)", async () => {
+      await fc.assert(
         fc.property(
           fc
             .date({ min: new Date("2020-01-01"), max: new Date("2030-12-31") })
@@ -196,8 +196,8 @@ describe("Property-Based Tests: Queue Operations", () => {
       );
     });
 
-    it("should maintain ordering: earlier scheduled jobs process before later ones", () => {
-      fc.assert(
+    it("should maintain ordering: earlier scheduled jobs process before later ones", async () => {
+      await fc.assert(
         fc.property(
           fc.date({ min: new Date(), max: new Date("2030-12-31") }),
           fc.date({ min: new Date(), max: new Date("2030-12-31") }),

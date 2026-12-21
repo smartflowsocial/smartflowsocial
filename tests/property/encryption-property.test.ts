@@ -7,7 +7,7 @@
  * - Data integrity
  */
 
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, it, beforeEach } from "vitest";
 
 import { encrypt, decrypt } from "~/lib/encryption.server";
@@ -19,8 +19,8 @@ describe("Property-Based Tests: Encryption", () => {
   });
 
   describe("Round-Trip Property", () => {
-    it("should decrypt to original value for any plaintext", () => {
-      fc.assert(
+    it("should decrypt to original value for any plaintext", async () => {
+      await fc.assert(
         fc.property(
           fc.string(), // Any string, including empty, unicode, special chars
           (plaintext: string) => {
@@ -33,23 +33,23 @@ describe("Property-Based Tests: Encryption", () => {
             }
           }
         ),
-        { numRuns: 50, timeout: 30000 } // Reduced runs and increased timeout
+        { numRuns: 50, plugins: [fc.timeout(30000)] } // Reduced runs and increased timeout
       );
     }, 60000); // 60 second test timeout
 
-    it("should handle empty strings correctly", () => {
-      fc.assert(
+    it("should handle empty strings correctly", async () => {
+      await fc.assert(
         fc.property(fc.constant(""), (plaintext: string) => {
           const encrypted = encrypt(plaintext);
           const decrypted = decrypt(encrypted);
           return decrypted === plaintext;
         }),
-        { timeout: 30000 }
+        { plugins: [fc.timeout(30000)] }
       );
     }, 60000); // 60 second test timeout
 
-    it("should handle very long strings", () => {
-      fc.assert(
+    it("should handle very long strings", async () => {
+      await fc.assert(
         fc.property(
           fc.string({ minLength: 0, maxLength: 10000 }),
           (plaintext: string) => {
@@ -62,10 +62,10 @@ describe("Property-Based Tests: Encryption", () => {
       );
     });
 
-    it("should handle unicode and special characters", () => {
+    it("should handle unicode and special characters", async () => {
       // Generate strings that can include unicode characters
       // fast-check's string() generator handles unicode by default
-      fc.assert(
+      await fc.assert(
         fc.property(
           fc.string({ minLength: 0, maxLength: 1000 }),
           (plaintext: string) => {
@@ -80,8 +80,8 @@ describe("Property-Based Tests: Encryption", () => {
   });
 
   describe("Non-Deterministic Property", () => {
-    it("should produce different ciphertexts for same plaintext (due to random IV/salt)", () => {
-      fc.assert(
+    it("should produce different ciphertexts for same plaintext (due to random IV/salt)", async () => {
+      await fc.assert(
         fc.property(
           fc.string({ minLength: 1, maxLength: 100 }),
           (plaintext: string) => {
@@ -101,8 +101,8 @@ describe("Property-Based Tests: Encryption", () => {
     // so 50 fast-check runs comfortably exceed the default 10s test timeout
     // on slower CI machines. Mirror the explicit 60s budget the round-trip
     // tests above already use.
-    it("should detect tampered ciphertext", () => {
-      fc.assert(
+    it("should detect tampered ciphertext", async () => {
+      await fc.assert(
         fc.property(
           fc.string({ minLength: 1, maxLength: 100 }),
           fc.integer({ min: 0, max: 100 }),
@@ -129,14 +129,14 @@ describe("Property-Based Tests: Encryption", () => {
             return true;
           }
         ),
-        { numRuns: 50, timeout: 30000 }
+        { numRuns: 50, plugins: [fc.timeout(30000)] }
       );
     }, 60000);
   });
 
   describe("Format Properties", () => {
-    it("should always produce base64-encoded output", () => {
-      fc.assert(
+    it("should always produce base64-encoded output", async () => {
+      await fc.assert(
         fc.property(
           fc.string({ minLength: 0, maxLength: 1000 }),
           (plaintext: string) => {
@@ -154,8 +154,8 @@ describe("Property-Based Tests: Encryption", () => {
       );
     });
 
-    it("should produce output longer than input (due to IV, salt, auth tag)", () => {
-      fc.assert(
+    it("should produce output longer than input (due to IV, salt, auth tag)", async () => {
+      await fc.assert(
         fc.property(
           fc.string({ minLength: 0, maxLength: 100 }),
           (plaintext: string) => {
