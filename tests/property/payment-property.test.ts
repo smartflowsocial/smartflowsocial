@@ -5,7 +5,7 @@
  * Tests critical invariants for payment calculations
  */
 
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, it, vi, beforeEach } from "vitest";
 // Mock dependencies
 vi.mock("~/features/payments/btc.rate", () => ({
@@ -23,7 +23,7 @@ describe("Property-Based Tests: Payment Processing", () => {
     it("should maintain monotonicity: larger USD amounts always convert to larger sat amounts", async () => {
       (getBitcoinRate as ReturnType<typeof vi.fn>).mockResolvedValue(2500); // $25k per BTC
 
-      fc.assert(
+      await fc.assert(
         fc.property(
           fc.float({ min: Math.fround(0.01), max: Math.fround(10000) }), // USD amounts
           fc.float({ min: Math.fround(0.01), max: Math.fround(10000) }),
@@ -43,7 +43,7 @@ describe("Property-Based Tests: Payment Processing", () => {
     it("should maintain idempotency: converting USD->sats->USD should round-trip (within rounding error)", async () => {
       (getBitcoinRate as ReturnType<typeof vi.fn>).mockResolvedValue(2500);
 
-      fc.assert(
+      await fc.assert(
         fc.property(
           fc
             .float({ min: Math.fround(0.01), max: Math.fround(10000) })
@@ -63,7 +63,7 @@ describe("Property-Based Tests: Payment Processing", () => {
     it("should handle zero amounts correctly", async () => {
       (getBitcoinRate as ReturnType<typeof vi.fn>).mockResolvedValue(2500);
 
-      fc.assert(
+      await fc.assert(
         fc.property(fc.constant(0), (usdAmount: number) => {
           const sats = Math.round((usdAmount / 2500) * 100000000);
           return sats === 0;
@@ -74,7 +74,7 @@ describe("Property-Based Tests: Payment Processing", () => {
     it("should never produce negative sat amounts", async () => {
       (getBitcoinRate as ReturnType<typeof vi.fn>).mockResolvedValue(2500);
 
-      fc.assert(
+      await fc.assert(
         fc.property(
           fc
             .float({ min: 0, max: Math.fround(10000) })
@@ -91,7 +91,7 @@ describe("Property-Based Tests: Payment Processing", () => {
 
   describe("Payment Amount Validation Properties", () => {
     it("should always produce valid payment amounts (non-negative integers)", async () => {
-      fc.assert(
+      await fc.assert(
         fc.property(
           fc.integer({ min: 0, max: 1000000000 }), // Sat amounts
           (sats: number) => {
@@ -103,7 +103,7 @@ describe("Property-Based Tests: Payment Processing", () => {
     });
 
     it("should handle very small amounts correctly (minimum 1 sat)", async () => {
-      fc.assert(
+      await fc.assert(
         fc.property(
           fc
             .float({ min: Math.fround(0.00000001), max: Math.fround(0.01) }) // Very small USD amounts
@@ -121,7 +121,7 @@ describe("Property-Based Tests: Payment Processing", () => {
     });
 
     it("should handle very large amounts without overflow", async () => {
-      fc.assert(
+      await fc.assert(
         fc.property(
           fc.integer({ min: 0, max: Math.floor(Number.MAX_SAFE_INTEGER / 2) }),
           (sats: number) => {
@@ -161,7 +161,7 @@ describe("Property-Based Tests: Payment Processing", () => {
         return transitions ? transitions.includes(to) : false;
       };
 
-      fc.assert(
+      await fc.assert(
         fc.property(
           fc.constantFrom("PENDING", "COMPLETED", "EXPIRED", "FAILED"),
           fc.constantFrom("PENDING", "COMPLETED", "EXPIRED", "FAILED"),

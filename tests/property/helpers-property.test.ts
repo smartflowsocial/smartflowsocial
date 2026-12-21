@@ -4,7 +4,7 @@
  * Uses fast-check to generate random inputs and verify properties
  */
 
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, it } from "vitest";
 
 import {
@@ -15,8 +15,8 @@ import {
 } from "~/lib/helpers";
 describe("Property-Based Tests: Helpers", () => {
   describe("getTimeRemaining", () => {
-    it("should always return a non-empty string for valid date inputs", () => {
-      fc.assert(
+    it("should always return a non-empty string for valid date inputs", async () => {
+      await fc.assert(
         fc.property(
           fc.date({ min: new Date("2000-01-01"), max: new Date("2100-12-31") }),
           fc.date({ min: new Date("2000-01-01"), max: new Date("2100-12-31") }),
@@ -29,8 +29,8 @@ describe("Property-Based Tests: Helpers", () => {
       );
     });
 
-    it("should return positive time remaining when scheduled date is in the future", () => {
-      fc.assert(
+    it("should return positive time remaining when scheduled date is in the future", async () => {
+      await fc.assert(
         fc.property(
           fc
             .date({ min: new Date() })
@@ -45,8 +45,8 @@ describe("Property-Based Tests: Helpers", () => {
       );
     });
 
-    it("should handle date strings and Date objects consistently", () => {
-      fc.assert(
+    it("should handle date strings and Date objects consistently", async () => {
+      await fc.assert(
         fc.property(
           fc
             .date({ min: new Date("2000-01-01"), max: new Date("2100-12-31") })
@@ -64,8 +64,8 @@ describe("Property-Based Tests: Helpers", () => {
       );
     });
 
-    it("should return time in correct format (days, hours, minutes, or seconds)", () => {
-      fc.assert(
+    it("should return time in correct format (days, hours, minutes, or seconds)", async () => {
+      await fc.assert(
         fc.property(
           fc.integer({ min: 1, max: 86400 * 365 }), // Seconds in the future (1 second to 1 year)
           (secondsInFuture: number) => {
@@ -91,8 +91,8 @@ describe("Property-Based Tests: Helpers", () => {
   });
 
   describe("formatDate", () => {
-    it("should always return a string for valid date inputs", () => {
-      fc.assert(
+    it("should always return a string for valid date inputs", async () => {
+      await fc.assert(
         fc.property(
           fc.date({ min: new Date("1900-01-01"), max: new Date("2100-12-31") }),
           (date: Date) => {
@@ -104,8 +104,8 @@ describe("Property-Based Tests: Helpers", () => {
       );
     });
 
-    it("should handle date strings and Date objects consistently", () => {
-      fc.assert(
+    it("should handle date strings and Date objects consistently", async () => {
+      await fc.assert(
         fc.property(
           fc
             .date({ min: new Date("1900-01-01"), max: new Date("2100-12-31") })
@@ -128,8 +128,8 @@ describe("Property-Based Tests: Helpers", () => {
       );
     });
 
-    it("should return date in DD/MM/YYYY format", () => {
-      fc.assert(
+    it("should return date in DD/MM/YYYY format", async () => {
+      await fc.assert(
         fc.property(
           fc
             .date({ min: new Date("1900-01-01"), max: new Date("2100-12-31") })
@@ -146,8 +146,8 @@ describe("Property-Based Tests: Helpers", () => {
   });
 
   describe("getImageUrls", () => {
-    it("should always return an array", () => {
-      fc.assert(
+    it("should always return an array", async () => {
+      await fc.assert(
         fc.property(fc.array(fc.string()), (urls: string[]) => {
           const result = getImageUrls(urls);
           return Array.isArray(result);
@@ -156,8 +156,8 @@ describe("Property-Based Tests: Helpers", () => {
       );
     });
 
-    it("should return empty array for empty input", () => {
-      fc.assert(
+    it("should return empty array for empty input", async () => {
+      await fc.assert(
         fc.property(fc.constant([] as string[]), (urls: string[]) => {
           const result = getImageUrls(urls);
           return Array.isArray(result) && result.length === 0;
@@ -165,8 +165,8 @@ describe("Property-Based Tests: Helpers", () => {
       );
     });
 
-    it("should preserve valid URL arrays", () => {
-      fc.assert(
+    it("should preserve valid URL arrays", async () => {
+      await fc.assert(
         fc.property(
           fc.array(fc.webUrl(), { minLength: 1, maxLength: 10 }),
           (urls: string[]) => {
@@ -179,8 +179,8 @@ describe("Property-Based Tests: Helpers", () => {
       );
     });
 
-    it("should parse JSON string arrays correctly", () => {
-      fc.assert(
+    it("should parse JSON string arrays correctly", async () => {
+      await fc.assert(
         fc.property(
           fc.array(fc.webUrl(), { minLength: 1, maxLength: 5 }),
           (urls: string[]) => {
@@ -195,8 +195,8 @@ describe("Property-Based Tests: Helpers", () => {
   });
 
   describe("isVideoFile", () => {
-    it("should return boolean for any string input", () => {
-      fc.assert(
+    it("should return boolean for any string input", async () => {
+      await fc.assert(
         fc.property(fc.string(), (url: string) => {
           const result = isVideoFile(url);
           return typeof result === "boolean";
@@ -205,7 +205,7 @@ describe("Property-Based Tests: Helpers", () => {
       );
     });
 
-    it("should return true for URLs with video extensions", () => {
+    it("should return true for URLs with video extensions", async () => {
       const videoExtensions = [
         ".mp4",
         ".mov",
@@ -219,7 +219,7 @@ describe("Property-Based Tests: Helpers", () => {
         ".wmv",
       ];
 
-      fc.assert(
+      await fc.assert(
         fc.property(
           fc.webUrl(),
           fc.constantFrom(...videoExtensions),
@@ -232,7 +232,7 @@ describe("Property-Based Tests: Helpers", () => {
       );
     });
 
-    it("should return false for URLs without video extensions", () => {
+    it("should return false for URLs without video extensions", async () => {
       const nonVideoExtensions = [
         ".jpg",
         ".png",
@@ -242,7 +242,7 @@ describe("Property-Based Tests: Helpers", () => {
         ".html",
       ];
 
-      fc.assert(
+      await fc.assert(
         fc.property(
           fc.webUrl(),
           fc.constantFrom(...nonVideoExtensions),
@@ -255,8 +255,8 @@ describe("Property-Based Tests: Helpers", () => {
       );
     });
 
-    it("should be case-insensitive for extensions", () => {
-      fc.assert(
+    it("should be case-insensitive for extensions", async () => {
+      await fc.assert(
         fc.property(
           fc.webUrl(),
           fc.constantFrom(".MP4", ".Mov", ".WEBM", ".mp4", ".mov", ".webm"),
@@ -275,8 +275,8 @@ describe("Property-Based Tests: Helpers", () => {
       );
     });
 
-    it("should return false for non-string inputs", () => {
-      fc.assert(
+    it("should return false for non-string inputs", async () => {
+      await fc.assert(
         fc.property(
           fc.oneof(
             fc.integer(),

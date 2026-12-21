@@ -8,7 +8,7 @@
  * - Edge case handling
  */
 
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, it } from "vitest";
 
 import { formatDate as formatDateWithTimezone } from "~/features/posts/utils/content-helpers";
@@ -32,8 +32,8 @@ const validTimezones = [
 
 describe("Property-Based Tests: Date Formatting", () => {
   describe("formatScheduleTimeForInput Properties", () => {
-    it("should always produce valid datetime-local format (YYYY-MM-DDTHH:mm)", () => {
-      fc.assert(
+    it("should always produce valid datetime-local format (YYYY-MM-DDTHH:mm)", async () => {
+      await fc.assert(
         fc.property(
           fc
             .date({ min: new Date("2000-01-01"), max: new Date("2100-12-31") })
@@ -50,8 +50,8 @@ describe("Property-Based Tests: Date Formatting", () => {
       );
     });
 
-    it("should be idempotent: formatting same date in same timezone produces same result", () => {
-      fc.assert(
+    it("should be idempotent: formatting same date in same timezone produces same result", async () => {
+      await fc.assert(
         fc.property(
           fc.date({ min: new Date("2000-01-01"), max: new Date("2100-12-31") }),
           fc.constantFrom(...validTimezones),
@@ -65,8 +65,8 @@ describe("Property-Based Tests: Date Formatting", () => {
       );
     });
 
-    it("should handle all valid dates without errors", () => {
-      fc.assert(
+    it("should handle all valid dates without errors", async () => {
+      await fc.assert(
         fc.property(
           fc
             .date({ min: new Date("2000-01-01"), max: new Date("2100-12-31") })
@@ -85,8 +85,8 @@ describe("Property-Based Tests: Date Formatting", () => {
       );
     });
 
-    it("should maintain ordering: later dates format to later strings (same timezone)", () => {
-      fc.assert(
+    it("should maintain ordering: later dates format to later strings (same timezone)", async () => {
+      await fc.assert(
         fc.property(
           fc.date({ min: new Date("2000-01-01"), max: new Date("2100-12-31") }),
           fc.integer({ min: 86400, max: 86400 * 365 }), // At least 24 hours to avoid DST transition issues
@@ -119,8 +119,8 @@ describe("Property-Based Tests: Date Formatting", () => {
       );
     });
 
-    it("should handle UTC timezone correctly", () => {
-      fc.assert(
+    it("should handle UTC timezone correctly", async () => {
+      await fc.assert(
         fc.property(
           fc.date({ min: new Date("2000-01-01"), max: new Date("2100-12-31") }),
           (date: Date) => {
@@ -139,8 +139,8 @@ describe("Property-Based Tests: Date Formatting", () => {
   });
 
   describe("formatDate Properties (DEPRECATED - use useFormattedDate hook)", () => {
-    it("should always produce non-empty string for valid dates", () => {
-      fc.assert(
+    it("should always produce non-empty string for valid dates", async () => {
+      await fc.assert(
         fc.property(
           fc.oneof(
             fc
@@ -170,8 +170,8 @@ describe("Property-Based Tests: Date Formatting", () => {
       );
     });
 
-    it("should handle Date objects and ISO strings consistently", () => {
-      fc.assert(
+    it("should handle Date objects and ISO strings consistently", async () => {
+      await fc.assert(
         fc.property(
           fc
             .date({ min: new Date("2000-01-01"), max: new Date("2100-12-31") })
@@ -189,8 +189,8 @@ describe("Property-Based Tests: Date Formatting", () => {
       );
     });
 
-    it("should be idempotent: formatting same date produces consistent result", () => {
-      fc.assert(
+    it("should be idempotent: formatting same date produces consistent result", async () => {
+      await fc.assert(
         fc.property(
           fc.date({ min: new Date("2000-01-01"), max: new Date("2100-12-31") }),
           (date: Date) => {
@@ -206,8 +206,8 @@ describe("Property-Based Tests: Date Formatting", () => {
   });
 
   describe("formatDateWithTimezone Properties", () => {
-    it("should handle Unix timestamp strings correctly", () => {
-      fc.assert(
+    it("should handle Unix timestamp strings correctly", async () => {
+      await fc.assert(
         fc.property(
           fc.integer({ min: 946684800, max: 4102444800 }), // 2000-01-01 to 2100-01-01 in seconds
           fc.constantFrom(...validTimezones),
@@ -228,8 +228,8 @@ describe("Property-Based Tests: Date Formatting", () => {
       );
     });
 
-    it("should handle Date objects with timezone", () => {
-      fc.assert(
+    it("should handle Date objects with timezone", async () => {
+      await fc.assert(
         fc.property(
           fc.date({ min: new Date("2000-01-01"), max: new Date("2100-12-31") }),
           fc.constantFrom(...validTimezones),
@@ -250,8 +250,8 @@ describe("Property-Based Tests: Date Formatting", () => {
       );
     });
 
-    it("should return '-' for undefined/null dates", () => {
-      fc.assert(
+    it("should return '-' for undefined/null dates", async () => {
+      await fc.assert(
         fc.property(
           fc.constantFrom(undefined, null),
           (dateInput: undefined | null) => {
@@ -263,8 +263,8 @@ describe("Property-Based Tests: Date Formatting", () => {
       );
     });
 
-    it("should handle different timezones consistently", () => {
-      fc.assert(
+    it("should handle different timezones consistently", async () => {
+      await fc.assert(
         fc.property(
           fc.date({ min: new Date("2000-01-01"), max: new Date("2100-12-31") }),
           fc.constantFrom(...validTimezones),
@@ -295,8 +295,8 @@ describe("Property-Based Tests: Date Formatting", () => {
   });
 
   describe("Date Format Edge Cases", () => {
-    it("should handle leap years correctly", () => {
-      fc.assert(
+    it("should handle leap years correctly", async () => {
+      await fc.assert(
         fc.property(
           fc.constantFrom(
             new Date("2000-02-29"), // Leap year
@@ -320,8 +320,8 @@ describe("Property-Based Tests: Date Formatting", () => {
       );
     });
 
-    it("should handle year boundaries correctly", () => {
-      fc.assert(
+    it("should handle year boundaries correctly", async () => {
+      await fc.assert(
         fc.property(
           fc.constantFrom(
             new Date("2000-01-01T00:00:00Z"),
@@ -341,9 +341,9 @@ describe("Property-Based Tests: Date Formatting", () => {
       );
     });
 
-    it("should handle DST transition dates", () => {
+    it("should handle DST transition dates", async () => {
       // DST transitions in US (second Sunday in March, first Sunday in November)
-      fc.assert(
+      await fc.assert(
         fc.property(
           fc.constantFrom(
             new Date("2024-03-10T07:00:00Z"), // DST start in US

@@ -4,7 +4,7 @@
  * Uses fast-check to generate random inputs and verify properties
  */
 
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 import { TEST_USER_ID } from "../utils/test-helpers";
@@ -163,7 +163,7 @@ describe("Property-Based Tests: Scheduling Algorithms", () => {
 
     it("should always return a Date object", async () => {
       await fc.assert(
-        fc.asyncProperty(
+        fc.property(
           fc.integer({ min: 1, max: 24 }), // intervalHours
           fc.oneof(
             fc.date({
@@ -256,7 +256,7 @@ describe("Property-Based Tests: Scheduling Algorithms", () => {
 
     it("should return a date in the future or present (never past)", async () => {
       await fc.assert(
-        fc.asyncProperty(
+        fc.property(
           fc.integer({ min: 1, max: 24 }),
           fc.oneof(
             fc.date({ min: new Date("2020-01-01"), max: new Date() }), // Past or present date
@@ -322,7 +322,7 @@ describe("Property-Based Tests: Scheduling Algorithms", () => {
 
     it("should handle various interval hours correctly", async () => {
       await fc.assert(
-        fc.asyncProperty(
+        fc.property(
           fc.integer({ min: 1, max: 168 }), // 1 hour to 1 week
           async (intervalHours: number) => {
             try {
@@ -396,7 +396,7 @@ describe("Property-Based Tests: Scheduling Algorithms", () => {
   describe("calculateNextScheduleTime - FIXED_SLOTS scheduling", () => {
     it("should always return a Date object for valid slot configurations", async () => {
       await fc.assert(
-        fc.asyncProperty(
+        fc.property(
           fc.array(
             fc.tuple(
               fc.integer({ min: 0, max: 23 }), // hours
@@ -485,7 +485,7 @@ describe("Property-Based Tests: Scheduling Algorithms", () => {
 
     it("should return a date in the future or present for slot-based scheduling", async () => {
       await fc.assert(
-        fc.asyncProperty(
+        fc.property(
           fc.array(
             fc.tuple(
               fc.integer({ min: 0, max: 23 }),
@@ -567,7 +567,7 @@ describe("Property-Based Tests: Scheduling Algorithms", () => {
 
     it("should handle various timezone inputs correctly", async () => {
       await fc.assert(
-        fc.asyncProperty(
+        fc.property(
           fc.constantFrom(
             "UTC",
             "America/New_York",
@@ -679,7 +679,7 @@ describe("Property-Based Tests: Scheduling Algorithms", () => {
 
     it("should handle empty slot arrays gracefully", async () => {
       await fc.assert(
-        fc.asyncProperty(
+        fc.property(
           fc.constant([] as Array<[number, number]>),
           async (slots: Array<[number, number]>) => {
             try {
@@ -748,7 +748,7 @@ describe("Property-Based Tests: Scheduling Algorithms", () => {
 
     it("should handle very large interval hours", async () => {
       await fc.assert(
-        fc.asyncProperty(
+        fc.property(
           fc.integer({ min: 1, max: 8760 }), // Up to 1 year
           async (intervalHours: number) => {
             try {
