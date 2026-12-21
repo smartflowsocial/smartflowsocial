@@ -33,6 +33,7 @@ import { getSubscriptionData } from "~/features/payments/subscriptions.server";
 import { getUserById } from "~/features/user";
 import { appUrlFromRequest } from "~/lib/app-url";
 import { dateLikeToIsoString } from "~/lib/date";
+import { streamLoaderData } from "~/lib/remix/stream-loader-data.server";
 
 interface BroadcastCampaignPreview {
   id: string;
@@ -152,7 +153,7 @@ export async function loader({ request, url }: LoaderFunctionArgs) {
   })();
 
   return {
-    data: dataPromise,
+    data: streamLoaderData(dataPromise),
   };
 }
 

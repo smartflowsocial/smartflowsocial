@@ -5,6 +5,7 @@ import { requireAnySubscription } from "~/features/payments";
 import { SCHEDULED_DATE_RANGE_QUERY_LIMIT } from "~/features/posts/deferred-loader-limits";
 import { loadScheduledData } from "~/features/posts/server/scheduling";
 import { appUrlFromRequest } from "~/lib/app-url";
+import { streamLoaderData } from "~/lib/remix/stream-loader-data.server";
 import { validateLoaderResponse } from "~/lib/validation/loader-responses.server";
 import {
   scheduledPostsLoaderDataSchema,
@@ -15,9 +16,26 @@ export async function loadScheduledValidated(
   request: Request,
   params: LoaderFunctionArgs["params"]
 ): Promise<ScheduledPostsLoaderData> {
+  return (await loadScheduledRouteData(request, params)).scheduled;
+}
+
+export async function loadScheduledRouteData(
+  request: Request,
+  params: LoaderFunctionArgs["params"]
+) {
   const userId = await requireUserId(request);
   await requireAnySubscription(userId);
 
+  return {
+    scheduled: streamLoaderData(readScheduledData(userId, request, params)),
+  };
+}
+
+async function readScheduledData(
+  userId: string,
+  request: Request,
+  params: LoaderFunctionArgs["params"]
+): Promise<ScheduledPostsLoaderData> {
   const url = appUrlFromRequest(request);
   const queueType =
     params["queueType"] ?? url.searchParams.get("queueType") ?? "all";

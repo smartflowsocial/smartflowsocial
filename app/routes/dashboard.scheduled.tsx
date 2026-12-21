@@ -15,13 +15,11 @@ import { withCSRFProtection } from "~/lib/csrf.server";
 import { DeferredRouteLoaderProvider } from "~/lib/remix/deferred-route-loader-context";
 import type { ScheduledPostsLoaderData } from "~/lib/validation/schemas/loader-responses.schemas";
 
-import { loadScheduledValidated } from "./dashboard.scheduled.loader.server";
+import { loadScheduledRouteData } from "./dashboard.scheduled.loader.server";
 
 export async function loader({ request, params }: LoaderFunctionArgs) {
   try {
-    return {
-      scheduled: loadScheduledValidated(request, params),
-    };
+    return await loadScheduledRouteData(request, params);
   } catch (error) {
     if (error instanceof Response) {
       return error;

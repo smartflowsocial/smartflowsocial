@@ -35,6 +35,7 @@ import {
   DeferredRouteLoaderProvider,
   useDeferredRouteLoaderData,
 } from "~/lib/remix/deferred-route-loader-context";
+import { streamLoaderData } from "~/lib/remix/stream-loader-data.server";
 
 function parseScopeReference(
   formData: FormData,
@@ -259,9 +260,7 @@ function parseFilters(formData: FormData): Record<string, unknown> | undefined {
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
-async function loadGiveawayNewData(request: Request) {
-  const userId = await requireUserId(request);
-  await requireAnySubscription(userId);
+async function loadGiveawayNewData(userId: string) {
   const subscriptionData = await getSubscriptionData(userId);
   const planType = getUserPlanType(subscriptionData.currentSubscription);
   const planLimits = getEffectiveGiveawayPlanLimits(planType);
@@ -300,8 +299,11 @@ async function loadGiveawayNewData(request: Request) {
 }
 
 export async function loader({ request }: LoaderFunctionArgs) {
+  const userId = await requireUserId(request);
+  await requireAnySubscription(userId);
+
   return {
-    giveawayNew: loadGiveawayNewData(request),
+    giveawayNew: streamLoaderData(loadGiveawayNewData(userId)),
   };
 }
 
