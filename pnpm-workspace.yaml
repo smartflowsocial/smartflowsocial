@@ -23,6 +23,8 @@ overrides:
   # 3.22.1. No Prisma 7 release depends on that release. Prisma 8 is a
   # release candidate, so this stays a scoped override inside effect 3.x.
   "@prisma/config>effect": 3.22.1
+  # Prisma 7.10.1 pins mysql2 3.24.4. GHSA-f763-mv98-7rv9 is fixed in 3.25.0.
+  "prisma@7.10.1>mysql2": 3.25.0
   "esbuild@<=0.24.2": 0.25.12
   "@vanilla-extract/integration>esbuild": 0.25.12
   "esbuild@>=0.27.3 <0.28.1": 0.28.2
