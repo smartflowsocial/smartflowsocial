@@ -211,7 +211,7 @@
     "@types/morgan": "^1.9.10",
     "@types/node": "^26.6.12",
     "@types/pg": "^8.16.0",
-    "@types/react": "^19.3.3",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.2.3",
     "@types/sanitize-html": "^2.16.0",
     "@types/source-map-support": "^0.5.10",
