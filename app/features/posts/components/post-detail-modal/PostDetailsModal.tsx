@@ -77,6 +77,7 @@ export interface PostDetailsModalProps {
   userTimezone?: string;
   userTimeFormat?: "12h" | "24h";
   onDeleted?: (postId: string) => void;
+  onRequestDelete?: (postId: string) => void;
   /** When set, overrides inferred scheduled footer capabilities (Edit disabled, etc.). */
   scheduledCapabilities?: ScheduledPostCapabilities | null;
   /** Optional link shown in scheduled details footer (e.g. full composer / article editor). */
@@ -95,6 +96,7 @@ export default function PostDetailsModal({
   userTimezone,
   userTimeFormat = "12h",
   onDeleted,
+  onRequestDelete,
   scheduledCapabilities: scheduledCapabilitiesProp,
   scheduledOpenFullEditorHref,
 }: PostDetailsModalProps) {
@@ -110,6 +112,10 @@ export default function PostDetailsModal({
 
   const handleDelete = useCallback(() => {
     const postId = post.id;
+    if (onRequestDelete) {
+      onRequestDelete(postId);
+      return;
+    }
     setIsDeleting(true);
     optimisticallyRemovePostIdsFromViews(queryClient, [postId]);
     onDeleted?.(postId);
@@ -137,7 +143,7 @@ export default function PostDetailsModal({
         invalidateDependentCaches(queryClient);
       }
     })();
-  }, [post.id, queryClient, onDeleted, onClose]);
+  }, [post.id, queryClient, onDeleted, onClose, onRequestDelete]);
 
   const hasQueueType = (
     p: Post | PostData | CombinedContent

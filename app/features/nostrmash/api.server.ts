@@ -9,8 +9,10 @@ import { logWarning } from "~/lib/error-logger.server";
 // abort the author-page read, and the analytics catalog stays empty.
 setDefaultResultOrder("ipv4first");
 
+import type { components, paths } from "./native-contract.generated";
 import {
   asRecord,
+  canonicalNoteCountsSchema,
   parseAuthorPage,
   parseCounts,
   parseEventLookup,
@@ -30,25 +32,26 @@ const batchProjection = z.object({
   source: z.literal("nostrmash"),
   dictionary_version: z.literal("1"),
   projection_version: z.literal("note-counts-v1"),
-});
+}) satisfies z.ZodType<components["schemas"]["AnalyticsMeasurement"]>;
 const timestamp = z.iso.datetime({ offset: true });
 const batch = z.object({
   measurement: batchProjection,
   measured_at: timestamp,
   items: z.array(z.unknown()).max(NOTE_COUNT_BATCH_SIZE),
+  partial: z.literal(false).optional(),
+  degraded: z.literal(false).optional(),
 });
-const integralCount = z.int().nonnegative();
+const missingBatchItem = z.object({
+  event_id: z.string().regex(/^[0-9a-f]{64}$/),
+  status: z.literal("missing"),
+  counts: z.never().optional(),
+  first_indexed_at: z.never().optional(),
+});
 const batchItem = z.object({
   event_id: z.string().regex(/^[0-9a-f]{64}$/),
   status: z.literal("available"),
   first_indexed_at: timestamp,
-  counts: z.object({
-    reaction_count: integralCount,
-    reply_count: integralCount,
-    repost_count: integralCount,
-    zap_count: integralCount,
-    zap_msats: integralCount,
-  }),
+  counts: canonicalNoteCountsSchema,
 });
 
 export async function readCanonicalIndexBatch(ids: readonly string[]) {
@@ -64,9 +67,13 @@ export async function readCanonicalIndexBatch(ids: readonly string[]) {
   >();
   if (!requested.size || requested.size > NOTE_COUNT_BATCH_SIZE)
     return available;
-  const result = await nostrmashRequest("/api/v1/events/batch/counts", {
+  const endpoint = "/api/v1/events/batch/counts";
+  const request = {
+    ids: [...requested],
+  } satisfies paths[typeof endpoint]["post"]["requestBody"]["content"]["application/json"];
+  const result = await nostrmashRequest(endpoint, {
     method: "POST",
-    body: JSON.stringify({ ids: [...requested] }),
+    body: JSON.stringify(request),
     timeoutMs: 3000,
   });
   const payload = batch.safeParse(
@@ -84,17 +91,16 @@ export async function readCanonicalIndexBatch(ids: readonly string[]) {
       continue;
     }
     seen.add(id);
-    if (record?.["status"] === "missing") {
+    if (missingBatchItem.safeParse(raw).success) {
       available.set(id, null);
       continue;
     }
     const item = batchItem.safeParse(raw).data;
     if (!item) continue;
     const firstIndexedAt = new Date(item.first_indexed_at);
-    const counts = parseCounts(item.counts);
-    if (firstIndexedAt > sourceMeasuredAt || !counts) continue;
+    if (firstIndexedAt > sourceMeasuredAt) continue;
     available.set(id, {
-      counts,
+      counts: item.counts,
       firstIndexedAt,
       sourceMeasuredAt,
       projection: payload.measurement.projection_version,
@@ -244,8 +250,10 @@ export function createNostrMashAnalyticsClient(options?: {
       );
       const body = asRecord(response?.body);
       const lookup = parseEventLookup(response?.status ?? 0, body, eventId);
+      const partial = body?.["partial"];
       const counts =
-        lookup.status === "present" && body?.["partial"] !== true
+        lookup.status === "present" &&
+        (partial === undefined || partial === false)
           ? parseCounts(body?.["counts"])
           : null;
       const timestamp = body?.["first_indexed_at"];

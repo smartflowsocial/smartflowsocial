@@ -121,6 +121,7 @@ interface AllContentListingProps {
   onResetListFilters?: () => void;
   /** Called synchronously before a delete is submitted so the parent can do optimistic cache removal */
   onBeforeDelete?: (postId: string) => void;
+  onRequestDelete?: (id: string, type: "post" | "longform") => void;
 }
 
 /* eslint-disable sonarjs/cognitive-complexity -- table vs hybrid draft rows, virtualized mobile list, bulk bars, empty states */
@@ -163,6 +164,7 @@ export default function AllContentListing({
   onResetDraftFilters,
   onResetListFilters,
   onBeforeDelete,
+  onRequestDelete,
 }: AllContentListingProps) {
   const isMobile = useIsMobile(CONTENT_MOBILE_BREAKPOINT_PX);
   const mobileScrollContainerRef = useRef<HTMLDivElement | null>(null);
@@ -266,7 +268,8 @@ export default function AllContentListing({
   );
 
   const scheduledDeleteHandler =
-    type === "scheduled" ? handleDeleteWithCascade : undefined;
+    onRequestDelete ??
+    (type === "scheduled" ? handleDeleteWithCascade : undefined);
 
   const [sortConfig, setSortConfig] = useState<{
     key: string;

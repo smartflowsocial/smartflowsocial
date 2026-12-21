@@ -129,10 +129,9 @@ fly deploy
 
 #### 8. Deploy Worker Process
 
-The image's default command (`pnpm start` in the `Dockerfile`) already runs the web server and one
-worker in the same machine. Skip this step unless you changed the web app to run only
-`node ./build/server.js`. In that case, create a separate `fly.worker.toml` for the worker and give
-it the command `node ./build/worker.js`:
+The image's default command runs the web server and one worker in the same machine. Skip this step
+unless you changed the web app to run only `node ./build/server.js`. In that case, create a separate
+`fly.worker.toml` for the worker and give it the command `node ./build/worker.js`:
 
 ```toml
 app = "smartflow-worker"
@@ -297,9 +296,10 @@ Use Docker images with ECS. See [Docker Deployment](#docker-deployment) section.
 ### Docker Deployment
 
 The hosted app is this `Dockerfile`. Coolify uses the Dockerfile build pack, exposes port 3000, and
-leaves the start command empty so the image runs `pnpm start`. The base image is
-`node:26.13.1-bookworm-slim`, the same patch as `.nvmrc`. Node 26 does not ship Corepack; the image
-installs Corepack itself. Nixpacks cannot select Node 26, so do not build production with it.
+leaves the start command empty. The image applies Prisma migrations, then starts the web and worker
+supervisor with Node. The runtime entrypoint uses the bundled Prisma CLI and can start without
+access to a package registry. The Dockerfile pins the Node 26 base image and installs Corepack for
+the build.
 
 #### 1. Build Docker Image
 
@@ -531,8 +531,8 @@ running, scheduled posts stay queued.
 
 The `pnpm start` commands need `pnpm build` first. `pnpm dev` and `pnpm worker:local` do not.
 
-- `pnpm start` is the default in the `Dockerfile` and in `railpack.json`. If either process exits,
-  the supervisor stops the other one and exits non-zero, so a process manager or container runtime
+- The Docker entrypoint and `pnpm start` run the same supervisor. If either process exits, the
+  supervisor stops the other one and exits non-zero, so a process manager or container runtime
   restarts both.
 - Use `pnpm start:server` and `pnpm start:worker` when you want the two in separate containers or
   services. The `Procfile` does this with `node ./build/server.js` and `node ./build/worker.js`.

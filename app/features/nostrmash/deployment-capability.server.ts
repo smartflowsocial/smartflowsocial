@@ -1,25 +1,31 @@
 import { z } from "zod";
 
 import { nostrmashRequest } from "./api.server";
+import type { paths } from "./native-contract.generated";
+
+type Capabilities =
+  paths["/api/v1/capabilities"]["get"]["responses"][200]["content"]["application/json"];
+type CreatorCapability = Capabilities["features"]["creator_analytics"];
+const creatorCapability = z.object({
+  support: z.enum([
+    "supported",
+    "temporarily_unavailable",
+    "unsupported",
+    "unknown",
+  ]),
+  coverage: z.enum([
+    "available",
+    "partial",
+    "unknown",
+    "outside_retained_window",
+    "empty",
+  ]),
+}) satisfies z.ZodType<CreatorCapability>;
 
 const capabilityResponse = z.object({
   version: z.literal(1),
   features: z.object({
-    creator_analytics: z.object({
-      support: z.enum([
-        "supported",
-        "temporarily_unavailable",
-        "unsupported",
-        "unknown",
-      ]),
-      coverage: z.enum([
-        "available",
-        "partial",
-        "unknown",
-        "outside_retained_window",
-        "empty",
-      ]),
-    }),
+    creator_analytics: creatorCapability,
   }),
 });
 
