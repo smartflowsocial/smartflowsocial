@@ -31,6 +31,8 @@ function show(audiencePoints: FollowerTrends["audiencePoints"]) {
     latest: point,
     change: null,
     points: [point],
+    current: null,
+    comparisonHeld: false,
     audiencePoints,
   };
   const router = createMemoryRouter([
