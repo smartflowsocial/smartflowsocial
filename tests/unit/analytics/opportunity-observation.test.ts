@@ -1,21 +1,25 @@
 import { describe, expect, it, vi } from "vitest";
 
+import { linkAnalyticsDraft } from "~/features/analytics/data/content-catalog.server";
 import {
   opportunityWindows,
   recordOpportunityInteraction,
   registerOpportunities,
 } from "~/features/analytics/data/opportunity-observation.server";
 
-const { tx, canSaveAnalyticsHistory } = vi.hoisted(() => ({
-  tx: {
-    analyticsOpportunityObservation: {
-      createMany: vi.fn(),
-      findMany: vi.fn(),
-      updateMany: vi.fn(),
+const { tx, canSaveAnalyticsHistory, protectCreatorHistorySources } =
+  vi.hoisted(() => ({
+    tx: {
+      analyticsFollowUp: { upsert: vi.fn() },
+      analyticsOpportunityObservation: {
+        createMany: vi.fn(),
+        findMany: vi.fn(),
+        updateMany: vi.fn(),
+      },
     },
-  },
-  canSaveAnalyticsHistory: vi.fn(),
-}));
+    canSaveAnalyticsHistory: vi.fn(),
+    protectCreatorHistorySources: vi.fn(),
+  }));
 
 vi.mock("~/lib/prisma.server", () => ({
   prisma: {
@@ -25,6 +29,10 @@ vi.mock("~/lib/prisma.server", () => ({
 
 vi.mock("~/features/analytics/data/history-lock.server", () => ({
   canSaveAnalyticsHistory,
+}));
+
+vi.mock("~/features/analytics/data/checkpoint-custody.server", () => ({
+  protectCreatorHistorySources,
 }));
 
 const now = new Date("2026-03-30T00:01:00Z");
@@ -103,6 +111,62 @@ describe("saved recommendations", () => {
     expect(
       tx.analyticsOpportunityObservation.createMany
     ).not.toHaveBeenCalled();
+  });
+
+  it("protects only the stored edition and refuses to report an unprotected save", async () => {
+    canSaveAnalyticsHistory.mockResolvedValue(true);
+    tx.analyticsOpportunityObservation.findMany.mockResolvedValue([
+      { id, ...suggestion },
+    ]);
+    protectCreatorHistorySources.mockRejectedValueOnce(
+      new Error("custody refused")
+    );
+
+    const result = await registerOpportunities(
+      "owner",
+      "profile",
+      "2026-03-30",
+      now,
+      [suggestion, { ...suggestion, sourceEventId: "different-edition" }]
+    );
+
+    expect(protectCreatorHistorySources).toHaveBeenLastCalledWith(tx, [
+      suggestion.sourceEventId,
+    ]);
+    expect(result.size).toBe(0);
+  });
+
+  it("protects a follow-up source only for an actual saved kind-1 reference", async () => {
+    const stored = { sourceEventId: suggestion.sourceEventId };
+    tx.analyticsFollowUp.upsert.mockResolvedValue(stored);
+    protectCreatorHistorySources.mockClear();
+
+    await expect(
+      linkAnalyticsDraft(
+        "owner",
+        "profile",
+        "draft",
+        stored.sourceEventId,
+        1,
+        24,
+        "replies"
+      )
+    ).resolves.toBe(stored);
+    expect(protectCreatorHistorySources).toHaveBeenLastCalledWith(tx, [
+      stored.sourceEventId,
+    ]);
+
+    protectCreatorHistorySources.mockClear();
+    await linkAnalyticsDraft(
+      "owner",
+      "profile",
+      "draft",
+      stored.sourceEventId,
+      30023,
+      24,
+      "replies"
+    );
+    expect(protectCreatorHistorySources).not.toHaveBeenCalled();
   });
 
   it("records the first view and first open only for the authenticated profile", async () => {

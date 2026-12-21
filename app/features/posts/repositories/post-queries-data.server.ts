@@ -5,6 +5,10 @@
 import type { Prisma } from "@prisma/client";
 
 import type { Post } from "~/features/posts/data/posts-prisma-types.server";
+import {
+  postReferenceCustodyEnabled,
+  protectPersistedPost,
+} from "~/features/posts/repositories/post-reference-custody.server";
 import { prisma } from "~/lib/prisma.server";
 
 export async function findPostById(id: string): Promise<Post | null> {
@@ -75,6 +79,13 @@ export async function updatePost(
   userId: string,
   data: Parameters<typeof prisma.post.update>[0]["data"]
 ) {
+  if (postReferenceCustodyEnabled())
+    return prisma.$transaction(async (tx) =>
+      protectPersistedPost(
+        tx,
+        await tx.post.update({ where: { id: postId, userId }, data })
+      )
+    );
   return prisma.post.update({
     where: { id: postId, userId },
     data,

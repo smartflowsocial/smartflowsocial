@@ -4,6 +4,7 @@ import {
   readAudienceObservations,
   readFollowerObservations,
 } from "~/features/analytics/data/follower-history.server";
+import { followerComparisonHeld } from "~/features/analytics/follower-comparison.server";
 import { loadFollowerTrends } from "~/features/analytics/follower-trends.server";
 
 const config = vi.hoisted(() => ({
@@ -159,6 +160,38 @@ describe("follower trends", () => {
       "owner",
       new Date("2026-07-20T21:00:00Z"),
       new Date("2026-10-18T21:00:00Z")
+    );
+  });
+
+  it.each(["2026-12-15T23:59:59Z", "2026-12-16T00:00:00Z"])(
+    "preserves observations without a reset or expansion delta from %s",
+    async (stamp) => {
+      vi.mocked(readFollowerObservations).mockResolvedValueOnce([
+        { checkedAt: new Date(stamp), count: 900 },
+        { checkedAt: new Date("2026-12-20T13:00:00Z"), count: 0 },
+      ]);
+      const result = await loadFollowerTrends(
+        "owner",
+        timezone,
+        new URLSearchParams(),
+        new Date("2026-12-21T02:00:00Z")
+      );
+      expect(result.points.map((p) => p.count)).toEqual([900, 0]);
+      expect(result.comparisonHeld).toBe(true);
+      expect(result.change).toBeNull();
+    }
+  );
+  it("keeps the public reset boundary independent of viewer timezone and custom backends", () => {
+    const before = [{ checkedAt: new Date("2026-12-15T23:59:59.999Z") }];
+    const reset = [{ checkedAt: new Date("2026-12-16T00:00:00Z") }];
+    expect(followerComparisonHeld(before, "https://api.nostrmash.com/")).toBe(
+      false
+    );
+    expect(followerComparisonHeld(reset, "https://api.nostrmash.com/")).toBe(
+      true
+    );
+    expect(followerComparisonHeld(reset, "https://example.invalid")).toBe(
+      false
     );
   });
 });

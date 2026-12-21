@@ -70,13 +70,21 @@ decision evidence. A valid local winner has no publication-age cutoff. Missing l
 replacement awaiting projection, incomplete projections and unavailable reads leave the decision
 unresolved. Coverage is limited to the local graph.
 
-An explicit decision supports at most 2,000 distinct one-way candidates or 1,000 mutual candidates
-after deduplication. The client sends at most 50 pairs per request, runs at most four requests
-concurrently and gives the membership attempt eight seconds. These are service limits and apply
-alongside plan limits on final recipients. Roster decisions use a snapshot limited to 1,000
-accounts. The followers snapshot enumerates projected candidates, and each candidate needs separate
-membership evidence. The mutual snapshot verifies both directions in a single local snapshot.
-Rolling preview pages can be partial.
+An explicit synchronous decision supports at most 2,000 distinct one-way candidates or 1,000 mutual
+candidates after deduplication. The client sends at most 50 pairs per request, runs at most four
+requests concurrently and gives the membership attempt eight seconds. These service limits apply
+alongside plan limits on final recipients. Without resumable verification, roster decisions use a
+snapshot limited to 1,000 accounts. The followers snapshot enumerates projected candidates, and each
+candidate needs separate membership evidence. The mutual snapshot verifies both directions in one
+local snapshot. Rolling preview pages can be partial.
+
+With the witness integration enabled, explicit giveaway verification uses durable, 200-pair steps
+for up to 4,000 distinct candidates. The outbox can advance this checkpoint in the background. Draft
+Custom broadcasts can resume up to 2,000 candidates in bounded steps. Draft Mutuals broadcasts can
+resume up to 2,000 outgoing candidates against a pinned owner contact list and verify the reciprocal
+relationships. A changed owner list invalidates that traversal. An exhausted verification checkpoint
+still requires fresh final revalidation and the existing explicit lock or send action. These reads
+describe the local NostrMash graph.
 
 If a limit is exceeded, narrow the scope or choose an explicit recipient list. Retrying an oversize
 request does not verify its remainder. Time-budget exhaustion ends the attempt without a decision.
@@ -89,6 +97,31 @@ Before customer rollout, observe the existing aggregate membership logs by direc
 accounts, unknown accounts and reason. Verify completed decisions at the upper supported sizes and
 measure deadline exhaustion, upstream request latency, throttling and unknown rates. These logs omit
 candidate identities.
+
+### Eligibility release and rollback
+
+1. Deploy the migration-free NostrMash witness and mutual-candidate routes first. With the backend
+   token unset, both routes should return 404. Verify ordinary `/api/v1/relationships/batch`
+   separately.
+2. Obtain approval for the SmartFlowSocial release, its four ordered Prisma migrations, and the
+   dedicated secret. Provision the same secret in the corresponding deployment environments as
+   `API_RELATIONSHIP_WITNESS_TOKEN` on NostrMash and `NOSTRMASH_RELATIONSHIP_WITNESS_TOKEN` on
+   SmartFlowSocial. Do not copy it into source control, support logs, or browser settings. Reuse the
+   existing managed secrets mechanism. Both app and outbox worker must use the same backend.
+3. Keep eligibility finalization paused over the deployment. Drain any outstanding dispatch work
+   with a compatible worker. Verify the migration order, existing outbox predicates, and new worker
+   handlers before allowing finalization. Check an existing signed fixture through the ordinary and
+   witness paths. An unauthenticated witness request must stay inaccessible.
+4. Verify one preview, checkpoint continuation and final-decision revalidation on test workflows.
+   Record the NostrMash snapshot timestamp, the candidate-set identity and the final workflow
+   revision separately. The backend read and SmartFlowSocial write use separate transactions.
+
+To roll back, pause affected finalizations and verify the state of outstanding dispatch requests
+before replacing the worker. Complete or recover those requests using a compatible worker. Remove
+the witness setting from SmartFlowSocial and restore the prior application and worker versions with
+the additive database schema retained. Disable the dedicated backend token when its consumers are
+drained. Check the recipient state before retrying any interrupted campaign. Leave completed
+campaigns and recorded winners unchanged.
 
 ## Configuration
 

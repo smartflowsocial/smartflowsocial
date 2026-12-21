@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const prismaMock = vi.hoisted(() => {
   const query = () => vi.fn<(...args: unknown[]) => Promise<unknown>>();
   return {
+    $transaction: vi.fn(),
     contest: {
       findFirst: query(),
       findMany: query(),
@@ -128,4 +129,32 @@ describe("contest actions data repository", () => {
       where: { id: "contest-1" },
     });
   });
+});
+
+it("protects the source on scheduled creation and launch and rolls back an invalid ID", async () => {
+  vi.stubEnv("NOSTRMASH_SCHEDULED_REFERENCE_CUSTODY", "true");
+  try {
+    const row = buildContest({
+      status: "SCHEDULED_LAUNCH",
+      sourceNoteId: "invalid",
+    });
+    prismaMock.contest.create.mockResolvedValue(row);
+    prismaMock.contest.update.mockResolvedValue(row);
+    prismaMock.$transaction.mockImplementation(
+      async (run: (tx: unknown) => Promise<unknown>) => run(prismaMock)
+    );
+    const source = asReturn<Prisma.ContestCreateInput>({
+      sourceNoteId: "invalid",
+      status: "SCHEDULED_LAUNCH",
+    });
+    await expect(createContest(source)).rejects.toThrow(
+      "Scheduled source custody"
+    );
+    await expect(updateContest(row.id, { status: "LIVE" })).rejects.toThrow(
+      "Scheduled source custody"
+    );
+    expect(prismaMock.$transaction).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });

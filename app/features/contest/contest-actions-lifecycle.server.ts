@@ -1,10 +1,15 @@
 /* eslint-disable no-restricted-imports, import/order, sonarjs/no-duplicate-string, @typescript-eslint/prefer-nullish-coalescing, @typescript-eslint/consistent-type-assertions -- Contest v1 domain scaffolding will be hardened in follow-up cleanup. */
+import { protectContestSources } from "~/features/posts/repositories/post-reference-custody.server";
 import { RelationshipEvidencePending } from "~/features/nostr/relationship-evidence.server";
 import { resolveFinalizationCollection } from "~/features/payments/campaign-finalization-charge";
 import { getUserSubscription } from "~/features/payments/data";
 import { getPlanDisplayName, getUserPlanType } from "~/features/payments/types";
 import type { UserSubscription } from "~/features/payments/types";
 import { prisma } from "~/lib/prisma.server";
+import {
+  financialCustody,
+  protectFinancialNotes,
+} from "~/lib/nostrmash-financial-custody.server";
 
 import type { Prisma } from "./data/contest-prisma-types.server";
 import { quoteContestFinalization } from "./contest-finalization-fee.server";
@@ -100,6 +105,20 @@ export async function freezeContestAtDeadline(
   };
 
   await prisma.$transaction(async (tx) => {
+    await protectContestSources(tx, [
+      sourceNote,
+      ...entries.map((row) => row.entryEventId),
+    ]);
+    const custody = financialCustody();
+    if (custody) {
+      const positive = winners.filter((_, idx) => rewardForRank(idx + 1) > 0);
+      if (positive.length) {
+        await protectFinancialNotes(tx, custody, [
+          sourceNote,
+          ...positive.map((winner) => winner.entryEventId),
+        ]);
+      }
+    }
     const snapshot = await tx.contestSnapshot.create({
       data: {
         contestId,

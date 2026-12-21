@@ -243,7 +243,7 @@ export async function loader({ request, url }: LoaderFunctionArgs) {
   }
   if (view === "followers") {
     const [followerTrends] = await Promise.all([
-      loadFollowerTrends(userId, account.timezone, search, now),
+      loadFollowerTrends(userId, account.timezone, search, now, account.pubkey),
       scheduleWeeklyAnalytics(userId, account, now),
     ]);
     return { ...paidViews, followerTrends };

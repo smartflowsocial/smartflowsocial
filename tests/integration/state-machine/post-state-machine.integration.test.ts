@@ -24,6 +24,25 @@ vi.mock("~/infra/publishers/nostr-publisher.server", () => ({
   })),
 }));
 
+const { creatorHistoryCustodyEnabled, protectCreatorHistorySources } =
+  vi.hoisted(() => ({
+    creatorHistoryCustodyEnabled: vi.fn(),
+    protectCreatorHistorySources: vi.fn(),
+  }));
+vi.mock("~/features/analytics/data/checkpoint-custody.server", () => ({
+  creatorHistoryCustodyEnabled,
+  protectCreatorHistorySources,
+}));
+
+const reserveUserReferences = vi.hoisted(() => vi.fn());
+vi.mock("~/lib/nostrmash-user-custody.server", () => ({
+  configuredUserReferenceCustody: () => ({
+    pool: { query: reserveUserReferences },
+    generation: "1",
+    digest: "a".repeat(64),
+  }),
+}));
+
 import { setupTestDatabase } from "../../database/test-db";
 import { createValidSignedEvent } from "../../utils/test-helpers";
 
@@ -49,6 +68,7 @@ describe.skipIf(!TEST_DATABASE_URL || SHOULD_SKIP_DB_TESTS)(
 
     beforeEach(async () => {
       vi.clearAllMocks();
+      creatorHistoryCustodyEnabled.mockReturnValue(false);
       mockPublish.mockResolvedValue({ results: [] });
       // Create a test user with unique identifier to avoid race conditions
       const uniqueId = `${Date.now()}-${Math.random()}`;
@@ -76,6 +96,7 @@ describe.skipIf(!TEST_DATABASE_URL || SHOULD_SKIP_DB_TESTS)(
     });
 
     afterEach(async () => {
+      vi.unstubAllEnvs();
       // Clean up test data - handle errors gracefully
       try {
         await prisma.postStateTransition.deleteMany({
@@ -101,6 +122,116 @@ describe.skipIf(!TEST_DATABASE_URL || SHOULD_SKIP_DB_TESTS)(
     });
 
     describe("transition", () => {
+      it("rolls back a retry transition when signed source custody refuses", async () => {
+        vi.stubEnv("NOSTRMASH_SCHEDULED_REFERENCE_CUSTODY", "true");
+        const event = createValidSignedEvent({
+          kind: 1,
+          content: "Published source",
+        });
+        const source = await prisma.post.create({
+          data: {
+            userId,
+            content: event.content,
+            fileUrl: [],
+            tags: [],
+            postType: "TEXT",
+            currentState: "PUBLISHED",
+            publishedAt: new Date(),
+            nostrEventId: event.id,
+            signedEvent: event,
+          },
+        });
+        const quote = await prisma.post.create({
+          data: {
+            userId,
+            content: "Retryable quote",
+            fileUrl: [],
+            tags: [],
+            postType: "TEXT",
+            currentState: "FAILED",
+            quoteOfPostId: source.id,
+          },
+        });
+        const retry = () =>
+          stateMachine.transition(quote.id, userId, "SCHEDULED", "retry");
+        reserveUserReferences.mockResolvedValueOnce({
+          rows: [{ receipt: null }],
+        });
+        await expect(retry()).rejects.toThrow("reservation was refused");
+        expect(await stateMachine.getCurrentState(quote.id)).toBe("FAILED");
+        expect(
+          await prisma.postStateTransition.count({
+            where: { postId: quote.id },
+          })
+        ).toBe(0);
+        reserveUserReferences.mockResolvedValueOnce({
+          rows: [{ receipt: "1" }],
+        });
+        await retry();
+        expect(await stateMachine.getCurrentState(quote.id)).toBe("SCHEDULED");
+        expect(reserveUserReferences.mock.calls.at(-1)?.[1]).toEqual([
+          "1",
+          "a".repeat(64),
+          [expect.any(Buffer)],
+          [event.id],
+        ]);
+      });
+
+      it.runIf(process.env["VERIFY_QUEUE_CUSTODY_TRIGGER"] === "true")(
+        "rolls back the migrated queue publication when custody refuses",
+        async () => {
+          const event = createValidSignedEvent({
+            kind: 1,
+            content: "queue custody",
+          });
+          const { post } = await new CreatePostUseCase().execute({
+            userId,
+            content: event.content,
+            fileUrl: [],
+            postType: "TEXT",
+            isRecyclable: false,
+          });
+          await stateMachine.transition(
+            post.id,
+            userId,
+            "PUBLISHING",
+            "started"
+          );
+          creatorHistoryCustodyEnabled.mockReturnValue(true);
+          protectCreatorHistorySources.mockRejectedValueOnce(
+            new Error("custody refused")
+          );
+
+          const finishPublication = () =>
+            stateMachine.transition(post.id, userId, "PUBLISHED", "sent", {
+              additionalPostData: {
+                nostrEventId: event.id,
+                publishedAt: new Date(),
+              },
+            });
+          await expect(finishPublication()).rejects.toThrow("custody refused");
+          const where = { userId_eventId: { userId, eventId: event.id } };
+          expect(
+            await prisma.analyticsQueuePublication.findUnique({ where })
+          ).toBeNull();
+          expect(await stateMachine.getCurrentState(post.id)).toBe(
+            "PUBLISHING"
+          );
+
+          await finishPublication();
+          expect(
+            await prisma.analyticsQueuePublication.findUnique({ where })
+          ).toMatchObject({
+            eventId: event.id,
+            kind: 1,
+          });
+          expect(protectCreatorHistorySources).toHaveBeenLastCalledWith(
+            expect.anything(),
+            [event.id]
+          );
+        }
+      );
+
       it("should transition a post from DRAFT to SCHEDULED", async () => {
         // Create a draft post
         const createUseCase = new CreatePostUseCase();
