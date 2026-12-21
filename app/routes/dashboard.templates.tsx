@@ -17,14 +17,12 @@ import { withCSRFProtection } from "~/lib/csrf.server";
 import { DeferredRouteLoaderProvider } from "~/lib/remix/deferred-route-loader-context";
 import type { TemplatesLoaderData } from "~/lib/validation/schemas/loader-responses.schemas";
 
-import { loadTemplatesValidated } from "./dashboard.templates.loader.server";
+import { loadTemplatesRouteData } from "./dashboard.templates.loader.server";
 
 export async function loader({ request }: LoaderFunctionArgs) {
   const userId = await requireUserId(request);
 
-  return {
-    templates: loadTemplatesValidated(userId),
-  };
+  return loadTemplatesRouteData(userId);
 }
 
 export const action = withCSRFProtection(

@@ -9,7 +9,7 @@ import type { LongFormPostType as _LongFormPostType } from "~/features/posts/ser
 import { DeferredRouteLoaderProvider } from "~/lib/remix/deferred-route-loader-context";
 import type { PublishedPostsLoaderData } from "~/lib/validation/schemas/loader-responses.schemas";
 
-import { loadPublishedData } from "./dashboard.published.loader.server";
+import { loadPublishedRouteData } from "./dashboard.published.loader.server";
 
 export { publishedPostsAction as action } from "~/features/posts/published.action.server";
 
@@ -17,9 +17,7 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
   try {
     const p = params as { queueType?: string };
 
-    return {
-      published: loadPublishedData(request, p),
-    };
+    return await loadPublishedRouteData(request, p);
   } catch (error) {
     if (error instanceof Response) {
       return error;

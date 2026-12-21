@@ -18,6 +18,7 @@ import type { AdminOperationsPageDTO } from "~/features/admin/repositories/admin
 import { requireUser } from "~/features/auth/auth.server";
 import { isReferralAdmin } from "~/features/referral/referral-admin.server";
 import { DeferredRouteLoaderProvider } from "~/lib/remix/deferred-route-loader-context";
+import { streamLoaderData } from "~/lib/remix/stream-loader-data.server";
 
 export async function loader({ request, url }: LoaderFunctionArgs) {
   const user = await requireUser(request);
@@ -30,7 +31,7 @@ export async function loader({ request, url }: LoaderFunctionArgs) {
   );
 
   return {
-    operations: getAdminOperationsPageData(preset),
+    operations: streamLoaderData(getAdminOperationsPageData(preset)),
   };
 }
 

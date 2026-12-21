@@ -4,6 +4,7 @@ import { requireUserId } from "~/features/auth/auth.server";
 import { requireAnySubscription } from "~/features/payments";
 import { loadDraftsData } from "~/features/posts/server/drafts";
 import { appUrlFromRequest } from "~/lib/app-url";
+import { streamLoaderData } from "~/lib/remix/stream-loader-data.server";
 import { validateLoaderResponse } from "~/lib/validation/loader-responses.server";
 import {
   draftsLoaderDataSchema,
@@ -14,8 +15,23 @@ export async function loadDraftsValidated(
   request: Request,
   params: LoaderFunctionArgs["params"]
 ): Promise<DraftsLoaderData> {
+  return (await loadDraftsRouteData(request, params)).drafts;
+}
+
+export async function loadDraftsRouteData(
+  request: Request,
+  params: LoaderFunctionArgs["params"]
+) {
   const userId = await requireUserId(request);
   await requireAnySubscription(userId);
+  return { drafts: streamLoaderData(readDraftsData(userId, request, params)) };
+}
+
+async function readDraftsData(
+  userId: string,
+  request: Request,
+  params: LoaderFunctionArgs["params"]
+): Promise<DraftsLoaderData> {
   const url = appUrlFromRequest(request);
 
   const queueType =

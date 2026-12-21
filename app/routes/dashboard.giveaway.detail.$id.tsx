@@ -57,16 +57,9 @@ import {
   DeferredRouteLoaderProvider,
   useDeferredRouteLoaderData,
 } from "~/lib/remix/deferred-route-loader-context";
+import { streamLoaderData } from "~/lib/remix/stream-loader-data.server";
 
-async function loadGiveawayDetailData({ request, params }: LoaderFunctionArgs) {
-  const userId = await requireUserId(request);
-  await requireAnySubscription(userId);
-
-  const id = params["id"];
-  if (!id) {
-    throw new Response("Not found", { status: 404 });
-  }
-
+async function loadGiveawayDetailData(userId: string, id: string) {
   const [giveaway, subscriptionData, nwc, nwcUsable] = await Promise.all([
     getGiveawayById(id, userId),
     getSubscriptionData(userId),
@@ -276,9 +269,17 @@ async function loadGiveawayDetailData({ request, params }: LoaderFunctionArgs) {
   };
 }
 
-export async function loader(args: LoaderFunctionArgs) {
+export async function loader({ request, params }: LoaderFunctionArgs) {
+  const userId = await requireUserId(request);
+  await requireAnySubscription(userId);
+
+  const id = params["id"];
+  if (!id) {
+    throw new Response("Not found", { status: 404 });
+  }
+
   return {
-    giveawayDetail: loadGiveawayDetailData(args),
+    giveawayDetail: streamLoaderData(loadGiveawayDetailData(userId, id)),
   };
 }
 
