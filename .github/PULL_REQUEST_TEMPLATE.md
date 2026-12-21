@@ -1,3 +1,5 @@
+<!-- Target develop for all changes. The canonical develop → main PR is reserved for release promotion. -->
+
 ## Summary
 
 What changed, and why.

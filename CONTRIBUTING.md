@@ -453,17 +453,14 @@ All features have `index.ts` files that export their public API:
 
 ## Branching Strategy
 
-We follow a structured branching model to ensure a smooth workflow:
+Start changes from the current canonical `develop`. Open a PR into `develop` for features, fixes,
+dependencies, security updates, and documentation. Required CI and resolved review conversations
+gate the merge. Coolify deploys `develop` to staging.
 
-1. **`main`**: Production-ready code. Only merge into `main` when a feature or release is fully
-   tested and approved.
-2. **`development`**: Integrate all ongoing work here before merging to `main`.
-3. **Feature Branches**: Create a new branch for each feature, bug fix, or enhancement.
-   - Naming convention: `feature/feature-name`, `bugfix/bug-description`, or
-     `enhancement/description`.
-   ```bash
-   git checkout -b feature/scheduled-posting
-   ```
+`main` is the public default branch and production release history. The only release PR is canonical
+`develop` into `main`. Use a merge commit to preserve ancestry. Releases require successful
+qualification of the exact staging revision and project-owner acceptance. See the
+[release workflow](docs/releases/release-validation.md).
 
 ---
 
@@ -513,27 +510,23 @@ for test status.
 Before starting a PR, make sure your branch is up-to-date:
 
 ```bash
-git checkout development
-git pull upstream development
+git fetch upstream develop
+git switch -c feature/scheduled-posting upstream/develop
 ```
 
 ### 2. **Create a Pull Request**
 
-- Push your feature branch to your forked repository
-- Open a PR from your branch into `development`
+- Push your feature branch to your fork or the canonical repository.
+- Open a PR into the canonical repository's `develop` branch.
 - Fill out the PR template, linking relevant issues and describing changes
 - Include screenshots for UI changes
 
 ### 3. **Review Process**
 
-- Assign the PR to a reviewer (e.g., Ray or the project founder)
-- Address any requested changes promptly and update the PR
-- Ensure all CI checks pass
-
-### 4. **Merge**
-
-Once approved, your PR will be merged into `development`. The team may periodically merge
-`development` into `main` for production releases.
+- Address requested changes and resolve review conversations.
+- Keep the PR current with `develop` and pass the required GitHub Actions checks.
+- Request human review when the change warrants it. Routine integration PRs can merge with passing
+  checks and resolved conversations.
 
 ---
 
