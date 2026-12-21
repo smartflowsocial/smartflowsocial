@@ -10,8 +10,8 @@ on:
         required: true
         type: string
       owner_approval:
-        description: Type approve-release to accept the exact evidence entered here.
-        required: true
+        description: Type approve-release for promotion. Leave empty for isolated validation.
+        required: false
         type: string
       promotion_pr:
         description: Canonical develop to main PR number. Leave empty for validation only.
@@ -36,20 +36,19 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Checkout the candidate commit
-        uses: actions/checkout@v7
+      - name: Checkout the selected qualification policy
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ inputs.candidate_sha }}
-          fetch-depth: 1
+          ref: ${{ github.sha }}
+          persist-credentials: false
 
-      - name: Require successful checks for these commits
+      - name: Require successful checks for the candidate
         env:
           CANDIDATE_SHA: ${{ inputs.candidate_sha }}
           PUBLISHER_MODE: internal
-          OWNER_APPROVAL: ${{ inputs.owner_approval }}
           APP_REPOSITORY: ${{ github.repository }}
           GITHUB_TOKEN: ${{ github.token }}
-        run: node scripts/require-release-checks.mjs --expect-head
+        run: node scripts/require-release-checks.mjs --qualify-only
 
   production-csp:
     name: Production CSP smoke
@@ -94,6 +93,7 @@ jobs:
         with:
           ref: ${{ inputs.candidate_sha }}
           fetch-depth: 1
+          persist-credentials: false
 
       - name: Confirm the checkout is the candidate
         run: |
@@ -173,6 +173,7 @@ jobs:
         with:
           ref: ${{ inputs.candidate_sha }}
           fetch-depth: 1
+          persist-credentials: false
 
       - name: Confirm the checkout is the candidate
         run: |

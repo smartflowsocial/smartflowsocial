@@ -17,7 +17,7 @@ conflicts before staging qualification. The release PR uses a merge commit.
 3. The project owner dispatches **Release validation** on the protected `release-policy-v1` branch.
    Enter the full `candidate_sha`, `promotion_pr`, observed `staging_image_id`, and
    `approve-release` as `owner_approval`. This authorizes promotion if the remaining checks pass.
-   Anyone running isolated validation leaves `promotion_pr` empty.
+   Isolated validation leaves `promotion_pr` and `owner_approval` empty.
 4. The workflow qualifies clean-room acceptance, production CSP in Cypress, and Self-host Compose.
    It verifies the current PR identity, successful push jobs on the staging candidate, live staging
    health and the GitHub merge tree. A new `develop` revision or a rerun invalidates the dispatch.
