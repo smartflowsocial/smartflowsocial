@@ -21,13 +21,14 @@ const input = {
   candidate,
   actorId: "34356024",
   attempt: "1",
-  ref: "refs/heads/release-policy-v1",
+  ref: "refs/heads/release-policy-v3",
   approval: "approve-release",
   image: `sha256:${"f".repeat(64)}`,
 };
 
 function fixture() {
   const pull = {
+    node_id: "pull-request-fixture",
     number: 18,
     state: "open",
     draft: false,
@@ -82,6 +83,7 @@ test("only the current canonical PR and its exact test merge tree qualify", asyn
     base,
     synthetic,
     tree,
+    nodeId: "pull-request-fixture",
   });
   for (const change of [
     ({ pull }) => {

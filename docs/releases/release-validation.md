@@ -14,15 +14,16 @@ conflicts before staging qualification. The release PR uses a merge commit.
    synthetic browser results.
 2. Keep the versioned-audience and Social Graph Integrity settings within their separate activation
    decisions. Review the migration plan and identify the qualified production rollback image.
-3. The project owner dispatches **Release validation** on the protected `release-policy-v1` branch.
+3. The project owner dispatches **Release validation** on the protected `release-policy-v3` branch.
    Enter the full `candidate_sha`, `promotion_pr`, observed `staging_image_id`, and
    `approve-release` as `owner_approval`. This authorizes promotion if the remaining checks pass.
    Isolated validation leaves `promotion_pr` and `owner_approval` empty.
 4. The workflow qualifies clean-room acceptance, production CSP in Cypress, and Self-host Compose.
    It verifies the current PR identity, successful push jobs on the staging candidate, live staging
    health and the GitHub merge tree. A new `develop` revision or a rerun invalidates the dispatch.
-   When qualified, only the repository release App can record the trusted promotion check and merge
-   the accepted SHA.
+   When qualified, only the repository release App records the trusted promotion check on the PR
+   head and GitHub test merge commit. The App merges the accepted SHA through GitHub’s PR API. Its
+   PR-only access blocks direct ref updates.
 
 ## Trust boundary and operation
 
@@ -41,8 +42,8 @@ Coolify currently builds the staging and production Dockerfile deployments separ
 attests the staging Docker image ID, while the gate checks a fresh live staging revision and an
 identical production merge tree. The Docker IDs are local to the deployment server. Configure
 digest-based registry promotion and a trusted running-image observation before claiming that
-production runs the same immutable artifact. Keep production webhook deployment disabled during gate
-bootstrap. Activate production push deployment only after verifying the trusted check and the
-application source, branch, and preview settings in Coolify.
+production runs the same immutable artifact. On the production Coolify application use
+deploy-on-push for canonical `main` and keep PR previews disabled. The rollback runbook covers
+pausing and restoring the trigger during incident recovery.
 
 See the [deployment guide](../guides/deployment.md) for rollback.

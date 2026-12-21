@@ -5,7 +5,7 @@ import { OWNER_APPROVAL_PHRASE, SHA_RE } from "./release-checks.mjs";
 const repository = "smartflowsocial/smartflowsocial";
 const repositoryId = 1459061963;
 const ownerId = "34356024";
-const policyRef = "refs/heads/release-policy-v1";
+const policyRef = "refs/heads/release-policy-v3";
 const stagingOrigin = "https://staging.smartflow.social";
 const context = "Production promotion / qualified develop";
 const imageId = /^sha256:[0-9a-f]{64}$/;
@@ -99,7 +99,8 @@ export async function inspectCandidate(get, { pr, candidate }) {
       mergeCommit.tree.sha === headCommit.tree.sha,
     "The test merge must have the current main/develop parents and the qualified develop tree"
   );
-  return { base, synthetic, tree: headCommit.tree.sha };
+  requireEvidence(pull.node_id, "GitHub did not return the release PR node ID");
+  return { base, synthetic, tree: headCommit.tree.sha, nodeId: pull.node_id };
 }
 
 export async function requireSuccessfulPushJobs(get, candidate) {
@@ -179,28 +180,79 @@ export async function requireLiveStaging(candidate, request = fetch) {
   );
 }
 
-async function github(path, token, body, method = "POST") {
+export async function github(path, token, body, method = "POST") {
   requireEvidence(token, "A GitHub token is required");
-  const response = await fetch(
-    `https://api.github.com/repos/${repository}${path}`,
-    {
-      method: body === undefined ? "GET" : method,
-      headers: {
-        Authorization: `Bearer ${token}`,
-        Accept: "application/vnd.github+json",
-        "Content-Type": "application/json",
-        "X-GitHub-Api-Version": "2022-11-28",
-      },
-      redirect: "error",
-      signal: AbortSignal.timeout(30_000),
-      body: body === undefined ? undefined : JSON.stringify(body),
-    }
-  );
-  requireEvidence(
-    response.ok,
-    `GitHub rejected ${path} (HTTP ${response.status})`
-  );
+  const url =
+    path === "/graphql"
+      ? "https://api.github.com/graphql"
+      : `https://api.github.com/repos/${repository}${path}`;
+  const response = await fetch(url, {
+    method: body === undefined ? "GET" : method,
+    headers: {
+      Authorization: `Bearer ${token}`,
+      Accept: "application/vnd.github+json",
+      "Content-Type": "application/json",
+      "X-GitHub-Api-Version": "2022-11-28",
+    },
+    redirect: "error",
+    signal: AbortSignal.timeout(30_000),
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    const detail =
+      typeof body?.message === "string"
+        ? `: ${body.message.slice(0, 400)}`
+        : "";
+    const error = new Error(
+      `GitHub rejected ${path} (HTTP ${response.status})${detail}`
+    );
+    error.status = response.status;
+    throw error;
+  }
   return response.status === 204 ? undefined : response.json();
+}
+
+export async function mergeExactPullRequest({ pr, nodeId, candidate, token }) {
+  try {
+    const result = await github(
+      `/pulls/${pr}/merge`,
+      token,
+      { sha: candidate, merge_method: "merge" },
+      "PUT"
+    );
+    requireEvidence(result.merged, "GitHub declined the checked merge");
+    return { sha: result.sha, api: "REST" };
+  } catch (error) {
+    if (error.status !== 405) throw error;
+    console.log(
+      "The REST merge was rejected. Trying GitHub's GraphQL merge operation with the same expected head."
+    );
+    const result = await github("/graphql", token, {
+      query: `mutation MergeExactPullRequest($input: MergePullRequestInput!) {
+        mergePullRequest(input: $input) {
+          pullRequest { id merged mergeCommit { oid } }
+        }
+      }`,
+      variables: {
+        input: {
+          pullRequestId: nodeId,
+          expectedHeadOid: candidate,
+          mergeMethod: "MERGE",
+        },
+      },
+    });
+    const pull = result.data?.mergePullRequest?.pullRequest;
+    const issue = result.errors?.[0]?.message;
+    requireEvidence(
+      !issue &&
+        pull?.id === nodeId &&
+        pull.merged &&
+        SHA_RE.test(pull.mergeCommit?.oid ?? ""),
+      `GitHub declined the checked GraphQL merge${issue ? `: ${issue.slice(0, 400)}` : ""}`
+    );
+    return { sha: pull.mergeCommit.oid, api: "GraphQL" };
+  }
 }
 
 async function main() {
@@ -239,49 +291,62 @@ async function main() {
     `PR #${input.pr}\n\nDevelop: ${input.candidate}\n\nMain: ${accepted.base}\n\n` +
     `Tree: ${accepted.tree}\n\nStaging Docker image ID attested by owner: ${input.image}`;
   const token = process.env.RELEASE_APP_TOKEN;
-  const check = await github("/check-runs", token, {
-    name: context,
-    head_sha: accepted.synthetic,
-    status: "completed",
-    conclusion: "success",
-    external_id: `${input.pr}/${accepted.base}/${input.candidate}/${input.image}`,
-    details_url: `https://github.com/${repository}/actions/runs/${process.env.GITHUB_RUN_ID}`,
-    output: {
-      title: "Owner accepted the qualified staging revision",
-      summary: record,
-    },
-  });
+  const checks = [];
+  const externalId = `${input.pr}/${accepted.base}/${input.candidate}/${input.image}`;
   try {
+    // GitHub evaluates required checks on either the PR head or its test merge.
+    for (const sha of [input.candidate, accepted.synthetic]) {
+      const check = await github("/check-runs", token, {
+        name: context,
+        head_sha: sha,
+        status: "completed",
+        conclusion: "success",
+        external_id: externalId,
+        details_url: `https://github.com/${repository}/actions/runs/${process.env.GITHUB_RUN_ID}`,
+        output: {
+          title: "Owner accepted the qualified staging revision",
+          summary: record,
+        },
+      });
+      checks.push(check);
+      requireEvidence(
+        check.head_sha === sha &&
+          check.app?.slug === "smartflowsocial-release-gate",
+        "GitHub did not record the promotion check from the expected App and revision"
+      );
+    }
     await requireLiveStaging(input.candidate);
     const latest = await inspectCandidate(get, input);
     requireEvidence(
       latest.synthetic === accepted.synthetic,
       "The tested PR merge commit changed before merge"
     );
-    const result = await github(
-      `/pulls/${input.pr}/merge`,
+    const result = await mergeExactPullRequest({
+      pr: input.pr,
+      nodeId: latest.nodeId,
+      candidate: input.candidate,
       token,
-      {
-        sha: input.candidate,
-        merge_method: "merge",
-      },
-      "PUT"
+    });
+    console.log(
+      `Merged qualified PR #${input.pr} as ${result.sha} via ${result.api}`
     );
-    requireEvidence(
-      result.merged,
-      "GitHub declined the checked production merge"
-    );
-    console.log(`Merged qualified PR #${input.pr} as ${result.sha}`);
   } catch (error) {
-    await github(
-      `/check-runs/${check.id}`,
-      token,
-      {
-        conclusion: "failure",
-        output: { title: "Promotion aborted", summary: record },
-      },
-      "PATCH"
+    const revocations = await Promise.allSettled(
+      checks.map((check) =>
+        github(
+          `/check-runs/${check.id}`,
+          token,
+          {
+            conclusion: "failure",
+            output: { title: "Promotion aborted", summary: record },
+          },
+          "PATCH"
+        )
+      )
     );
+    if (revocations.some(({ status }) => status === "rejected")) {
+      console.error("At least one promotion check could not be revoked");
+    }
     throw error;
   }
 }
