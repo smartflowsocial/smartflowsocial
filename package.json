@@ -249,7 +249,7 @@
     "lint-staged": "^17.6.1",
     "npm-run-all2": "^9.0.4",
     "openapi-typescript": "7.13.0",
-    "postcss": "^8.5.34",
+    "postcss": "^8.5.35",
     "postcss-nesting": "^14.0.3",
     "prettier": "3.10.1",
     "prettier-plugin-tailwindcss": "^0.8.1",
@@ -257,7 +257,7 @@
     "tailwindcss": "^4.3.5",
     "tsx": "^4.21.0",
     "typescript": "npm:@typescript/typescript6@6.0.2",
-    "vite": "^8.4.2",
+    "vite": "^8.4.4",
     "vite-tsconfig-paths": "^6.0.3",
     "vitest": "^5.1.2",
     "yaml": "2.9.1"
