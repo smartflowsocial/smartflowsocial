@@ -250,7 +250,6 @@ export function GlobalSearchBar({ className = "" }: GlobalSearchBarProps) {
               onChange={handleInputChange}
               onFocus={handleInputFocus}
               placeholder="Inspect a Nostr note, profile, or URL"
-              aria-label="Inspect a Nostr note, profile, or URL"
               title="Paste a Nostr note, profile, or URL  -  ⌘K to focus"
               className={cn(
                 "focus-ring border-border bg-surface text-text placeholder:text-text-tertiary focus:border-brand block h-full w-full min-w-0 appearance-none rounded-lg border py-0 pl-[32px] text-sm sm:pl-10",

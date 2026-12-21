@@ -487,7 +487,6 @@ interface LongFormDetailsModalProps {
   userTimezone?: string;
   userTimeFormat?: "12h" | "24h";
   onDeleted?: (postId: string) => void;
-  onRequestDelete?: (postId: string) => void;
   stats?: {
     likes: number;
     replies: number;
@@ -509,7 +508,6 @@ export default function LongFormDetailsModal({
   userTimezone = "UTC",
   userTimeFormat = "12h",
   onDeleted,
-  onRequestDelete,
   stats,
   showStats = false,
 }: LongFormDetailsModalProps) {
@@ -522,10 +520,6 @@ export default function LongFormDetailsModal({
 
   const handleDelete = useCallback(() => {
     const postId = post.id;
-    if (onRequestDelete) {
-      onRequestDelete(postId);
-      return;
-    }
     setIsDeleting(true);
     optimisticallyRemovePostIdsFromViews(queryClient, [postId]);
     onDeleted?.(postId);
@@ -553,7 +547,7 @@ export default function LongFormDetailsModal({
         invalidateDependentCaches(queryClient);
       }
     })();
-  }, [post.id, queryClient, onDeleted, onClose, onRequestDelete]);
+  }, [post.id, queryClient, onDeleted, onClose]);
 
   const eventId =
     type === "published" ? getLongFormPublishedEventId(post) : null;

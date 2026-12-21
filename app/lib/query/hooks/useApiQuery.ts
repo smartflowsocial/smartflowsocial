@@ -22,8 +22,8 @@ export function useApiQuery<TData = unknown>(
 
   return useQuery<TData>({
     queryKey,
-    queryFn: async ({ signal }) => {
-      const response = await fetch(endpoint, { signal });
+    queryFn: async () => {
+      const response = await fetch(endpoint);
       if (!response.ok) {
         throw new Error(`API request failed: ${response.statusText}`);
       }
@@ -85,21 +85,20 @@ export async function getUploadProvider(options?: {
   if (_uploadProviderPromise) {
     return _uploadProviderPromise;
   }
-  const pending = fetchUploadProvider();
-  _uploadProviderPromise = pending;
-  try {
-    const result = await pending;
-    if (_uploadProviderPromise === pending) _uploadProviderCache = result;
-    return result;
-  } finally {
-    if (_uploadProviderPromise === pending) _uploadProviderPromise = null;
-  }
-}
-
-async function fetchUploadProvider(): Promise<UploadProviderData> {
-  const response = await fetch("/api/user-upload-provider");
-  if (!response.ok) throw new Error("Failed to get upload provider");
-  return response.json() as Promise<UploadProviderData>;
+  _uploadProviderPromise = (async () => {
+    try {
+      const response = await fetch("/api/user-upload-provider");
+      if (!response.ok) {
+        throw new Error("Failed to get upload provider");
+      }
+      const result = (await response.json()) as UploadProviderData;
+      _uploadProviderCache = result;
+      return result;
+    } finally {
+      _uploadProviderPromise = null;
+    }
+  })();
+  return _uploadProviderPromise;
 }
 
 /**

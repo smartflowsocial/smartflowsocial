@@ -23,12 +23,10 @@ export const postStatsKeys = {
  * Fetch stats from API route
  */
 async function fetchPostStats(
-  eventIds: string[],
-  signal: AbortSignal
+  eventIds: string[]
 ): Promise<Record<string, PostStats>> {
   const response = await fetch("/api/post-stats", {
     method: "POST",
-    signal,
     headers: {
       "Content-Type": "application/json",
     },
@@ -107,7 +105,7 @@ export function usePostStatsQuery(
 
   const query = useQuery({
     queryKey: postStatsKeys.list(eventIds),
-    queryFn: ({ signal }) => fetchPostStats(eventIds, signal),
+    queryFn: () => fetchPostStats(eventIds),
     enabled,
     staleTime: 30 * 1000, // 30 seconds - stats are fresh for 30 seconds
     gcTime: 5 * 60 * 1000, // 5 minutes - keep in cache for 5 minutes

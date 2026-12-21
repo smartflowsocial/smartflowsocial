@@ -66,6 +66,7 @@ function getFlowDisplayTime(item: CombinedContent): Date {
 export interface FlowCardProps {
   item: CombinedContent;
   onClick: () => void;
+  "aria-label"?: string;
   /** When true, shows a small "Last post" marker (last posted item before upcoming) */
   isLastPosted?: boolean;
   /** When true, this is the single next scheduled card; shows subtle glow (speed from minutesUntil) */
@@ -160,6 +161,18 @@ function formatPostKindSecondaryLabel(item: CombinedContent): string | null {
   return item.postKind.charAt(0) + item.postKind.slice(1).toLowerCase();
 }
 
+function getFlowCardKindLabels(
+  item: CombinedContent,
+  followUpChip: string | null
+): { postKindLabel: string | null; kindForAria: string } {
+  const postKindLabel =
+    followUpChip != null ? null : formatPostKindSecondaryLabel(item);
+  const kindForAria =
+    followUpChip ??
+    (item.type === "longform" ? "Article" : (postKindLabel ?? "Post"));
+  return { postKindLabel, kindForAria };
+}
+
 function computeFlowCardTimeLabel(args: {
   isScheduled: boolean;
   displayAsScheduled: boolean;
@@ -222,6 +235,7 @@ function computeNextScheduledPresentation(args: {
 function FlowCardInner({
   item,
   onClick,
+  "aria-label": ariaLabel,
   isLastPosted = false,
   isNextScheduled = false,
   minutesUntil,
@@ -263,8 +277,10 @@ function FlowCardInner({
   const preview = getFlowPreview(item);
   const contentSummaryText = getContentSummaryText(item);
   const followUpChip = attachedFollowUpChipLabelFromCombinedContent(item);
-  const postKindLabel =
-    followUpChip === null ? formatPostKindSecondaryLabel(item) : null;
+  const { postKindLabel, kindForAria } = getFlowCardKindLabels(
+    item,
+    followUpChip
+  );
   const mediaUrls = getMediaPreviewUrls(item, 4);
   const hasMedia = mediaUrls.length > 0;
   const queueColor =
@@ -273,6 +289,7 @@ function FlowCardInner({
       : undefined;
   const queueName = item.queueType?.name ?? "";
   const statusLabel = displayAsScheduled ? "Scheduled" : getStatusLabel(item);
+  const defaultAriaLabel = `${kindForAria}: ${preview}, ${statusLabel} ${timeLabel}`;
 
   const { isNextScheduledAndFuture, glowStyle } =
     computeNextScheduledPresentation({
@@ -285,6 +302,9 @@ function FlowCardInner({
   // --queue-color: next-scheduled shadow pulse + subtle hover tint overlay (low mix).
   const shadowColor = queueColor ?? "hsl(var(--brand-strong) / 0.72)";
 
+  const isPublished = Boolean(item.publishedAt);
+  /** Past cards (published or the "Last posted" boundary) use reduced opacity; isLastPosted covers motion-fast when publishedAt may not have updated yet */
+  const isPastCard = isPublished || Boolean(isLastPosted);
   const nextCardClass = isNextScheduledAndFuture
     ? "border-transparent bg-surface shadow-none"
     : "border-transparent bg-surface-raised shadow-1 hover:shadow-2";
@@ -301,10 +321,11 @@ function FlowCardInner({
       type="button"
       onClick={onClick}
       tabIndex={tabIndex}
-      className={`focus-ring card-lift flow-card-queue-shadow group motion-base relative flex h-[200px] w-[280px] flex-shrink-0 flex-row rounded-lg border md:h-[var(--flow-card-h,232px)] md:w-[352px] ${nextCardClass}`}
+      className={`focus-ring card-lift flow-card-queue-shadow group motion-base relative flex h-[200px] w-[280px] flex-shrink-0 flex-row rounded-lg border md:h-[var(--flow-card-h,232px)] md:w-[352px] ${nextCardClass} ${isPastCard ? "opacity-70 hover:opacity-100 focus:opacity-100 active:opacity-100" : ""}`}
       style={{
         ["--queue-color" as string]: shadowColor,
       }}
+      aria-label={ariaLabel ?? defaultAriaLabel}
       title={`${preview}\n${statusLabel} ${timeLabel}`}
     >
       {/* Queue-tinted pulse on its own layer so the button can still take neutral hover elevation (box-shadow). */}

@@ -181,7 +181,7 @@ interface PublishedPostsTableProps {
   setSelectedPost: (post: PostData) => void;
   individualRepostFetcher: PostFetcher;
   deleteFetcher: PostFetcher;
-  bulkDeleteState: string;
+  bulkDeleteFetcher: PostFetcher;
   userTimezone?: string;
   userTimeFormat?: "12h" | "24h";
   onScheduleRepost?: (post: PostData) => void;
@@ -208,7 +208,7 @@ export default function PublishedPostsTable({
   setSelectedPost,
   individualRepostFetcher,
   deleteFetcher,
-  bulkDeleteState,
+  bulkDeleteFetcher,
   userTimezone,
   userTimeFormat = "12h",
   onScheduleRepost,
@@ -780,7 +780,7 @@ export default function PublishedPostsTable({
                                     <DropdownMenuItem
                                       disabled={
                                         deleteFetcher.state !== "idle" ||
-                                        bulkDeleteState !== "idle"
+                                        bulkDeleteFetcher.state !== "idle"
                                       }
                                       className="text-danger focus:text-danger"
                                       onSelect={() => {
@@ -807,7 +807,7 @@ export default function PublishedPostsTable({
                             <DropdownMenuItem
                               disabled={
                                 deleteFetcher.state !== "idle" ||
-                                bulkDeleteState !== "idle"
+                                bulkDeleteFetcher.state !== "idle"
                               }
                               className="text-danger focus:text-danger"
                               onSelect={() => {

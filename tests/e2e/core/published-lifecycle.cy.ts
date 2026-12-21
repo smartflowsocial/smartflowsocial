@@ -35,46 +35,22 @@ describe("Core: Published lifecycle", () => {
     });
   });
 
-  it("rejects an unbound delete and acknowledges the confirmed deletion", () => {
+  it("deletes posted row via published action endpoint", () => {
     const caption = `e2e-del-pub-${Date.now().toString().slice(-6)}`;
     seedPostedPost(caption).then((postId) => {
       cy.request({
         method: "POST",
-        url: "/api/dashboard/published",
+        url: "/dashboard/published",
         form: true,
-        failOnStatusCode: false,
-        body: { _action: "delete", postId },
+        body: {
+          _action: "delete",
+          postId,
+        },
       })
         .its("status")
-        .should("equal", 409);
+        .should("be.oneOf", [200, 302]);
 
-      cy.intercept("POST", "/api/dashboard/published").as(
-        "withinSessionDelete"
-      );
       cy.visitAndCheck("/dashboard/published");
-      cy.get('button[aria-label^="Account:"][data-state="closed"]').should(
-        "be.visible"
-      );
-      cy.contains("tr", caption)
-        .find('[role="checkbox"]')
-        .should("be.visible")
-        .focus();
-      cy.press(Cypress.Keyboard.Keys.SPACE);
-      cy.contains("tr", caption)
-        .find('[role="checkbox"]')
-        .should("have.attr", "aria-checked", "true");
-      cy.contains("button", /^Delete$/)
-        .filter(":visible")
-        .click();
-      cy.get('[role="alertdialog"]').within(() => {
-        cy.contains("button", "Delete selected posts").click();
-      });
-      cy.wait("@withinSessionDelete")
-        .its("response.body")
-        .should("deep.equal", {
-          success: true,
-          results: [{ id: postId, type: "post", outcome: "deleted" }],
-        });
       cy.contains(caption).should("not.exist");
     });
   });

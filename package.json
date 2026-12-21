@@ -100,8 +100,6 @@
     "validate": "pnpm format:check && pnpm lint:ci && pnpm typecheck",
     "clean": "rm -rf build .react-router node_modules/.cache coverage .tsbuildinfo",
     "lint:fix": "node scripts/fix-eslint-errors.cjs",
-    "generate:nostrmash-contract": "node scripts/generate-nostrmash-contract.mjs",
-    "check:nostrmash-contract": "node scripts/generate-nostrmash-contract.mjs --check",
     "generate-icons": "tsx scripts/generate-pwa-icons.ts",
     "db:reseed-and-backfill-free": "tsx scripts/reseed-and-backfill-free.ts",
     "db:reseed-and-backfill-free:with-seed": "tsx scripts/reseed-and-backfill-free.ts --seed"
@@ -248,7 +246,6 @@
     "jsdom": "^31.0.1",
     "lint-staged": "^17.6.1",
     "npm-run-all2": "^9.0.4",
-    "openapi-typescript": "7.13.0",
     "postcss": "^8.5.34",
     "postcss-nesting": "^14.0.3",
     "prettier": "3.10.1",
@@ -259,8 +256,7 @@
     "typescript": "npm:@typescript/typescript6@6.0.2",
     "vite": "^8.4.2",
     "vite-tsconfig-paths": "^6.0.3",
-    "vitest": "^5.1.2",
-    "yaml": "2.9.1"
+    "vitest": "^5.1.2"
   },
   "lint-staged": {
     "*.{ts,tsx}": [

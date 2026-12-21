@@ -1,14 +1,3 @@
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from "~/components/ui/alert-dialog";
 import { Button } from "~/components/ui/button";
 import { PublishingBatchSelectionBar } from "~/features/posts/components/publishing-suite";
 
@@ -144,19 +133,6 @@ export function ContentBulkActions({
 }: ContentBulkActionsProps) {
   if (selectedCount === 0) return null;
 
-  const deleteButton = (
-    <Button
-      type="button"
-      variant="outline"
-      size="default"
-      onClick={type === "published" ? undefined : onBulkDelete}
-      disabled={bulkDeleteState !== "idle"}
-      className="border-danger/40 text-danger hover:bg-danger/10 hover:text-danger"
-    >
-      {bulkDeleteState !== "idle" ? "Deleting..." : "Delete"}
-    </Button>
-  );
-
   return (
     <PublishingBatchSelectionBar
       selectedCount={selectedCount}
@@ -178,28 +154,16 @@ export function ContentBulkActions({
           repostFetcher={repostFetcher}
         />
       ) : null}
-      {type === "published" ? (
-        <AlertDialog>
-          <AlertDialogTrigger asChild>{deleteButton}</AlertDialogTrigger>
-          <AlertDialogContent>
-            <AlertDialogHeader>
-              <AlertDialogTitle>Delete selected posts?</AlertDialogTitle>
-              <AlertDialogDescription>
-                Remove the selected items from SmartFlowSocial. Copies already
-                seen by a relay may remain available.
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogCancel>Cancel</AlertDialogCancel>
-              <AlertDialogAction onClick={onBulkDelete}>
-                Delete selected posts
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
-      ) : (
-        deleteButton
-      )}
+      <Button
+        type="button"
+        variant="outline"
+        size="default"
+        onClick={onBulkDelete}
+        disabled={bulkDeleteState !== "idle"}
+        className="border-danger/40 text-danger hover:bg-danger/10 hover:text-danger"
+      >
+        {bulkDeleteState !== "idle" ? "Deleting..." : "Delete"}
+      </Button>
     </PublishingBatchSelectionBar>
   );
 }

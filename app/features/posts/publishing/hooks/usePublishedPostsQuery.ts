@@ -3,7 +3,7 @@
  * Provides caching, background refetching, and optimistic updates
  */
 
-import { useQuery, useMutation } from "@tanstack/react-query";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
 import {
   useFetcher,
@@ -19,7 +19,6 @@ import {
   fromLongFormPostDTOArray,
 } from "~/features/posts/dtos";
 import { invalidateDependentCaches } from "~/features/posts/hooks/useRefreshPostViews";
-import type { PublishedDeleteItem } from "~/features/posts/published-delete-result";
 import { getQueueAccentHex } from "~/features/posts/queue-colors";
 import type { PostStats } from "~/features/posts/stats.server";
 import type {
@@ -37,7 +36,6 @@ import { isRepostPost } from "~/features/posts/utils/content-helpers";
 import type { User as _User } from "~/features/user";
 import { useInfiniteRemixQuery } from "~/lib/query/hooks/useInfiniteRemixQuery";
 import { getNextPageParamFromPaginationTotals } from "~/lib/query/infinite-remix-pagination";
-import { useQueryScope } from "~/lib/query/QueryProvider";
 import { useDeferredRouteLoaderData } from "~/lib/remix/deferred-route-loader-context";
 import { safeValidateLoaderResponse } from "~/lib/validation/loader-responses";
 import {
@@ -48,7 +46,6 @@ import type { UserData } from "~/lib/validation/user-data";
 import { validateUserData } from "~/lib/validation/user-data";
 
 import { publishedPostsKeys } from "./published-posts-keys";
-import { requestPublishedDelete } from "./request-published-delete";
 import { prunePublishedPostsFromAllQueries } from "./usePublishedPostsCache";
 import {
   ACTION_BULK_DELETE,
@@ -735,55 +732,65 @@ export interface PublishedBulkDeleteMutationInput {
   /**
    * When the Published "all" tab is active, the server expects `bulkDeleteMixed` with typed rows.
    */
-  mixedItemData?: readonly PublishedDeleteItem[];
+  mixedItemData?: ReadonlyArray<{ id: string; type: "post" | "longform" }>;
 }
 
 /**
- * Apply acknowledged deletes without rolling back concurrent cache writes.
+ * Mutation hook for bulk delete with optimistic updates
  */
 export function useBulkDeletePostsMutation() {
-  const scope = useQueryScope();
-  const queryClient = scope.client;
+  const queryClient = useQueryClient();
   const [searchParams] = useSearchParams();
   const currentTab = searchParams.get("tab") ?? "all";
 
   return useMutation({
-    networkMode: "always",
     mutationFn: async (input: PublishedBulkDeleteMutationInput) => {
       const { postIds, mixedItemData } = input;
       if (postIds.length === 0) {
         throw new Error("No posts selected");
       }
 
-      const type = currentTab === "longform" ? "longform" : "post";
-      const items = mixedItemData ?? postIds.map((id) => ({ id, type }));
-      if (
-        items.length === 0 ||
-        postIds.some((id) => !items.some((item) => item.id === id))
-      ) {
-        throw new Error("Refresh the list before deleting selected posts.");
-      }
-
       const formData = new FormData();
-      if (mixedItemData) {
+      if (mixedItemData && mixedItemData.length > 0) {
         formData.append("_action", ACTION_BULK_DELETE_MIXED);
-        formData.append("itemData", JSON.stringify(items));
+        formData.append("itemData", JSON.stringify(mixedItemData));
+      } else if (currentTab === "longform") {
+        formData.append("_action", ACTION_BULK_DELETE_LONGFORM);
+        formData.append("postIds", JSON.stringify(postIds));
       } else {
-        formData.append(
-          "_action",
-          type === "post" ? ACTION_BULK_DELETE : ACTION_BULK_DELETE_LONGFORM
-        );
+        formData.append("_action", ACTION_BULK_DELETE);
         formData.append("postIds", JSON.stringify(postIds));
       }
 
-      return requestPublishedDelete(formData, scope, items);
+      const response = await fetch("/dashboard/published", {
+        method: "POST",
+        body: formData,
+        credentials: "same-origin",
+      });
+
+      if (!response.ok) {
+        throw new Error("Failed to delete posts");
+      }
+
+      return response.json() as Promise<unknown>;
     },
-    onSuccess: async (results) => {
+    onMutate: async (input) => {
+      const { postIds } = input;
       await queryClient.cancelQueries({ queryKey: publishedPostsKeys.all });
-      if (scope.signal.aborted) return;
-      const deleted = results.filter((item) => item.outcome === "deleted");
-      if (deleted.length > 0)
-        prunePublishedPostsFromAllQueries(queryClient, deleted);
+      const previousEntries = queryClient.getQueriesData({
+        queryKey: publishedPostsKeys.all,
+      });
+      prunePublishedPostsFromAllQueries(queryClient, postIds);
+      return { previousEntries };
+    },
+    onError: (_err, _variables, context) => {
+      if (context?.previousEntries) {
+        for (const [queryKey, data] of context.previousEntries) {
+          queryClient.setQueryData(queryKey, data);
+        }
+      }
+    },
+    onSettled: () => {
       void queryClient.invalidateQueries({
         queryKey: publishedPostsKeys.lists(),
       });

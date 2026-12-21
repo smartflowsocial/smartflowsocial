@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useState, useEffect, useMemo, useRef } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import {
   useFetcher,
   useNavigate,
@@ -28,8 +28,6 @@ import {
 } from "~/features/posts/utils/bulk-composer-data";
 import { nostrAdapter } from "~/lib/nostr-adapter.client";
 import { getNostrClientUrlsFromUser } from "~/lib/nostr-client-urls";
-import { useQueryScope } from "~/lib/query/QueryProvider";
-import { QUERY_SESSION_HEADER } from "~/lib/query/session-query-header";
 import { useOptionalUser } from "~/lib/remix-utils";
 import {
   addHours,
@@ -38,6 +36,13 @@ import {
 } from "~/lib/temporal";
 
 import {
+  parseBulkDeleteIds,
+  prunePublishedPostsFromAllQueries,
+} from "./usePublishedPostsCache";
+import {
+  ACTION_BULK_DELETE,
+  ACTION_BULK_DELETE_LONGFORM,
+  ACTION_BULK_DELETE_MIXED,
   ACTION_BULK_QUOTE,
   ACTION_BULK_REPOST,
   ACTION_BULK_SCHEDULED_REPOST,
@@ -91,25 +96,23 @@ export function usePublishedPosts({
     [rootUser]
   );
 
-  const queryScope = useQueryScope();
-  const legacyDeleteFetcher = useFetcher<{
-    success?: boolean;
-    error?: string;
-  }>();
-  const deleteFetcher = {
-    ...legacyDeleteFetcher,
-    submit: ((target, options) => {
-      if (
-        target instanceof FormData &&
-        queryScope.session &&
-        !queryScope.signal.aborted
-      ) {
-        target.set(QUERY_SESSION_HEADER, queryScope.session);
-      }
-      return legacyDeleteFetcher.submit(target, options);
-    }) as typeof legacyDeleteFetcher.submit,
-  };
-  const lastDeleteResult = useRef(legacyDeleteFetcher.data);
+  const deleteFetcher = useFetcher<{ success?: boolean; error?: string }>();
+  const bulkDeleteFetcher = useFetcher<{ success?: boolean; error?: string }>();
+  const previousDeleteStateRef = useRef(deleteFetcher.state);
+  const previousDeleteDataRef = useRef(deleteFetcher.data);
+  const previousBulkDeleteStateRef = useRef(bulkDeleteFetcher.state);
+  const previousBulkDeleteDataRef = useRef(bulkDeleteFetcher.data);
+  const lastDeleteSubmissionRef = useRef<{
+    action: "delete" | "deleteLongForm";
+    postId: string;
+  } | null>(null);
+  const lastBulkDeleteSubmissionRef = useRef<{
+    action:
+      | typeof ACTION_BULK_DELETE
+      | typeof ACTION_BULK_DELETE_LONGFORM
+      | typeof ACTION_BULK_DELETE_MIXED;
+    postIds: string[];
+  } | null>(null);
   const repostFetcher = useFetcher<{
     repostData?: PostData[];
     scheduledRepostData?: PostData[];
@@ -145,6 +148,22 @@ export function usePublishedPosts({
     } & FetcherErrorResponse
   >();
 
+  const optimisticallyRemovePublishedItems = useCallback(
+    (ids: string[]) => {
+      prunePublishedPostsFromAllQueries(queryClient, ids);
+    },
+    [queryClient]
+  );
+
+  const didFetcherMutationSucceed = useCallback(
+    (data: { success?: boolean; error?: string } | undefined): boolean => {
+      if (!data) return true;
+      if (typeof data.success === "boolean") return data.success;
+      return !data.error;
+    },
+    []
+  );
+
   const requestSort = (key: string) => {
     setSortConfig((current) => ({
       key,
@@ -170,6 +189,37 @@ export function usePublishedPosts({
       setSelectedPosts(new Set());
     } else {
       setSelectedPosts(new Set(filteredPosts.map((post) => post.id)));
+    }
+  };
+
+  const handleBulkDelete = () => {
+    if (selectedPosts.size === 0) return;
+
+    optimisticallyRemovePublishedItems(Array.from(selectedPosts));
+
+    // For All tab, we need to handle mixed content types
+    if (currentTab === "all") {
+      const selectedItems = allContent
+        .filter((item) => selectedPosts.has(item.id))
+        .map((item) => ({ id: item.id, type: item.type }));
+
+      const formData = new FormData();
+      formData.append("_action", ACTION_BULK_DELETE_MIXED);
+      formData.append("itemData", JSON.stringify(selectedItems));
+
+      void bulkDeleteFetcher.submit(formData, { method: "post" });
+    } else {
+      // For individual tabs, use the original handlers
+      const formData = new FormData();
+      formData.append(
+        "_action",
+        currentTab === "longform"
+          ? ACTION_BULK_DELETE_LONGFORM
+          : ACTION_BULK_DELETE
+      );
+      formData.append("postIds", JSON.stringify(Array.from(selectedPosts)));
+
+      void bulkDeleteFetcher.submit(formData, { method: "post" });
     }
   };
 
@@ -267,24 +317,97 @@ export function usePublishedPosts({
   };
 
   useEffect(() => {
-    const { state, data } = legacyDeleteFetcher;
+    const previousState = previousBulkDeleteStateRef.current;
+    const currentState = bulkDeleteFetcher.state;
+    const dataChanged =
+      bulkDeleteFetcher.data !== previousBulkDeleteDataRef.current;
+    const fetcherData = bulkDeleteFetcher.data;
+    const formData = bulkDeleteFetcher.formData;
+    const action = formData?.get("_action");
     if (
-      state !== "idle" ||
-      !data ||
-      data === lastDeleteResult.current ||
-      queryScope.signal.aborted
-    )
-      return;
-    lastDeleteResult.current = data;
-    if (data.success !== true) {
-      setToast({
-        type: "error",
-        message: data.error ?? "The deletion could not be confirmed.",
-      });
+      (action === ACTION_BULK_DELETE ||
+        action === ACTION_BULK_DELETE_LONGFORM ||
+        action === ACTION_BULK_DELETE_MIXED) &&
+      formData
+    ) {
+      lastBulkDeleteSubmissionRef.current = {
+        action,
+        postIds: parseBulkDeleteIds(formData),
+      };
     }
+    const submission = lastBulkDeleteSubmissionRef.current;
+
+    if (
+      currentState === "idle" &&
+      submission &&
+      (previousState !== "idle" || dataChanged) &&
+      didFetcherMutationSucceed(fetcherData)
+    ) {
+      optimisticallyRemovePublishedItems(submission.postIds);
+      setSelectedPosts(new Set());
+      refreshAllPostViews();
+      invalidateDependentCaches(queryClient);
+      lastBulkDeleteSubmissionRef.current = null;
+    } else if (previousState !== "idle" && currentState === "idle") {
+      lastBulkDeleteSubmissionRef.current = null;
+    }
+
+    previousBulkDeleteStateRef.current = currentState;
+    previousBulkDeleteDataRef.current = bulkDeleteFetcher.data;
+  }, [
+    bulkDeleteFetcher.state,
+    bulkDeleteFetcher.data,
+    bulkDeleteFetcher.formData,
+    didFetcherMutationSucceed,
+    optimisticallyRemovePublishedItems,
+    queryClient,
+    refreshAllPostViews,
+  ]);
+
+  useEffect(() => {
+    const previousState = previousDeleteStateRef.current;
+    const currentState = deleteFetcher.state;
+    const dataChanged = deleteFetcher.data !== previousDeleteDataRef.current;
+    const deleteFetcherData = deleteFetcher.data;
+    const formData = deleteFetcher.formData;
+    const action = formData?.get("_action");
+    const submittedPostId = formData?.get("postId");
+    if (
+      (action === "delete" || action === "deleteLongForm") &&
+      typeof submittedPostId === "string" &&
+      submittedPostId.length > 0
+    ) {
+      lastDeleteSubmissionRef.current = { action, postId: submittedPostId };
+    }
+    const submission = lastDeleteSubmissionRef.current;
+    const didComplete =
+      currentState === "idle" &&
+      submission &&
+      (previousState !== "idle" || dataChanged) &&
+      didFetcherMutationSucceed(deleteFetcherData);
+    if (!didComplete) {
+      if (previousState !== "idle" && currentState === "idle") {
+        lastDeleteSubmissionRef.current = null;
+      }
+      previousDeleteStateRef.current = currentState;
+      previousDeleteDataRef.current = deleteFetcher.data;
+      return;
+    }
+    optimisticallyRemovePublishedItems([submission.postId]);
     refreshAllPostViews();
     invalidateDependentCaches(queryClient);
-  }, [legacyDeleteFetcher, queryScope, queryClient, refreshAllPostViews]);
+    lastDeleteSubmissionRef.current = null;
+    previousDeleteStateRef.current = currentState;
+    previousDeleteDataRef.current = deleteFetcher.data;
+  }, [
+    deleteFetcher.state,
+    deleteFetcher.data,
+    deleteFetcher.formData,
+    didFetcherMutationSucceed,
+    optimisticallyRemovePublishedItems,
+    queryClient,
+    refreshAllPostViews,
+  ]);
 
   useEffect(() => {
     if (repostFetcher.data?.repostData) {
@@ -714,6 +837,7 @@ export function usePublishedPosts({
     toast,
     setToast,
     deleteFetcher,
+    bulkDeleteFetcher,
     repostFetcher,
     individualRepostFetcher,
     longformRepostFetcher,
@@ -721,8 +845,10 @@ export function usePublishedPosts({
     requestSort,
     togglePostSelection,
     toggleSelectAll,
+    handleBulkDelete,
     handleBulkRepost,
     handleBulkScheduledRepost,
     handleBulkQuote,
+    optimisticallyRemovePublishedItems,
   };
 }

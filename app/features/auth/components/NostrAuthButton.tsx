@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { Link, useLocation, useFetcher } from "react-router";
 
@@ -8,7 +9,6 @@ import {
   setCurrentUserNpub,
 } from "~/features/auth/signer";
 import { clearAllClientCacheOnLogout } from "~/lib/clear-client-cache.client";
-import { useQueryScope } from "~/lib/query/QueryProvider";
 import { useOptionalUser } from "~/lib/remix-utils";
 // ============================================================================
 // Helper Functions
@@ -103,7 +103,7 @@ function getUserAvatarFallback(user: unknown): string {
 export default function NostrAuthButton() {
   const user = useOptionalUser() ?? null;
   const location = useLocation();
-  const queryScope = useQueryScope();
+  const queryClient = useQueryClient();
   const logoutFetcher = useFetcher();
   const hasReloadedRef = useRef(false);
   const wasSubmittingRef = useRef(false);
@@ -128,11 +128,11 @@ export default function NostrAuthButton() {
       clearActiveSignerConfig();
       setCurrentUserNpub(null);
       clearAllClientCacheOnLogout();
-      queryScope.dispose();
+      queryClient.clear();
       // Force full page reload to ensure all Remix loader data is fresh
       window.location.href = "/";
     }
-  }, [logoutFetcher.state, queryScope]);
+  }, [logoutFetcher.state, queryClient]);
 
   // Avoid rendering a redundant "Sign in" CTA on the login page itself.
   if (!user && isLoginPage) return null;

@@ -6,8 +6,6 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
-import { useQueryScope } from "~/lib/query/QueryProvider";
-import { QUERY_SESSION_HEADER } from "~/lib/query/session-query-header";
 import { fetchJson, toDashboardJsonUrl } from "~/lib/remix/fetch-json";
 
 // PageData is a flexible type that allows any data structure
@@ -78,12 +76,11 @@ export function useInfiniteRemixQuery<TData extends PageData = PageData>({
   // Mark initial data as fresh *now* so TanStack Query respects staleTime.
   // Without this, initialData is treated as updated at epoch 0 (always stale),
   // causing immediate refetches that race with fetchNextPage and reset pages.
-  const { session } = useQueryScope();
   const [mountedAt] = useState(() => Date.now());
 
   return useInfiniteQuery({
     queryKey,
-    queryFn: async ({ pageParam = 1, signal }) => {
+    queryFn: async ({ pageParam = 1 }) => {
       // Build URL with page parameter
       let url = buildUrl
         ? buildUrl(pageParam)
@@ -104,10 +101,7 @@ export function useInfiniteRemixQuery<TData extends PageData = PageData>({
         return Promise.reject(new Error("No URL provided"));
       }
 
-      const result = await fetchJson<TData>(toDashboardJsonUrl(url), {
-        signal,
-        headers: session ? { [QUERY_SESSION_HEADER]: session } : undefined,
-      });
+      const result = await fetchJson<TData>(toDashboardJsonUrl(url));
       if (!result.ok || result.data == null) {
         throw new Error(`HTTP error! status: ${result.status}`);
       }

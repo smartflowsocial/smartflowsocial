@@ -70,7 +70,7 @@ export function SlotCell({
   return (
     <div
       key={slotState.slotKey}
-      role="cell"
+      role="gridcell"
       tabIndex={-1}
       aria-label={formatDropSlotAriaLabel(
         slotState.dateKey,

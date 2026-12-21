@@ -13,7 +13,6 @@ import {
 import type { LongFormPostType } from "~/features/posts/server";
 import type { LongFormPostData, PostFetcher } from "~/features/posts/types";
 import { INLINE_ICON_SIZE_CLASS } from "~/lib/icon-constants";
-import { QUERY_SESSION_HEADER } from "~/lib/query/session-query-header";
 
 import { getDefaultSortKey } from "../utils/longform-listing-utils";
 
@@ -38,7 +37,6 @@ export interface LongFormTableDesktopProps {
   onEditPost?: (post: LongFormPostType | LongFormPostData) => void;
   onReschedulePost?: (post: LongFormPostType | LongFormPostData) => void;
   deleteFetcher: PostFetcher;
-  deleteSession?: string | null;
   bulkDeleteFetcher: PostFetcher;
   nostrUrls: { articleUrl: (idOrNaddr: string) => string };
   longformRepostFetcher?: PostFetcher;
@@ -67,7 +65,6 @@ export function LongFormTableDesktop({
   onEditPost,
   onReschedulePost,
   deleteFetcher,
-  deleteSession,
   bulkDeleteFetcher,
   nostrUrls,
   longformRepostFetcher,
@@ -411,13 +408,6 @@ export function LongFormTableDesktop({
                       ) : null}
                       <DropdownMenuSeparator />
                       <deleteFetcher.Form method="post">
-                        {deleteSession ? (
-                          <input
-                            type="hidden"
-                            name={QUERY_SESSION_HEADER}
-                            value={deleteSession}
-                          />
-                        ) : null}
                         <input type="hidden" name="postId" value={post.id} />
                         <input
                           type="hidden"

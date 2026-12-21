@@ -94,19 +94,8 @@ The QueryClient is configured with:
 
 - **Stale time**: 5 minutes (data is fresh for 5 minutes)
 - **Cache time**: 10 minutes (data stays in cache for 10 minutes)
-- **Read retry**: one retry on failed reads
-- **Write retry**: off by default. An opt-in requires a server-side idempotency guarantee.
+- **Retry**: 1 attempt for failed requests
 - **Refetch on window focus**: Only in development
-
-Authenticated root loader data selects a fresh cache for each session. Feature keys only need
-resource identity and filters within that cache. Dashboard pagination, calendars and other
-frequently updated views generally use 15–30 seconds of freshness. Public thread details use two
-minutes, and upload settings use five minutes with explicit invalidation after edits.
-
-Published bulk deletion applies acknowledged changes and revalidates the affected lists. A transport
-failure or malformed acknowledgement leaves the outcome unconfirmed. Verify the refreshed list
-before trying again. Publishing, scheduling and payments keep their existing React Router actions
-and server-side operation-specific safeguards.
 
 ## Integration with React Router
 

@@ -17,8 +17,6 @@ import { useFormattedDate } from "~/lib/hooks/useFormattedDate";
 import { useIsMobile } from "~/lib/hooks/useIsMobile";
 import { getNostrClientUrlsFromUser } from "~/lib/nostr-client-urls";
 import { skipInfiniteQueries } from "~/lib/query/is-infinite-query-data";
-import { useOptionalQueryScope } from "~/lib/query/QueryProvider";
-import { QUERY_SESSION_HEADER } from "~/lib/query/session-query-header";
 import { useOptionalUser } from "~/lib/remix-utils";
 
 import { useLongFormListingState } from "../hooks/useLongFormListingState";
@@ -100,20 +98,10 @@ export default function LongFormListing({
 
   const user = useOptionalUser();
   const nostrUrls = useMemo(() => getNostrClientUrlsFromUser(user), [user]);
-  const legacyDeleteFetcher = useFetcher<{
+  const deleteFetcher = useFetcher<{
     success?: boolean;
     moved?: boolean;
   }>();
-  const queryScope = useOptionalQueryScope();
-  const deleteSession = type === "published" ? queryScope?.session : undefined;
-  const deleteFetcher = {
-    ...legacyDeleteFetcher,
-    submit: ((target, options) => {
-      if (target instanceof FormData && deleteSession)
-        target.set(QUERY_SESSION_HEADER, deleteSession);
-      return legacyDeleteFetcher.submit(target, options);
-    }) as typeof legacyDeleteFetcher.submit,
-  };
   interface BulkDeleteFetcherData {
     success?: boolean;
   }
@@ -176,7 +164,6 @@ export default function LongFormListing({
 
     const formData = new FormData();
     formData.append("_action", "bulkDeleteLongForm");
-    if (deleteSession) formData.set(QUERY_SESSION_HEADER, deleteSession);
     formData.append("postIds", JSON.stringify(Array.from(selectedPosts)));
 
     void bulkDeleteFetcher.submit(formData, { method: "post" });
@@ -217,7 +204,6 @@ export default function LongFormListing({
           onEditPost={onEditPost}
           onReschedulePost={onReschedulePost}
           deleteFetcher={deleteFetcher}
-          deleteSession={deleteSession}
           bulkDeleteFetcher={bulkDeleteFetcher}
           nostrUrls={nostrUrls}
           longformRepostFetcher={longformRepostFetcher}

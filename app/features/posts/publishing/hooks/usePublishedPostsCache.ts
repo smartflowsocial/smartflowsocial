@@ -1,59 +1,94 @@
+/**
+ * Helpers for optimistic updates to published-posts infinite-query cache after deletes.
+ */
+
 import type { QueryClient } from "@tanstack/react-query";
 
-import {
-  publishedDeleteKey,
-  type PublishedDeleteItem,
-} from "~/features/posts/published-delete-result";
+import { ACTION_BULK_DELETE_MIXED } from "./usePublishedPostsConstants";
 
-const publishedPostsRoot = ["published-posts"] as const;
+const PUBLISHED_POSTS_ROOT_KEY = ["published-posts"] as const;
 
-function isPublishedPostsCacheObject(
+export function isPublishedPostsCacheObject(
   value: unknown
 ): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
-function filterRows(
+export function filterPublishedRowsById(
   rows: unknown,
-  deleted: Set<string>,
-  fallbackType?: PublishedDeleteItem["type"]
+  deletedIds: Set<string>
 ): unknown {
-  if (!Array.isArray(rows)) return rows;
-
-  return rows.filter((row: unknown) => {
+  if (!Array.isArray(rows)) {
+    return rows;
+  }
+  return rows.filter((row) => {
     if (!isPublishedPostsCacheObject(row)) return true;
     const id = row["id"];
-    const type = fallbackType ?? row["type"];
-    return (
-      typeof id !== "string" ||
-      (type !== "post" && type !== "longform") ||
-      !deleted.has(publishedDeleteKey({ id, type }))
-    );
+    return typeof id !== "string" || !deletedIds.has(id);
   });
 }
 
-/** Prune only acknowledged items in the matching content type. */
+export function prunePublishedPageData(
+  page: unknown,
+  deletedIds: Set<string>
+): unknown {
+  if (!isPublishedPostsCacheObject(page)) {
+    return page;
+  }
+  return {
+    ...page,
+    posts: filterPublishedRowsById(page["posts"], deletedIds),
+    longformPosts: filterPublishedRowsById(page["longformPosts"], deletedIds),
+    allContent: filterPublishedRowsById(page["allContent"], deletedIds),
+  };
+}
+
+/** Prune deleted ids from every published-posts query (infinite `pages[]` or flat loader data). */
 export function prunePublishedPostsFromAllQueries(
   queryClient: QueryClient,
-  items: readonly PublishedDeleteItem[]
+  ids: string[]
 ): void {
-  if (items.length === 0) return;
-  const deleted = new Set(items.map((item) => publishedDeleteKey(item)));
-  const prunePage = (page: unknown) => {
-    if (!isPublishedPostsCacheObject(page)) return page;
-    return {
-      ...page,
-      posts: filterRows(page["posts"], deleted, "post"),
-      longformPosts: filterRows(page["longformPosts"], deleted, "longform"),
-      allContent: filterRows(page["allContent"], deleted),
-    };
-  };
-
-  queryClient.setQueriesData({ queryKey: publishedPostsRoot }, (old) => {
-    if (!isPublishedPostsCacheObject(old)) return old;
-    if (Array.isArray(old["pages"])) {
-      return { ...old, pages: old["pages"].map((page) => prunePage(page)) };
+  if (ids.length === 0) return;
+  const deletedIds = new Set(ids);
+  queryClient.setQueriesData({ queryKey: PUBLISHED_POSTS_ROOT_KEY }, (old) => {
+    if (!isPublishedPostsCacheObject(old)) {
+      return old;
     }
-    return prunePage(old);
+    if (Array.isArray(old["pages"])) {
+      return {
+        ...old,
+        pages: (old["pages"] as unknown[]).map((page) =>
+          prunePublishedPageData(page, deletedIds)
+        ),
+      };
+    }
+    return prunePublishedPageData(old, deletedIds);
   });
+}
+
+export function parseBulkDeleteIds(formData: FormData): string[] {
+  const action = formData.get("_action");
+  const raw = formData.get("postIds");
+  const rawMixed = formData.get("itemData");
+
+  if (action === ACTION_BULK_DELETE_MIXED && typeof rawMixed === "string") {
+    try {
+      const mixed = JSON.parse(rawMixed) as Array<{ id?: unknown }>;
+      return mixed
+        .map((item) => (typeof item.id === "string" ? item.id : null))
+        .filter((id): id is string => id !== null);
+    } catch {
+      return [];
+    }
+  }
+
+  if (typeof raw !== "string") {
+    return [];
+  }
+  try {
+    const parsed = JSON.parse(raw) as unknown[];
+    return parsed.filter((id): id is string => typeof id === "string");
+  } catch {
+    return [];
+  }
 }

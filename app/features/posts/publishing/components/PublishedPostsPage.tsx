@@ -185,7 +185,7 @@ export default function PublishedPostsPage() {
     return { ...initial, ...fetchedStats };
   }, [initialStats, fetchedStats]);
 
-  // Apply bulk deletions when the server acknowledges them.
+  // Use TanStack Query mutation for bulk delete with optimistic updates
   const bulkDeleteMutation = useBulkDeletePostsMutation();
 
   const onOpenBulkComposer = useCallback((payload: BulkComposerPayload) => {
@@ -250,6 +250,7 @@ export default function PublishedPostsPage() {
     toast,
     setToast,
     deleteFetcher,
+    bulkDeleteFetcher,
     repostFetcher,
     individualRepostFetcher,
     longformRepostFetcher,
@@ -257,9 +258,11 @@ export default function PublishedPostsPage() {
     requestSort,
     togglePostSelection,
     setSelectedPosts,
+    handleBulkDelete: originalHandleBulkDelete,
     handleBulkRepost,
     handleBulkScheduledRepost,
     handleBulkQuote,
+    optimisticallyRemovePublishedItems,
   } = usePublishedPosts({
     user,
     allContent,
@@ -409,34 +412,6 @@ export default function PublishedPostsPage() {
     );
   }
 
-  const handleSingleDelete = (
-    id: string,
-    type: "post" | "longform",
-    close?: () => void
-  ) => {
-    if (bulkDeleteMutation.isPending) return;
-    bulkDeleteMutation.mutate(
-      { postIds: [id], mixedItemData: [{ id, type }] },
-      {
-        onSuccess: ([result]) => {
-          if (result?.outcome === "deleted") {
-            close?.();
-          } else {
-            setToast({
-              type: "error",
-              message:
-                result?.outcome === "rejected"
-                  ? "This item is unavailable."
-                  : "The deletion could not be confirmed.",
-            });
-          }
-          refreshPostViews();
-        },
-        onError: (error) => setToast({ type: "error", message: error.message }),
-      }
-    );
-  };
-
   const handleBulkDelete = () => {
     if (selectedPosts.size === 0) return;
     const postIds = Array.from(selectedPosts);
@@ -450,30 +425,12 @@ export default function PublishedPostsPage() {
     bulkDeleteMutation.mutate(
       { postIds, mixedItemData },
       {
-        onSuccess: (results) => {
-          const deleted = new Set(
-            results
-              .filter(({ outcome }) => outcome === "deleted")
-              .map(({ id }) => id)
-          );
-          setSelectedPosts(
-            (selected) =>
-              new Set([...selected].filter((id) => !deleted.has(id)))
-          );
+        onSuccess: () => {
+          setSelectedPosts(new Set());
           refreshPostViews();
-          if (deleted.size !== results.length) {
-            const unconfirmed = results.filter(
-              ({ outcome }) => outcome === "unconfirmed"
-            ).length;
-            const rejected = results.length - deleted.size - unconfirmed;
-            setToast({
-              type: "error",
-              message: `Deleted: ${deleted.size}. Unavailable: ${rejected}. Unconfirmed: ${unconfirmed}.`,
-            });
-          }
         },
-        onError: (error) => {
-          setToast({ type: "error", message: error.message });
+        onError: () => {
+          originalHandleBulkDelete();
         },
       }
     );
@@ -567,7 +524,9 @@ export default function PublishedPostsPage() {
             onClearSelection={() => setSelectedPosts(new Set())}
             onBulkDelete={handleBulkDelete}
             bulkDeleteState={
-              bulkDeleteMutation.isPending ? "submitting" : "idle"
+              bulkDeleteMutation.isPending
+                ? "submitting"
+                : bulkDeleteFetcher.state
             }
             individualRepostFetcher={individualRepostFetcher}
             longformRepostFetcher={longformRepostFetcher}
@@ -595,7 +554,9 @@ export default function PublishedPostsPage() {
             isFetchingNextPage={isFetchingNextPage}
             onScrollContainerReady={isMobile ? setScrollRoot : undefined}
             onResetListFilters={resetListFilters}
-            onRequestDelete={handleSingleDelete}
+            onBeforeDelete={(postId) =>
+              optimisticallyRemovePublishedItems([postId])
+            }
           />
         ) : currentTab === "posts" ||
           currentTab === "reposts" ||
@@ -607,7 +568,9 @@ export default function PublishedPostsPage() {
               onClearSelection={() => setSelectedPosts(new Set())}
               onBulkDelete={handleBulkDelete}
               bulkDeleteState={
-                bulkDeleteMutation.isPending ? "submitting" : "idle"
+                bulkDeleteMutation.isPending
+                  ? "submitting"
+                  : bulkDeleteFetcher.state
               }
               onBulkRepost={
                 selectionBlocksRepostQuoteChainTab
@@ -636,9 +599,7 @@ export default function PublishedPostsPage() {
               setSelectedPost={setSelectedPost}
               individualRepostFetcher={individualRepostFetcher}
               deleteFetcher={deleteFetcher}
-              bulkDeleteState={
-                bulkDeleteMutation.isPending ? "submitting" : "idle"
-              }
+              bulkDeleteFetcher={bulkDeleteFetcher}
               userTimezone={user.timezone ?? undefined}
               userTimeFormat={userTimeFormat}
               onScheduleRepost={(post: PostData) =>
@@ -654,6 +615,9 @@ export default function PublishedPostsPage() {
               sentinelRef={isMobile ? sentinelRef : undefined}
               isFetchingNextPage={isFetchingNextPage}
               onScrollContainerReady={isMobile ? setScrollRoot : undefined}
+              onBeforeDelete={(postId) =>
+                optimisticallyRemovePublishedItems([postId])
+              }
               showFollowUpsAsRows={currentTab === "followups"}
             />
           </>
@@ -695,8 +659,9 @@ export default function PublishedPostsPage() {
           post={selectedPost}
           stats={selectedPostModalStats}
           onClose={() => setSelectedPost(null)}
-          onRequestDelete={(id) => {
-            handleSingleDelete(id, "post", () => setSelectedPost(null));
+          onDeleted={(postId) => {
+            optimisticallyRemovePublishedItems([postId]);
+            refreshPostViews();
           }}
           type="published"
           showStats={true}
@@ -711,10 +676,9 @@ export default function PublishedPostsPage() {
           post={selectedLongFormPost}
           stats={selectedLongFormModalStats}
           onClose={() => setSelectedLongFormPost(null)}
-          onRequestDelete={(id) => {
-            handleSingleDelete(id, "longform", () =>
-              setSelectedLongFormPost(null)
-            );
+          onDeleted={(postId) => {
+            optimisticallyRemovePublishedItems([postId]);
+            refreshPostViews();
           }}
           type="published"
           showStats={true}

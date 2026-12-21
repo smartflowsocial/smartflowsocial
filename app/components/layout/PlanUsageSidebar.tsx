@@ -539,6 +539,9 @@ export function PlanUsageSidebar({
           type="button"
           aria-expanded={expanded}
           aria-controls="sidebar-plan-usage-details"
+          aria-label={
+            expanded ? "Hide plan usage details" : "Show plan usage details"
+          }
           onClick={toggleExpanded}
           className="focus-ring text-text-secondary hover:text-text flex min-h-11 w-full items-center justify-between gap-2 rounded-lg text-left"
         >
