@@ -185,7 +185,7 @@ export async function createGiveawayFinalizationInvoice(params: {
       await protectGiveawayQuote(tx, g);
       await expireGiveawayFinalizationByIds(again.expireIds);
       const request = await withOwnerWalletInvoiceRequestTimeout(
-        ln.requestPayment(SATS(due.feeSats) as unknown as { amount: number })
+        ln.requestPayment(SATS(due.feeSats))
       );
       const accepted = acceptFinalizationWalletInvoice({
         request,
