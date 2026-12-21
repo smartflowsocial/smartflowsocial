@@ -3,7 +3,7 @@
 minimumReleaseAge: 0
 
 catalog:
-  vite: ^8.4.2
+  vite: ^8.4.4
 
 allowBuilds:
   "@prisma/client": true

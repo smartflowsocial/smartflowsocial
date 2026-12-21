@@ -1,8 +1,5 @@
-# Release gate for one immutable commit.
-# Checks out candidate_sha and reads checks for that SHA only, then builds it
-# and opens it under the production CSP. Does not publish a release or deploy.
-# The release-approval environment should require a reviewer. The
-# approve-release input records that approval inside the workflow.
+# Release qualification for one immutable commit. An owner dispatch from the
+# protected policy branch can also promote the qualified canonical release PR.
 name: Release validation
 
 on:
@@ -13,39 +10,51 @@ on:
         required: true
         type: string
       owner_approval:
-        description: Type approve-release. This does not publish or deploy.
-        required: true
+        description: Type approve-release for promotion. Leave empty for isolated validation.
+        required: false
         type: string
+      promotion_pr:
+        description: Canonical develop to main PR number. Leave empty for validation only.
+        required: false
+        type: string
+      staging_image_id:
+        description: Running staging Docker image ID, required for promotion.
+        required: false
+        type: string
+      verify_gate_credentials:
+        description: Verify the release App and its check publisher without merging a PR.
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
   checks: read
 
 concurrency:
-  group: release-validation-${{ inputs.candidate_sha }}
+  group: ${{ inputs.promotion_pr != '' && 'production-promotion' || format('release-validation-{0}', inputs.candidate_sha) }}
   cancel-in-progress: false
 
 jobs:
   checks:
     name: Require release checks
+    if: "!inputs.verify_gate_credentials"
     runs-on: ubuntu-latest
-    environment: release-approval
     timeout-minutes: 10
     steps:
-      - name: Checkout the candidate commit
-        uses: actions/checkout@v7
+      - name: Checkout the selected qualification policy
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ inputs.candidate_sha }}
-          fetch-depth: 1
+          ref: ${{ github.sha }}
+          persist-credentials: false
 
-      - name: Require successful checks for these commits
+      - name: Require successful checks for the candidate
         env:
           CANDIDATE_SHA: ${{ inputs.candidate_sha }}
           PUBLISHER_MODE: internal
-          OWNER_APPROVAL: ${{ inputs.owner_approval }}
           APP_REPOSITORY: ${{ github.repository }}
           GITHUB_TOKEN: ${{ github.token }}
-        run: node scripts/require-release-checks.mjs --expect-head
+        run: node scripts/require-release-checks.mjs --qualify-only
 
   production-csp:
     name: Production CSP smoke
@@ -90,6 +99,7 @@ jobs:
         with:
           ref: ${{ inputs.candidate_sha }}
           fetch-depth: 1
+          persist-credentials: false
 
       - name: Confirm the checkout is the candidate
         run: |
@@ -169,6 +179,7 @@ jobs:
         with:
           ref: ${{ inputs.candidate_sha }}
           fetch-depth: 1
+          persist-credentials: false
 
       - name: Confirm the checkout is the candidate
         run: |
@@ -202,3 +213,78 @@ jobs:
     uses: ./.github/workflows/self-host-compose.yml
     with:
       candidate_sha: ${{ inputs.candidate_sha }}
+
+  promote:
+    name: Promote accepted release
+    if: inputs.promotion_pr != ''
+    needs: [checks, production-csp, clean-room, compose]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: release-approval
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+      id-token: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_PR: ${{ inputs.promotion_pr }}
+      RELEASE_CANDIDATE_SHA: ${{ inputs.candidate_sha }}
+      RELEASE_OWNER_APPROVAL: ${{ inputs.owner_approval }}
+      STAGING_IMAGE_ID: ${{ inputs.staging_image_id }}
+    steps:
+      - name: Checkout the protected policy
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Verify the owner, current PR and staging evidence
+        run: node scripts/production-promotion.mjs --verify-only
+
+      - name: Obtain the repository-only release token
+        id: release-token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          permission-checks: write
+          permission-contents: write
+
+      - name: Record acceptance and merge the exact qualified PR
+        env:
+          RELEASE_APP_TOKEN: ${{ steps.release-token.outputs.token }}
+        run: node scripts/production-promotion.mjs --promote
+
+  probe:
+    name: Verify release App credentials
+    if: >-
+      inputs.verify_gate_credentials &&
+      inputs.promotion_pr == '' &&
+      github.ref == 'refs/heads/release-policy-v1' &&
+      github.actor_id == '34356024' &&
+      github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: release-approval
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Obtain a check-only release token
+        id: release-token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          permission-checks: write
+          permission-contents: read
+
+      - name: Verify the trusted publisher on the frozen policy commit
+        env:
+          GH_TOKEN: ${{ steps.release-token.outputs.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/check-runs" \
+            -f 'name=Production promotion / qualified develop' \
+            -f "head_sha=$GITHUB_SHA" -f status=completed -f conclusion=failure \
+            -f 'output[title]=Credential probe, no release candidate' \
+            -f 'output[summary]=The App can report this check. A release must have a successful PR-specific check.' \
+            --jq '{name, conclusion, head_sha, app: .app.slug}'
