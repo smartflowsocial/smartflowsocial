@@ -6,6 +6,7 @@ import { prisma } from "~/lib/prisma.server";
 
 import { weeklyWindow } from "../weekly-window.server";
 
+import { protectCreatorHistorySources } from "./checkpoint-custody.server";
 import { canSaveAnalyticsHistory } from "./history-lock.server";
 
 export const opportunityId = z.uuid();
@@ -77,6 +78,10 @@ export async function registerOpportunities(
             item.sourceEventId === row.sourceEventId &&
             item.rule === row.rule
         )
+      );
+      await protectCreatorHistorySources(
+        tx,
+        matched.map(({ sourceEventId }) => sourceEventId)
       );
       return new Map(matched.map((row) => [row.sourceEventId, row.id]));
     });

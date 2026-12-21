@@ -12,9 +12,27 @@ import {
   saveFollowerObservation,
 } from "./data/follower-history.server";
 
+const graphCoverage = z.object({
+  version: z.literal(1),
+  scope_id: z.string().min(1),
+  measurement_generation: z.int().positive(),
+  direction: z.enum(["incoming", "outgoing"]),
+  coverage: z.enum([
+    "available",
+    "empty",
+    "outside_retained_window",
+    "partial",
+    "unknown",
+    "unavailable",
+  ]),
+  measurement: z.enum(["exact_within_scope", "observed_subset", "unavailable"]),
+  continuity: z.enum(["legacy_v1", "break", "unknown"]),
+});
+
 const publicSummary = z.object({
   pubkey: z.string(),
   partial: z.boolean().optional(),
+  graph_coverage: graphCoverage.optional(),
   stats: z.object({
     follower_count: z.int().nonnegative().max(2_147_483_647),
     availability: z.enum(["ready", "pending", "unknown"]).optional(),
@@ -80,6 +98,19 @@ async function captureLegacyFollowerObservation(
   if (!result.success || result.data.pubkey !== pubkey || result.data.partial)
     return;
   const { availability, follower_count: count } = result.data.stats;
+  const coverage = result.data.graph_coverage;
+  // The existing history has no scope field. Its values can only be extended
+  // by a measurement that the backend marks comparable to that series.
+  if (
+    coverage &&
+    (availability !== "ready" ||
+      coverage.direction !== "incoming" ||
+      coverage.measurement !== "exact_within_scope" ||
+      coverage.continuity !== "legacy_v1" ||
+      (coverage.coverage !== "available" &&
+        !(coverage.coverage === "empty" && count === 0)))
+  )
+    return;
   // Older backends can emit zero for a missing stats row. A positive legacy
   // count already identifies a stored value. Only a ready projection can
   // provide new zero observations with the same confidence.

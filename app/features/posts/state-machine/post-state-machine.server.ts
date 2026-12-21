@@ -4,6 +4,7 @@
  * Manages post state transitions with database persistence.
  */
 
+import { creatorHistoryCustodyEnabled } from "~/features/analytics/data/checkpoint-custody.server";
 import type { Prisma } from "~/features/posts/data/posts-prisma-types.server";
 import { recordPostStateTransition } from "~/lib/metrics/business-metrics.server";
 
@@ -11,6 +12,7 @@ import {
   findPostUnique,
   updatePost,
 } from "../repositories/post-queries-data.server";
+import { postReferenceCustodyEnabled } from "../repositories/post-reference-custody.server";
 import {
   createPostStateTransitionInTx,
   findPostCurrentState,
@@ -46,8 +48,21 @@ export class PostStateMachine {
     const state = currentState;
 
     if (state === targetState) {
-      if (options?.additionalPostData) {
-        await updatePost(postId, userId, options.additionalPostData);
+      const data = options?.additionalPostData;
+      if (data) {
+        if (
+          (state === "PUBLISHED" && creatorHistoryCustodyEnabled()) ||
+          (postReferenceCustodyEnabled() &&
+            (state === "SCHEDULED" ||
+              state === "PUBLISHING" ||
+              state === "PUBLISHED"))
+        ) {
+          await runTransaction((tx) =>
+            updatePostInTx(tx, postId, userId, data)
+          );
+        } else {
+          await updatePost(postId, userId, data);
+        }
       }
       return;
     }

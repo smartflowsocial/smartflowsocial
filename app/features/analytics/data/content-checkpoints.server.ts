@@ -5,6 +5,7 @@ import { prisma } from "~/lib/prisma.server";
 
 import type { Milestone } from "../milestones";
 
+import { protectCreatorHistorySources } from "./checkpoint-custody.server";
 import { lockAnalyticsHistory } from "./history-lock.server";
 
 export const checkpointCounts = z.object({
@@ -56,6 +57,12 @@ export async function saveContentCheckpoints(
     // Lock against a user clearing the archive. Check each observation's
     // publication time so a fresh API read cannot restore pre-reset history.
     if (!points.length) return;
+    await protectCreatorHistorySources(
+      tx,
+      points
+        .filter((point) => point.format !== "article")
+        .map((point) => point.eventId)
+    );
     await tx.$executeRaw`
       WITH incoming AS (
         SELECT * FROM jsonb_to_recordset(${JSON.stringify(points)}::jsonb) AS p(

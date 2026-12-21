@@ -1041,7 +1041,7 @@ still use their bounded verified mutual snapshot. Draft checkpoints use the exis
 broadcast checkpoint. They are cleared on finalization, cancellation, deletion, or the next
 attempted resume after expiry.
 
-Durable broadcast dispatch requires the `20261213211000_broadcast_dispatch_outbox` migration and a
+Durable broadcast dispatch requires the `20261220121000_broadcast_dispatch_outbox` migration and a
 worker that recognizes `BROADCAST_DISPATCH_REQUESTED`. Drain or replace older outbox workers before
 enabling finalization with the new application. The worker forwards at most 20 ready recipients per
 campaign claim using the existing recipient queue and job IDs. To roll back, first stop new

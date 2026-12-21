@@ -350,6 +350,56 @@ describe("createContestFinalizationInvoice", () => {
     listeners();
   });
 
+  it("refuses a stale or unverified preview before contacting the wallet", async () => {
+    vi.stubEnv("NOSTRMASH_FINANCIAL_CUSTODY_GENERATION", "1");
+    vi.stubEnv("NOSTRMASH_FINANCIAL_CUSTODY_DIGEST", "c".repeat(64));
+    vi.stubEnv(
+      "NOSTRMASH_FINANCIAL_CUSTODY_DATABASE_URL",
+      "postgres://fixture"
+    );
+    try {
+      contests.getContestById.mockResolvedValue(
+        contest({ sourceNoteId: "a".repeat(64) })
+      );
+      collectionApi.resolveFinalizationCollection.mockReturnValue(
+        collect(quote, [])
+      );
+      Object.assign(tx, {
+        $queryRaw: vi
+          .fn()
+          .mockResolvedValueOnce([])
+          .mockResolvedValue([{ current: true }]),
+        contestWinner: { findMany: vi.fn().mockResolvedValue([]) },
+      });
+      await expect(
+        createContestFinalizationInvoice({
+          contestId: CONTEST,
+          userId: USER,
+          lockConfigHash: "hash-1",
+        })
+      ).rejects.toThrow("Failed to create payment invoice");
+      expect(logger.logError).toHaveBeenLastCalledWith(
+        expect.objectContaining({ message: "Stale contest preview" }),
+        expect.anything()
+      );
+      await expect(
+        createContestFinalizationInvoice({
+          contestId: CONTEST,
+          userId: USER,
+          lockConfigHash: "hash-1",
+        })
+      ).rejects.toThrow("Failed to create payment invoice");
+      expect(logger.logError).toHaveBeenLastCalledWith(
+        expect.objectContaining({ message: "Unverified contest winners" }),
+        expect.anything()
+      );
+      expect(wallet.requestPayment).not.toHaveBeenCalled();
+      expect(tx.payment.create).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("rejects a missing contest, the wrong status, a blank note, and a stale hash", async () => {
     contests.getContestById.mockResolvedValueOnce(null);
     await expect(
