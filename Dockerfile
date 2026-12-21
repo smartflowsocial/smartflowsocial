@@ -70,5 +70,6 @@ COPY --from=build /myapp/app/lib/prisma-command-url.ts /myapp/app/lib/prisma-com
 
 EXPOSE 3000
 
-# Apply pending migrations before the default hosted process starts serving.
-CMD ["sh", "-c", "pnpm exec prisma migrate deploy && exec pnpm start"]
+# Run the bundled Prisma CLI and hand signals directly to the supervisor.
+# The production entrypoint must work without access to the package registry.
+CMD ["sh", "-c", "node ./node_modules/prisma/build/index.js migrate deploy && exec node ./scripts/start-prod.mjs"]

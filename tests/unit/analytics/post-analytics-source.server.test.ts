@@ -78,6 +78,7 @@ describe("post analytics source", () => {
         repost_count: 0,
         zap_count: 0,
         zap_msats: 0,
+        quote_count: 0,
       },
     };
     const data = {

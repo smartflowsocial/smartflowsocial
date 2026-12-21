@@ -62,7 +62,8 @@ services:
       REFERRAL_PAYOUTS_ENABLED: "false"
       PORT: "3000"
       HOST: 0.0.0.0
-    command: ["pnpm", "exec", "prisma", "migrate", "deploy"]
+    command:
+      ["node", "./node_modules/prisma/build/index.js", "migrate", "deploy"]
     depends_on:
       postgres:
         condition: service_healthy

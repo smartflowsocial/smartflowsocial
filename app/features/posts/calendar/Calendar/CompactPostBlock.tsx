@@ -248,12 +248,6 @@ export function CompactPostBlock({
       onKeyDown={onKeyDown}
       tabIndex={0}
       role="button"
-      aria-label={getAriaLabel(
-        isPast,
-        isLongform,
-        prefixCalendarAriaPreview(post, postPreview),
-        formattedTime
-      )}
       className={`${getClassName(
         isPast,
         isDragging,
@@ -296,6 +290,14 @@ export function CompactPostBlock({
           slotExpandRows={slotExpandRows}
         />
       </div>
+      <span className="sr-only">
+        {getAriaLabel(
+          isPast,
+          isLongform,
+          prefixCalendarAriaPreview(post, postPreview),
+          formattedTime
+        )}
+      </span>
     </div>
   );
 }

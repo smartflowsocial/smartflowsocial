@@ -1,6 +1,11 @@
 import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
 
+import {
+  getSessionId,
+  querySessionIdentity,
+} from "~/features/auth/session.server";
 import { jsonResponse } from "~/lib/http/json-response";
+import { QUERY_SESSION_HEADER } from "~/lib/query/session-query-header";
 
 function isDataResult(result: object): result is {
   type: "DataWithResponseInit";
@@ -31,6 +36,16 @@ export function jsonLoader(
 ) {
   return async function loader(args: LoaderFunctionArgs) {
     try {
+      const expectedSession = args.request.headers.get(QUERY_SESSION_HEADER);
+      if (expectedSession !== null) {
+        const sessionId = await getSessionId(args.request);
+        if (!sessionId || querySessionIdentity(sessionId) !== expectedSession) {
+          return jsonResponse(
+            { error: "Your session changed." },
+            { status: 409 }
+          );
+        }
+      }
       return toJsonResponse(await load(args));
     } catch (error) {
       if (error instanceof Response) return error;

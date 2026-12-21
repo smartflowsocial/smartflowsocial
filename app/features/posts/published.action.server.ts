@@ -5,8 +5,14 @@
 import { nip19 } from "nostr-tools";
 import { data } from "react-router";
 
-import { requireUserId } from "~/features/auth/session.server";
-import { cascadeDeleteScheduledDependentsForSourcePost } from "~/features/posts/repositories/published-scheduled-dependents-cascade.server";
+import {
+  querySessionIdentity,
+  requireSession,
+} from "~/features/auth/session.server";
+import {
+  cascadeDeleteScheduledDependentsForSourcePost,
+  findOwnedPublishedDeletionTargets,
+} from "~/features/posts/repositories/published-scheduled-dependents-cascade.server";
 import {
   deleteLongFormPost,
   getLongFormPostsByIds,
@@ -15,6 +21,7 @@ import {
 } from "~/features/posts/server";
 import { isPureRepostSourcePost } from "~/features/posts/utils/repost-chain-policy";
 import { logError } from "~/lib/error-logger.server";
+import { QUERY_SESSION_HEADER } from "~/lib/query/session-query-header";
 import { nowSeconds } from "~/lib/temporal";
 import {
   bulkRepostSchema,
@@ -32,99 +39,102 @@ import {
   validateFormDataOrRespond,
 } from "~/lib/validation";
 
+import {
+  publishedDeleteKey,
+  type PublishedDeleteItem,
+  type PublishedDeleteResult,
+} from "./published-delete-result";
+
 const ERROR_POST_NOT_FOUND = "Post not found";
 const ERROR_LONGFORM_POST_NOT_FOUND = "Article not found";
 const ERROR_REPOST_CHAIN = "Cannot repost or quote a repost.";
 const DEFAULT_RELAY = "wss://relay.primal.net";
 const DEFAULT_QUEUE_TYPE = "unassigned";
 
-/**
- * Handle delete post action
- */
-async function handleDelete(formData: FormData, userId: string) {
-  const result = validateFormDataOrRespond(formData, deletePostSchema);
-  if (!result.success) {
-    return result.response;
+const deletionConcurrency = 4;
+const deletionActions = new Set([
+  "delete",
+  "deleteLongForm",
+  "bulkDelete",
+  "bulkDeleteLongForm",
+  "bulkDeleteMixed",
+]);
+
+async function deletePublishedItems(
+  items: PublishedDeleteItem[],
+  userId: string
+) {
+  const unique = [
+    ...new Map(items.map((item) => [publishedDeleteKey(item), item])).values(),
+  ];
+  const owned = await findOwnedPublishedDeletionTargets(unique, userId);
+  const results: PublishedDeleteResult[] = [];
+
+  async function deleteItem(
+    item: PublishedDeleteItem
+  ): Promise<PublishedDeleteResult> {
+    if (!owned.has(publishedDeleteKey(item))) {
+      return { ...item, outcome: "rejected" };
+    }
+    try {
+      await cascadeDeleteScheduledDependentsForSourcePost(item.id, userId);
+      const remove = item.type === "post" ? deletePost : deleteLongFormPost;
+      const deleted = await remove({ id: item.id, userId });
+      // Another request may remove the source after the cascade has started.
+      return { ...item, outcome: deleted ? "deleted" : "unconfirmed" };
+    } catch (error) {
+      logError(error instanceof Error ? error : new Error(String(error)), {
+        userId,
+        postId: item.id,
+        message: "Published deletion could not be confirmed",
+      });
+      return { ...item, outcome: "unconfirmed" };
+    }
   }
-  await cascadeDeleteScheduledDependentsForSourcePost(
-    result.data.postId,
+
+  for (let start = 0; start < unique.length; start += deletionConcurrency) {
+    results.push(
+      ...(await Promise.all(
+        unique.slice(start, start + deletionConcurrency).map(deleteItem)
+      ))
+    );
+  }
+  return {
+    success: results.every((item) => item.outcome === "deleted"),
+    results,
+  };
+}
+
+async function handleDelete(
+  formData: FormData,
+  userId: string,
+  type: PublishedDeleteItem["type"]
+) {
+  const schema = type === "post" ? deletePostSchema : deleteLongFormPostSchema;
+  const result = validateFormDataOrRespond(formData, schema);
+  if (!result.success) return result.response;
+  return deletePublishedItems([{ id: result.data.postId, type }], userId);
+}
+
+async function handleBulkDelete(
+  formData: FormData,
+  userId: string,
+  type: PublishedDeleteItem["type"]
+) {
+  const schema =
+    type === "post" ? bulkDeletePostsSchema : bulkDeleteLongFormPostsSchema;
+  const result = validateFormDataOrRespond(formData, schema);
+  if (!result.success) return result.response;
+  return deletePublishedItems(
+    result.data.postIds.map((id) => ({ id, type })),
     userId
   );
-  await deletePost({ id: result.data.postId, userId });
-  return { success: true };
 }
 
-/**
- * Handle delete longform post action
- */
-async function handleDeleteLongForm(formData: FormData, userId: string) {
-  const result = validateFormDataOrRespond(formData, deleteLongFormPostSchema);
-  if (!result.success) {
-    return result.response;
-  }
-  await cascadeDeleteScheduledDependentsForSourcePost(
-    result.data.postId,
-    userId
-  );
-  await deleteLongFormPost({ id: result.data.postId, userId });
-  return { success: true };
-}
-
-/**
- * Handle bulk delete posts action
- */
-async function handleBulkDelete(formData: FormData, userId: string) {
-  const result = validateFormDataOrRespond(formData, bulkDeletePostsSchema);
-  if (!result.success) {
-    return result.response;
-  }
-  await Promise.all(
-    result.data.postIds.map(async (id: string) => {
-      await cascadeDeleteScheduledDependentsForSourcePost(id, userId);
-      await deletePost({ id, userId });
-    })
-  );
-  return { success: true };
-}
-
-/**
- * Handle bulk delete longform posts action
- */
-async function handleBulkDeleteLongForm(formData: FormData, userId: string) {
-  const result = validateFormDataOrRespond(
-    formData,
-    bulkDeleteLongFormPostsSchema
-  );
-  if (!result.success) {
-    return result.response;
-  }
-  await Promise.all(
-    result.data.postIds.map(async (id: string) => {
-      await cascadeDeleteScheduledDependentsForSourcePost(id, userId);
-      await deleteLongFormPost({ id, userId });
-    })
-  );
-  return { success: true };
-}
-
-/**
- * Handle bulk delete mixed content (posts and longform posts)
- */
 async function handleBulkDeleteMixed(formData: FormData, userId: string) {
   const result = validateFormDataOrRespond(formData, bulkDeleteMixedSchema);
-  if (!result.success) {
-    return result.response;
-  }
-  const promises = result.data.itemData.map(async (item) => {
-    await cascadeDeleteScheduledDependentsForSourcePost(item.id, userId);
-    if (item.type === "post") {
-      return deletePost({ id: item.id, userId });
-    } else {
-      return deleteLongFormPost({ id: item.id, userId });
-    }
-  });
-  await Promise.all(promises);
-  return { success: true };
+  if (!result.success) return result.response;
+  return deletePublishedItems(result.data.itemData, userId);
 }
 
 /**
@@ -581,19 +591,30 @@ async function handleLongformQuote(formData: FormData, userId: string) {
  * Main action handler for published posts
  */
 export async function publishedPostsAction({ request }: { request: Request }) {
-  const userId = await requireUserId(request);
+  const { userId, sessionId } = await requireSession(request);
   const formData = await request.formData();
   const _action = formData.get("_action");
+  if (typeof _action === "string" && deletionActions.has(_action)) {
+    const expectedSession =
+      request.headers.get(QUERY_SESSION_HEADER) ??
+      formData.get(QUERY_SESSION_HEADER);
+    if (expectedSession !== querySessionIdentity(sessionId)) {
+      return data(
+        { error: "Your session changed. Refresh before deleting posts." },
+        { status: 409 }
+      );
+    }
+  }
 
   switch (_action) {
     case "delete":
-      return handleDelete(formData, userId);
+      return handleDelete(formData, userId, "post");
     case "deleteLongForm":
-      return handleDeleteLongForm(formData, userId);
+      return handleDelete(formData, userId, "longform");
     case "bulkDelete":
-      return handleBulkDelete(formData, userId);
+      return handleBulkDelete(formData, userId, "post");
     case "bulkDeleteLongForm":
-      return handleBulkDeleteLongForm(formData, userId);
+      return handleBulkDelete(formData, userId, "longform");
     case "bulkDeleteMixed":
       return handleBulkDeleteMixed(formData, userId);
     case "bulkRepost":
