@@ -76,6 +76,15 @@ const drafts = vi.hoisted(() => ({
       Promise.resolve(null)
   ),
 }));
+const custody = vi.hoisted(() => ({
+  postReferenceCustodyEnabled: vi.fn(() => false),
+  protectPostReferences: vi.fn(),
+  protectScheduledPostSources: vi.fn(),
+}));
+vi.mock(
+  "~/features/posts/repositories/post-reference-custody.server",
+  () => custody
+);
 
 const logger = vi.hoisted(() => ({
   logError: vi.fn(
@@ -127,6 +136,29 @@ const USER_ID = "user-1";
 const POST_ID = "post-1";
 const UNIX = 1_781_000_000;
 const SCHEDULED_AT = new Date(UNIX * 1000);
+
+it("keeps a scheduled related post out of storage when reference custody refuses", async () => {
+  const data = {
+    userId: USER_ID,
+    fileUrl: [],
+    tags: [],
+    postType: "TEXT",
+    scheduledAtUtc: SCHEDULED_AT,
+    quoteOfPostId: "source-post",
+  } satisfies CreatePostData;
+  const creates = prismaMock.post.create.mock.calls.length;
+  custody.postReferenceCustodyEnabled.mockReturnValueOnce(true);
+  custody.protectScheduledPostSources.mockRejectedValueOnce(
+    new Error("custody refused")
+  );
+  await expect(createPost(data)).rejects.toThrow("custody refused");
+  expect(prismaMock.post.create).toHaveBeenCalledTimes(creates);
+  expect(custody.protectScheduledPostSources).toHaveBeenLastCalledWith(
+    prismaMock.tx,
+    data,
+    true
+  );
+});
 
 function asDate(value: unknown): Date {
   return value as Date;

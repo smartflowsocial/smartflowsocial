@@ -7,7 +7,9 @@ import {
   readAudienceObservations,
   readFollowerObservations,
 } from "./data/follower-history.server";
+import { followerComparisonHeld } from "./follower-comparison.server";
 import { followerTrendLengths } from "./follower-trends";
+import { readLocalAudience } from "./local-audience.server";
 import { selectedAnalyticsWeek, weeklyWindow } from "./weekly-window.server";
 
 function readDate(input: string | null) {
@@ -41,7 +43,8 @@ export async function loadFollowerTrends(
   userId: string,
   timezone: string | null,
   params: URLSearchParams,
-  now: Date
+  now: Date,
+  pubkey?: string
 ) {
   const currentWeek = weeklyWindow(timezone, now);
   const zone = currentWeek.timezone;
@@ -66,8 +69,9 @@ export async function loadFollowerTrends(
   const nextDay = through.add({ days: 1 }).toZonedDateTime(zone);
   const end = Math.min(nextDay.epochMilliseconds, +now + 1);
   const bounds = [new Date(start), new Date(end)] as const;
-  const [rows, audience] = await Promise.all([
+  const [rows, current, audience] = await Promise.all([
     readFollowerObservations(userId, ...bounds),
+    pubkey && through.equals(today) ? readLocalAudience(pubkey) : null,
     env.ANALYTICS_VERSIONED_AUDIENCE_ENABLED === "true"
       ? readAudienceObservations(userId, ...bounds)
       : null,
@@ -96,6 +100,7 @@ export async function loadFollowerTrends(
         qualified: readAudienceMetric(row.qualified),
       }))
     : null;
+  const comparisonHeld = followerComparisonHeld(rows);
   const first = points[0] ?? null;
   const latest = points.at(-1) ?? null;
   const next = through.add({ days: length });
@@ -114,8 +119,12 @@ export async function loadFollowerTrends(
       : (Temporal.PlainDate.compare(next, today) < 0 ? next : today).toString(),
     first,
     latest,
+    current,
+    comparisonHeld,
     change:
-      first && latest && points.length > 1 ? latest.count - first.count : null,
+      !comparisonHeld && first && latest && points.length > 1
+        ? latest.count - first.count
+        : null,
     points,
     audiencePoints,
   };

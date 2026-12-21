@@ -395,7 +395,7 @@ describe("contest launch orchestration", () => {
     await expect(processDueScheduledContestLaunches()).resolves.toEqual({
       processed: 1,
     });
-    expect(prismaMock.contest.update).toHaveBeenCalledWith({
+    expect(tx.contest.update).toHaveBeenCalledWith({
       where: { id: "c-diff" },
       data: { sourceNoteId: "note-diff" },
     });
@@ -519,7 +519,7 @@ describe("contest launch orchestration", () => {
     await expect(
       retryContestLaunchOrchestration("user-1", "contest-1")
     ).resolves.toEqual({ success: false, error: "still blocked" });
-    expect(prismaMock.contest.update).toHaveBeenCalledWith({
+    expect(tx.contest.update).toHaveBeenCalledWith({
       where: { id: "contest-1" },
       data: { sourceNoteId: "event-1", sourcePostId: "post-from-contest" },
     });

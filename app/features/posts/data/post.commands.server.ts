@@ -8,6 +8,12 @@
 import { Prisma, type Post } from "@prisma/client";
 
 import type { SignedEvent, NostrEvent } from "~/features/nostr/types";
+import {
+  postReferenceCustodyEnabled,
+  protectPostReferences,
+  protectPersistedPost,
+  protectScheduledPostSources,
+} from "~/features/posts/repositories/post-reference-custody.server";
 import type { PostScheduledPayload } from "~/infra/outbox/outbox.server";
 import { BRAND_DELETE_REASON } from "~/lib/brand";
 import { env } from "~/lib/env.server";
@@ -149,14 +155,14 @@ export function createPost(data: CreatePostData): Promise<Post> {
   const scheduledAtUtc = toScheduledAtUtcDate(scheduledAtUtcInput);
   const initialState = scheduledAtUtc ? "SCHEDULED" : "DRAFT";
 
-  return prisma.post.create({
+  const args = {
     data: {
       content,
       fileUrl,
       scheduledAtUtc, // New DateTime field
       nostrEventId,
-      signedEvent,
-      nostrEvent,
+      signedEvent: signedEvent as unknown as Prisma.InputJsonValue | undefined,
+      nostrEvent: nostrEvent as unknown as Prisma.InputJsonValue | undefined,
       postType,
       publishedAt,
       caption,
@@ -222,6 +228,24 @@ export function createPost(data: CreatePostData): Promise<Post> {
       signedChildEventId,
       signingState,
     },
+  } satisfies Prisma.PostCreateArgs;
+  if (
+    !postReferenceCustodyEnabled() ||
+    (!replyToEventId &&
+      !expectedParentEventId &&
+      !(
+        (scheduledAtUtc || publishedAt) &&
+        (quoteOfPostId || repostOfPostId || signedEvent || nostrEvent)
+      ))
+  )
+    return prisma.post.create(args);
+  return prisma.$transaction(async (tx) => {
+    await protectScheduledPostSources(
+      tx,
+      data,
+      Boolean(scheduledAtUtc ?? publishedAt)
+    );
+    return tx.post.create(args);
   });
 }
 
@@ -247,6 +271,11 @@ export async function createPostWithOutbox(
         })
       : null;
 
+    await protectScheduledPostSources(
+      tx,
+      data,
+      Boolean(scheduledAtUtcDate ?? data.publishedAt)
+    );
     // Create post
     const post = await tx.post.create({
       data: {
@@ -589,6 +618,13 @@ export function reschedulePost({
     }
   }
 
+  if (postReferenceCustodyEnabled())
+    return prisma.$transaction(async (tx) =>
+      protectPersistedPost(
+        tx,
+        await tx.post.update({ where: { id, userId }, data: updateData })
+      )
+    );
   return prisma.post.update({
     where: {
       id,
@@ -687,13 +723,20 @@ export async function updatePost({
     updateData.queueHeldByQueueTypeId = null;
   }
 
-  const post = await prisma.post.update({
-    where: {
-      id,
-      userId,
-    },
-    data: updateData,
-  });
+  const post = postReferenceCustodyEnabled()
+    ? await prisma.$transaction(async (tx) =>
+        protectPersistedPost(
+          tx,
+          await tx.post.update({ where: { id, userId }, data: updateData })
+        )
+      )
+    : await prisma.post.update({
+        where: {
+          id,
+          userId,
+        },
+        data: updateData,
+      });
 
   // Emit POST_UPDATED event for read model updates
   const { createOutboxEvent } = await import("~/infra/outbox/outbox.server");
@@ -739,7 +782,7 @@ export async function cloneDraftPost(
 
   const draftMeta = src.draftMeta ?? Prisma.JsonNull;
 
-  const created = await prisma.post.create({
+  const args = {
     data: {
       userId,
       content: src.content,
@@ -781,7 +824,15 @@ export async function cloneDraftPost(
       signedChildEventId: null,
       signingState: "unsigned",
     },
-  });
+  } satisfies Prisma.PostCreateArgs;
+
+  const created =
+    postReferenceCustodyEnabled() && src.replyToEventId
+      ? await prisma.$transaction(async (tx) => {
+          await protectPostReferences(tx, src.replyToEventId);
+          return tx.post.create(args);
+        })
+      : await prisma.post.create(args);
 
   return { ok: true, postId: created.id };
 }

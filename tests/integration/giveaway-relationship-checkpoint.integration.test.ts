@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   readGiveawayRelationshipCheckpoint,
@@ -11,6 +11,12 @@ import {
 } from "~/infra/outbox/outbox.server";
 import { prisma } from "~/lib/prisma.server";
 import { explicitTestDatabaseUrl } from "~/lib/test-database-target";
+
+const finance = vi.hoisted(() => ({
+  financialCustody: vi.fn(),
+  protectGiveawayObligation: vi.fn(),
+}));
+vi.mock("~/lib/nostrmash-financial-custody.server", () => finance);
 
 const testUrl = explicitTestDatabaseUrl(process.env);
 
@@ -39,8 +45,49 @@ describe.skipIf(!testUrl || process.env["SKIP_DATABASE_TESTS"] === "true")(
     }
 
     afterEach(async () => {
+      vi.resetAllMocks();
       await prisma.user.deleteMany({ where: { id: { in: users.splice(0) } } });
     });
+
+    it.each([true, false])(
+      "keeps the preview on custody refusal and reserves once on retry (relationship filter %s)",
+      async (filtered) => {
+        const giveaway = await createGiveaway();
+        const custody = {};
+        finance.financialCustody.mockReturnValue(custody);
+        finance.protectGiveawayObligation.mockRejectedValueOnce(
+          new Error("refused")
+        );
+        await saveGiveawayRelationshipCheckpoint(giveaway, "", {
+          revision: "saved",
+        });
+        const lock = () =>
+          updateGiveawayIfUnchanged(
+            giveaway,
+            { status: "LOCKED", lockedAt: new Date(), plannedPayoutSats: 42 },
+            filtered ? performance.now() + 5000 : undefined
+          );
+        await expect(lock()).rejects.toThrow("refused");
+        expect(
+          await readGiveawayRelationshipCheckpoint(giveaway)
+        ).toMatchObject({
+          checkpoint: { revision: "saved" },
+        });
+        expect(await lock()).toBe(true);
+        expect(await lock()).toBe(false);
+        expect(finance.protectGiveawayObligation).toHaveBeenCalledTimes(2);
+        expect(finance.protectGiveawayObligation).toHaveBeenLastCalledWith(
+          expect.anything(),
+          custody,
+          expect.objectContaining({
+            id: giveaway.id,
+            winnerSnapshot: giveaway.winnerSnapshot,
+            status: "LOCKED",
+            plannedPayoutSats: 42,
+          })
+        );
+      }
+    );
 
     it("persists one concurrent checkpoint and fences an expired or stale lock", async () => {
       const giveaway = await createGiveaway();

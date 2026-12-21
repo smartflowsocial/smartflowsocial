@@ -18,6 +18,7 @@ import { getPlanDisplayName, getUserPlanType } from "~/features/payments/types";
 import { env } from "~/lib/env.server";
 import { logError } from "~/lib/error-logger.server";
 import { ExternalServiceError } from "~/lib/errors";
+import { protectGiveawayQuote } from "~/lib/nostrmash-financial-custody.server";
 
 import {
   isUniqueConstraintError,
@@ -181,6 +182,7 @@ export async function createGiveawayFinalizationInvoice(params: {
       if (again.kind !== "collect" || again.quote.feeSats !== due.feeSats) {
         throw new Error(NO_GIVEAWAY_FINALIZATION_FEE);
       }
+      await protectGiveawayQuote(tx, g);
       await expireGiveawayFinalizationByIds(again.expireIds);
       const request = await withOwnerWalletInvoiceRequestTimeout(
         ln.requestPayment(SATS(due.feeSats) as unknown as { amount: number })

@@ -356,10 +356,18 @@ jobs:
       - name: Verify schema, plans, and payout index
         run: pnpm exec tsx scripts/verify-migrated-database.ts
 
+      - name: Verify the migrated queue publication custody transaction
+        env:
+          TEST_DATABASE_URL: ${{ env.DATABASE_URL }}
+          VERIFY_QUEUE_CUSTODY_TRIGGER: "true"
+        run: >-
+          pnpm exec vitest run tests/integration/state-machine/post-state-machine.integration.test.ts
+          -t 'rolls back (the migrated queue publication|a retry transition)'
+
       - name: Verify relationship and broadcast jobs on the migrated schema
         env:
           TEST_DATABASE_URL: ${{ env.DATABASE_URL }}?options=-c%20TimeZone%3DPacific%2FAuckland
-        run: pnpm exec vitest run tests/integration/giveaway-relationship-checkpoint.integration.test.ts tests/integration/broadcast-dispatch.integration.test.ts tests/integration/broadcast-custom-checkpoint.integration.test.ts
+        run: pnpm exec vitest run tests/integration/giveaway-relationship-checkpoint.integration.test.ts tests/integration/broadcast-dispatch.integration.test.ts tests/integration/broadcast-custom-checkpoint.integration.test.ts tests/integration/broadcast-mutual-checkpoint.integration.test.ts
 
   build:
     name: Build & Bundle Budget
@@ -444,6 +452,16 @@ jobs:
                 exit 1
               fi
               node -e 'const body=require("/tmp/health.json"); if (body.deploymentMode!=="self-hosted" || body.publisherBackend!=="internal" || body.nostrReadBackend!=="internal") { console.error(body); process.exit(1); }'
+              # Start each real entrypoint with no producer configuration.
+              # A missing module must fail this test, as must an authorized write.
+              for pair in reconcile-checkpoint-evidence:checkpoint reconcile-engagement-evidence:engagement reconcile-post-references:scheduled-reference; do
+                tool="${pair%:*}"
+                if output="$(docker exec smartflow-ci node "build/$tool.js" 2>&1)"; then
+                  echo "Unexpected custody authority in image smoke test"
+                  exit 1
+                fi
+                grep -Fxq "The bounded ${pair#*:} custody page did not settle" <<<"$output"
+              done
               echo "healthcheck ok source=$reported mode=self-hosted backends=internal"
               exit 0
             fi
