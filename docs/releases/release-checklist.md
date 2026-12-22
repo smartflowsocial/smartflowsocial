@@ -29,7 +29,7 @@ Verify staging and the required CI on the protected `main` release commit. Publi
 GitHub version after the [release checks](release-validation.md) pass. Watch the resulting Coolify
 deployment and verify the resulting revision and health.
 
-Publishing is in-process. `publisher_mode` must be `internal` and `publisher_sha` must be empty.
+The in-process Nostr publisher is qualified by the required Internal Nostr paths check.
 
 ## Automated
 

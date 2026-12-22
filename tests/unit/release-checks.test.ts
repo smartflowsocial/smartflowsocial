@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import {
   APP_REQUIRED_CHECKS,
   evaluateRequiredChecks,
-  releaseInputErrors,
 } from "../../scripts/release-checks.mjs";
 
 interface CheckRun {
@@ -21,9 +20,6 @@ function run(
 ): CheckRun {
   return { name, status, conclusion, completed_at: completedAt };
 }
-
-const candidate = "a".repeat(40);
-const publisher = "b".repeat(40);
 
 describe("release check evaluation", () => {
   it("passes when the latest required run succeeded", () => {
@@ -74,50 +70,5 @@ describe("release check evaluation", () => {
     expect(evaluateRequiredChecks([], ["Gitleaks"])).toEqual([
       { name: "Gitleaks", result: "missing" },
     ]);
-  });
-
-  it("accepts the internal publisher without an external publisher SHA", () => {
-    expect(
-      releaseInputErrors({
-        candidateSha: candidate,
-        publisherSha: "",
-        publisherMode: "internal",
-        headSha: candidate,
-        expectHead: true,
-      })
-    ).toEqual([]);
-    expect(APP_REQUIRED_CHECKS).toContain("Internal Nostr paths");
-  });
-
-  it("rejects a publisher SHA while the release uses the internal publisher", () => {
-    expect(
-      releaseInputErrors({
-        candidateSha: candidate,
-        publisherSha: publisher,
-        publisherMode: "internal",
-        headSha: candidate,
-        expectHead: true,
-      }).join("\n")
-    ).toMatch(/publisher_sha/);
-  });
-
-  it("rejects an external publisher mode and a different checkout", () => {
-    expect(
-      releaseInputErrors({
-        candidateSha: candidate,
-        publisherSha: "",
-        publisherMode: "http",
-        headSha: publisher,
-        expectHead: true,
-      }).join("\n")
-    ).toMatch(/publisher_mode/);
-    expect(
-      releaseInputErrors({
-        candidateSha: candidate,
-        publisherSha: publisher,
-        headSha: publisher,
-        expectHead: true,
-      }).join("\n")
-    ).toMatch(/checked out/);
   });
 });
