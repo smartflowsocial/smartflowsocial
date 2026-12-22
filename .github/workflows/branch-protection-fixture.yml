@@ -1,0 +1,12 @@
+name: Branch protection verification fixture
+on:
+  push:
+    branches: [ops/release-rules-fixture-failing]
+permissions: {}
+jobs:
+  lint:
+    name: Lint, Format & Type Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Produce a deliberately failed required check on disposable refs
+        run: exit 1
