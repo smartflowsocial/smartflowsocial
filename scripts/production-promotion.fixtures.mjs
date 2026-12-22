@@ -4,7 +4,10 @@ import { test } from "node:test";
 import {
   inspectCandidate,
   requireLiveStaging,
-  requireOwnerAcceptance,
+  inspectStaging,
+  requireSameQualification,
+  requireTrustedCI,
+  requireTrustedRun,
   requireSuccessfulPushJobs,
 } from "./production-promotion.mjs";
 
@@ -19,11 +22,10 @@ const repository = {
 const input = {
   pr: "18",
   candidate,
-  actorId: "34356024",
   attempt: "1",
-  ref: "refs/heads/release-policy-v3",
-  approval: "approve-release",
-  image: `sha256:${"f".repeat(64)}`,
+  ref: "refs/heads/release-policy-v4",
+  repo: repository.full_name,
+  event: "workflow_dispatch",
 };
 
 function fixture() {
@@ -65,22 +67,23 @@ function fixture() {
   };
 }
 
-test("owner acceptance binds the PR, candidate and image to a fresh trusted dispatch", () => {
-  requireOwnerAcceptance(input);
+test("fresh dispatch accepts authorized callers without a personal identity", () => {
+  requireTrustedRun(input);
   for (const invalid of [
-    { approval: "" },
-    { actorId: "1" },
+    { event: "pull_request" },
+    { repo: "fork/smartflowsocial" },
     { attempt: "2" },
     { ref: "refs/heads/develop" },
-    { image: "latest" },
+    { pr: "18;19" },
   ]) {
-    assert.throws(() => requireOwnerAcceptance({ ...input, ...invalid }));
+    assert.throws(() => requireTrustedRun({ ...input, ...invalid }));
   }
 });
 
 test("only the current canonical PR and its exact test merge tree qualify", async () => {
-  assert.deepEqual(await inspectCandidate(fixture().get, input), {
+  assert.deepEqual(await inspectCandidate(fixture().get, { pr: input.pr }), {
     base,
+    candidate,
     synthetic,
     tree,
     nodeId: "pull-request-fixture",
@@ -120,15 +123,16 @@ test("only the current canonical PR and its exact test merge tree qualify", asyn
   }
 });
 
-test("approval requires live staging on the accepted revision", async () => {
+test("live staging smoke must serve the exact revision", async () => {
   function request(sourceCommit) {
     return async (url) => {
       const parsed = new URL(url);
       if (parsed.pathname === "/") {
-        return new Response("signin", {
+        return new Response('<script nonce="fixture"></script>', {
           headers: { "content-security-policy": "script-src 'nonce-fixture'" },
         });
       }
+      if (parsed.pathname === "/plans") return new Response("plans");
       if (parsed.pathname === "/dashboard") {
         return new Response(null, {
           status: 302,
@@ -208,4 +212,91 @@ test("neutral, skipped and unrelated workflow runs cannot qualify", async () => 
       candidate
     )
   );
+});
+
+test("candidate workflow files must match the protected engineering policy", async () => {
+  const snapshot = { type: "file", sha: tree };
+  await requireTrustedCI(async () => snapshot, candidate, base);
+  await assert.rejects(
+    requireTrustedCI(
+      async (path) =>
+        path.endsWith(candidate) ? { ...snapshot, sha: synthetic } : snapshot,
+      candidate,
+      base
+    ),
+    /changed/
+  );
+});
+
+test("host evidence fails closed for a stale, replaced, restarting, or queued deployment", () => {
+  const now = Date.parse("2026-12-22T09:10:00Z");
+  const config = {
+    source: repository.full_name,
+    branch: "develop",
+    selector: "HEAD",
+    autoDeploy: true,
+    previews: false,
+    active: 0,
+    health: "running:healthy",
+  };
+  const host = {
+    staging: {
+      ...config,
+      status: "finished",
+      revision: candidate,
+      deployment: "test0123",
+    },
+    production: { ...config, branch: "main" },
+    runtime: {
+      tag: `ycwockksogkgk00cckgog80k:${candidate}`,
+      image: `sha256:${"1".repeat(64)}`,
+      containerId: "2".repeat(64),
+      health: "healthy",
+      oom: false,
+      restarts: 0,
+      web: 1,
+      worker: 1,
+      errors: 0,
+      startedAt: "2026-12-22T09:04:59Z",
+    },
+  };
+  const expected = inspectStaging(host, candidate, now);
+  requireSameQualification(expected, { ...expected });
+  const changedImage = structuredClone(host);
+  changedImage.runtime.image = `sha256:${"3".repeat(64)}`;
+  assert.throws(
+    () =>
+      requireSameQualification(
+        expected,
+        inspectStaging(changedImage, candidate, now)
+      ),
+    /image changed/
+  );
+  for (const change of [
+    (value) => {
+      value.staging.revision = base;
+    },
+    (value) => {
+      value.staging.active = 1;
+    },
+    (value) => {
+      value.production.autoDeploy = false;
+    },
+    (value) => {
+      value.runtime.startedAt = "2026-12-22T09:05:01Z";
+    },
+    (value) => {
+      value.runtime.restarts = 1;
+    },
+    (value) => {
+      value.runtime.worker = 0;
+    },
+    (value) => {
+      value.runtime.errors = 1;
+    },
+  ]) {
+    const bad = structuredClone(host);
+    change(bad);
+    assert.throws(() => inspectStaging(bad, candidate, now));
+  }
 });

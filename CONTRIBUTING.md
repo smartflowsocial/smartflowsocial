@@ -459,7 +459,7 @@ gate the merge. Coolify deploys `develop` to staging.
 
 `main` is the public default branch and production release history. The only release PR is canonical
 `develop` into `main`. Use a merge commit to preserve ancestry. Releases require successful
-qualification of the exact staging revision and project-owner acceptance. See the
+automated qualification of the exact staging revision. Authorized agents can initiate it. See the
 [release workflow](docs/releases/release-validation.md).
 
 ---

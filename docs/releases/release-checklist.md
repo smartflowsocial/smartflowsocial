@@ -28,33 +28,13 @@ not mark a live website, a production deploy, or a legal review as done from a s
 
 ## Next release
 
-Run the Release validation workflow on the candidate commit after
-`.github/workflows/release-validation.yml` is on the default branch. The workflow checks out that
-SHA and requires the checks below to be `success` on that SHA. Pending, failed, and skipped required
-checks fail the run. It does not publish a release and it does not deploy.
-
-Type `approve-release` only when you mean to record owner approval. Configure the `release-approval`
-GitHub environment with required reviewers so the typed phrase is not the only gate.
-
-Required on the application SHA:
-
-- Lint, Format & Type Check
-- Tests & Coverage
-- Internal Nostr paths
-- Clean install migrations
-- Build & Bundle Budget
-- Docker image boots
-- E2E Smoke
-- Gitleaks
-- Production CSP smoke, executed by the release workflow against that SHA
-- Clean-room self-host, executed by the release workflow against that SHA
+For a hosted deployment, follow [Release validation](release-validation.md). The protected workflow
+verifies the exact current `develop` commit, deployed staging image, required CI, isolated
+production CSP and clean-room self-host checks. Pending, skipped, and failed jobs block promotion.
+The release workflow merges the qualified PR and Coolify deploys automatically. GitHub version tags
+and GitHub Releases follow their separate publishing process.
 
 Publishing is in-process. `publisher_mode` must be `internal` and `publisher_sha` must be empty.
-`scripts/release-checks.mjs` also requires `E2E Core` and `Self-host Compose` on the candidate SHA.
-The `Protect main` ruleset does not currently require those two names, or `Internal Nostr paths`, or
-`Docker image boots`. Do not treat a ruleset gap as a passed check.
-
-A skipped required job does not satisfy its name.
 
 ## Automated
 

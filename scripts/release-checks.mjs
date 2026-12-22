@@ -31,8 +31,6 @@ export const PUBLISHER_REQUIRED_CHECKS = [
   "Gitleaks",
 ];
 
-export const OWNER_APPROVAL_PHRASE = "approve-release";
-
 /**
  * @param {Array<{ name?: string, status?: string, conclusion?: string | null, completed_at?: string | null }>} runs
  * @param {readonly string[]} requiredNames
@@ -103,10 +101,8 @@ export function publisherReleasePlan(input) {
  *   candidateSha?: string,
  *   publisherSha?: string,
  *   publisherMode?: string,
- *   ownerApproval?: string,
  *   headSha?: string,
  *   expectHead?: boolean,
- *   qualificationOnly?: boolean,
  * }} input
  */
 export function releaseInputErrors(input) {
@@ -116,14 +112,6 @@ export function releaseInputErrors(input) {
     errors.push("candidate_sha must be the full 40-character commit");
   }
   errors.push(...publisherReleasePlan(input).errors);
-  if (
-    !input.qualificationOnly &&
-    input.ownerApproval !== OWNER_APPROVAL_PHRASE
-  ) {
-    errors.push(
-      "owner approval must be approve-release. This workflow does not publish or deploy."
-    );
-  }
   if (input.expectHead && input.headSha !== input.candidateSha) {
     errors.push(
       `checked out ${input.headSha ?? "nothing"}, expected ${input.candidateSha ?? "the candidate"}`
