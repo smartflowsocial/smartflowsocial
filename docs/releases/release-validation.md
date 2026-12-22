@@ -1,49 +1,60 @@
 # Release validation and production promotion
 
-Coolify deploys merged `develop` commits to staging. Open a release PR from the canonical
-`smartflowsocial/smartflowsocial:develop` branch into `main`. Keep it current with `main`. After a
-production merge, synchronize `main` ancestry into `develop` through an integration PR. Resolve any
-conflicts before staging qualification. The release PR uses a merge commit.
+Merge development and dependency PRs into canonical `develop`. Coolify automatically deploys the
+result to staging. Group related changes as needed, and open a ready PR from canonical `develop` to
+`main` when the staged work is ready to ship. Keep `main` in the candidate's ancestry.
 
-## Qualify and accept a candidate
+## Run a routine release
 
-1. Wait for the `develop` push jobs to finish. Check staging `/healthcheck` for the full build
-   revision and verify the corresponding running container and image ID in Coolify. Record the image
-   ID, deployment log, health, and restart count on the release PR. Verify sign-in and signed-out
-   redirects. For runtime, dependency, or boot changes, include a steady-state observation and the
-   synthetic browser results.
-2. Keep the versioned-audience and Social Graph Integrity settings within their separate activation
-   decisions. Review the migration plan and identify the qualified production rollback image.
-3. The project owner dispatches **Release validation** on the protected `release-policy-v3` branch.
-   Enter the full `candidate_sha`, `promotion_pr`, observed `staging_image_id`, and
-   `approve-release` as `owner_approval`. This authorizes promotion if the remaining checks pass.
-   Isolated validation leaves `promotion_pr` and `owner_approval` empty.
-4. The workflow qualifies clean-room acceptance, production CSP in Cypress, and Self-host Compose.
-   It verifies the current PR identity, successful push jobs on the staging candidate, live staging
-   health and the GitHub merge tree. A new `develop` revision or a rerun invalidates the dispatch.
-   When qualified, only the repository release App records the trusted promotion check on the PR
-   head and GitHub test merge commit. The App merges the accepted SHA through GitHub’s PR API. Its
-   PR-only access blocks direct ref updates.
+1. Review the complete release diff, including migrations and activation settings. Keep versioned
+   audience and Social Graph Integrity within their existing activation decisions. Wait for staging
+   deployment and the required CI on the current `develop` commit and release PR.
+2. An authorized coding agent or maintainer starts **Release validation** on the protected policy
+   ref. The only input is the release PR number.
 
-## Trust boundary and operation
+   ```sh
+   gh workflow run release-validation.yml --ref release-policy-v4 -f promotion_pr=123
+   ```
 
-The protected policy branch is frozen, and the `release-approval` environment is limited to that
-branch. The private release App's workload federation policy trusts this repository, the exact
-policy branch, `.github/workflows/release-validation.yml`, and `workflow_dispatch`. The privileged
-job checks out only the protected policy revision. Candidate build jobs run with read-only tokens
-and disposable services. The App has PR-only access through the branch update restriction. All other
-`main` rules still apply to the App.
+3. The workflow reads the current PR head, CI, and running staging image. It requires a successful
+   Coolify deployment, at least five minutes of container uptime, a healthy web and worker, zero
+   restarts and startup errors, and live sign-in, CSP, plans, and signed-out navigation. Isolated
+   jobs run production CSP in Cypress, clean-room self-host acceptance, and Self-host Compose.
+4. The Release App rechecks the exact PR head, test merge tree, staging deployment and image. It
+   posts the required trusted check and merges with the expected head SHA. A changed candidate,
+   replacement container, failed check, or paused production trigger stops the run. Start a fresh
+   run after resolving the blocker.
+5. Follow the automatic production deployment. Verify its revision, health, restart counters,
+   application logs, and live functionality. Record the deployment and observation on the PR. Bring
+   the production merge into `develop` through an ancestry-preserving integration PR before the next
+   release.
+
+Reserve owner decisions for destructive or high-risk database operations, major infrastructure
+changes, unresolved incidents requiring a trade-off, restricted feature activation, and release
+policy or security changes. Use the
+[deployment guide](../guides/deployment.md#hosted-staging-and-production-rollback) to pause
+production deployments or roll back to a retained qualified image.
+
+## Trust boundary
+
+`main` requires the Release App's check and grants that App PR-only update access. The ordinary PR,
+CI, conversation, deletion, and force-push rules still apply. The private App exchanges GitHub OIDC
+only for a fresh dispatch of this workflow on the frozen policy branch. The `release-promotion`
+environment is limited to that branch and has no required reviewers. GitHub requires repository
+write access to dispatch. The privileged job checks out the frozen policy. Candidate build jobs have
+read-only tokens, isolated services, and no deployment credentials.
+
+The staging observer uses a pinned SSH host key and a dedicated forced-command credential. The
+root-owned `scripts/observe-release-host.sh` installation reads fixed Coolify resources and bounded
+Docker liveness metadata. The staging observer can only emit the fixed JSON response. A release
+candidate's required CI workflow definitions must match the frozen policy. A change to those
+definitions needs a reviewed policy update before it can promote.
 
 GitHub Free supports repository rulesets. Organization required workflows are unavailable for this
-organization. Repository administrators with ruleset and App administration access govern the policy
-itself. Keep access for both limited to the project owner.
+organization. Repository and App administrators manage the frozen policy, environment, and App
+federation configuration. For a policy change, install and freeze a new ref, pin its environment and
+OIDC trust, prove the replacement, then revoke trust in the old ref.
 
-Coolify currently builds the staging and production Dockerfile deployments separately. The owner
-attests the staging Docker image ID, while the gate checks a fresh live staging revision and an
-identical production merge tree. The Docker IDs are local to the deployment server. Configure
-digest-based registry promotion and a trusted running-image observation before claiming that
-production runs the same immutable artifact. On the production Coolify application use
-deploy-on-push for canonical `main` and keep PR previews disabled. The rollback runbook covers
-pausing and restoring the trigger during incident recovery.
-
-See the [deployment guide](../guides/deployment.md) for rollback.
+Coolify independently builds the staging and production images from the qualified source tree. The
+recorded image ID identifies the running staging image on the deployment host. Production uses
+deploy-on-push from canonical `main` with PR previews disabled.

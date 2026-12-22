@@ -1,11 +1,16 @@
+import { execFileSync } from "node:child_process";
+import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { OWNER_APPROVAL_PHRASE, SHA_RE } from "./release-checks.mjs";
+import { SHA_RE } from "./release-checks.mjs";
 
 const repository = "smartflowsocial/smartflowsocial";
 const repositoryId = 1459061963;
-const ownerId = "34356024";
-const policyRef = "refs/heads/release-policy-v3";
+const policyRef = "refs/heads/release-policy-v4";
+const stagePrefix = "ycwockksogkgk00cckgog80k";
+const minimumStageAge = 5 * 60_000;
 const stagingOrigin = "https://staging.smartflow.social";
 const context = "Production promotion / qualified develop";
 const imageId = /^sha256:[0-9a-f]{64}$/;
@@ -27,27 +32,17 @@ function requireEvidence(condition, explanation) {
   if (!condition) throw new Error(explanation);
 }
 
-export function requireOwnerAcceptance({
-  actorId,
-  attempt,
-  ref,
-  approval,
-  candidate,
-  pr,
-  image,
-}) {
+export function requireTrustedRun({ attempt, event, ref, repo, pr }) {
   requireEvidence(
-    String(actorId) === ownerId &&
-      String(attempt) === "1" &&
+    String(attempt) === "1" &&
+      event === "workflow_dispatch" &&
       ref === policyRef &&
-      approval === OWNER_APPROVAL_PHRASE,
-    "Promotion requires a fresh dispatch by the owner from the protected policy branch"
+      repo === repository,
+    "Use a fresh dispatch from the protected release policy"
   );
   requireEvidence(
-    SHA_RE.test(candidate) &&
-      /^[1-9][0-9]*$/.test(String(pr)) &&
-      imageId.test(image),
-    "Acceptance must identify the PR, full develop SHA, and staging Docker image ID"
+    /^[1-9][0-9]*$/.test(String(pr)),
+    "Supply a release PR number"
   );
 }
 
@@ -59,6 +54,7 @@ export async function inspectCandidate(get, { pr, candidate }) {
     get(`/git/ref/pull/${pr}/merge`),
   ]);
   const base = main.object.sha;
+  const head = pull.head.sha;
   requireEvidence(
     pull.number === Number(pr) &&
       pull.state === "open" &&
@@ -72,10 +68,11 @@ export async function inspectCandidate(get, { pr, candidate }) {
     "Only an open, ready PR from the canonical develop branch to canonical main can promote"
   );
   requireEvidence(
-    candidate === pull.head.sha &&
-      candidate === develop.object.sha &&
+    SHA_RE.test(head) &&
+      (candidate === undefined || candidate === head) &&
+      head === develop.object.sha &&
       base === pull.base.sha,
-    "The accepted SHA and current PR head or base differ"
+    "The selected revision and current PR head or base differ"
   );
   const synthetic = mergeRef.object.sha;
   requireEvidence(
@@ -83,8 +80,8 @@ export async function inspectCandidate(get, { pr, candidate }) {
     "GitHub has no current mergeable test commit for this PR"
   );
   const [comparison, headCommit, mergeCommit] = await Promise.all([
-    get(`/compare/${base}...${candidate}`),
-    get(`/git/commits/${candidate}`),
+    get(`/compare/${base}...${head}`),
+    get(`/git/commits/${head}`),
     get(`/git/commits/${synthetic}`),
   ]);
   requireEvidence(
@@ -95,12 +92,18 @@ export async function inspectCandidate(get, { pr, candidate }) {
   requireEvidence(
     parents.length === 2 &&
       parents[0] === base &&
-      parents[1] === candidate &&
+      parents[1] === head &&
       mergeCommit.tree.sha === headCommit.tree.sha,
     "The test merge must have the current main/develop parents and the qualified develop tree"
   );
   requireEvidence(pull.node_id, "GitHub did not return the release PR node ID");
-  return { base, synthetic, tree: headCommit.tree.sha, nodeId: pull.node_id };
+  return {
+    base,
+    candidate: head,
+    synthetic,
+    tree: headCommit.tree.sha,
+    nodeId: pull.node_id,
+  };
 }
 
 export async function requireSuccessfulPushJobs(get, candidate) {
@@ -118,7 +121,7 @@ export async function requireSuccessfulPushJobs(get, candidate) {
           run.repository?.id === repositoryId &&
           run.status === "completed" &&
           run.conclusion === "success",
-        `No successful current develop push run for ${file} on the accepted SHA`
+        `No successful current develop push run for ${file} on the selected SHA`
       );
       const { jobs } = await get(
         `/actions/runs/${run.id}/attempts/${run.run_attempt}/jobs?per_page=100`
@@ -134,6 +137,132 @@ export async function requireSuccessfulPushJobs(get, candidate) {
       }
     })
   );
+}
+
+export async function requireTrustedCI(get, candidate, policySha) {
+  requireEvidence(SHA_RE.test(policySha), "Missing protected policy SHA");
+  await Promise.all(
+    Object.keys(workflows).map(async (file) => {
+      const path = `/contents/.github/workflows/${file}?ref=`;
+      const [trusted, live] = await Promise.all([
+        get(path + policySha),
+        get(path + candidate),
+      ]);
+      requireEvidence(
+        trusted.type === "file" &&
+          live.type === "file" &&
+          trusted.sha === live.sha,
+        `Required workflow ${file} changed. Update the protected release policy before promotion`
+      );
+    })
+  );
+}
+
+export function inspectStaging(evidence, candidate, now = Date.now()) {
+  for (const [environment, branch] of [
+    ["staging", "develop"],
+    ["production", "main"],
+  ]) {
+    const app = evidence[environment];
+    requireEvidence(
+      app?.source === repository &&
+        app.branch === branch &&
+        app.selector === "HEAD" &&
+        app.autoDeploy === true &&
+        app.previews === false &&
+        app.active === 0 &&
+        app.health === "running:healthy",
+      `Coolify ${environment} source, health, deployment switch, or queue is not ready`
+    );
+  }
+  const { staging, runtime } = evidence;
+  requireEvidence(
+    staging.status === "finished" &&
+      staging.revision === candidate &&
+      /^[a-z0-9]+$/.test(staging.deployment) &&
+      runtime?.tag === `${stagePrefix}:${candidate}` &&
+      imageId.test(runtime.image) &&
+      /^[0-9a-f]{64}$/.test(runtime.containerId) &&
+      runtime.health === "healthy" &&
+      runtime.oom === false &&
+      runtime.restarts === 0 &&
+      runtime.web === 1 &&
+      runtime.worker === 1 &&
+      runtime.errors === 0 &&
+      now - Date.parse(runtime.startedAt) >= minimumStageAge,
+    "Staging needs the exact successful deployment and five healthy minutes on the same image"
+  );
+  return {
+    deployment: staging.deployment,
+    container: runtime.containerId,
+    image: runtime.image,
+    startedAt: runtime.startedAt,
+  };
+}
+
+function observeHost() {
+  const {
+    STAGING_OBSERVER_HOST,
+    STAGING_OBSERVER_HOST_KEY,
+    STAGING_OBSERVER_KEY,
+  } = process.env;
+  requireEvidence(
+    /^[a-z0-9][a-z0-9.-]+$/.test(STAGING_OBSERVER_HOST ?? "") &&
+      STAGING_OBSERVER_HOST_KEY &&
+      STAGING_OBSERVER_KEY,
+    "The protected staging observer is not configured"
+  );
+  const directory = mkdtempSync(join(tmpdir(), "staging-observer-"));
+  try {
+    const key = join(directory, "identity");
+    const hosts = join(directory, "known_hosts");
+    writeFileSync(key, STAGING_OBSERVER_KEY.trim() + "\n", { mode: 0o600 });
+    writeFileSync(hosts, STAGING_OBSERVER_HOST_KEY.trim() + "\n", {
+      mode: 0o600,
+    });
+    const output = execFileSync(
+      "ssh",
+      [
+        "-oBatchMode=yes",
+        "-oConnectTimeout=10",
+        "-oIdentitiesOnly=yes",
+        "-oIdentityAgent=none",
+        "-oStrictHostKeyChecking=yes",
+        `-oUserKnownHostsFile=${hosts}`,
+        "-oGlobalKnownHostsFile=/dev/null",
+        "-i",
+        key,
+        `sfs-release-observer@${STAGING_OBSERVER_HOST}`,
+      ],
+      { encoding: "utf8", timeout: 25_000, stdio: ["ignore", "pipe", "ignore"] }
+    );
+    return JSON.parse(output);
+  } catch {
+    throw new Error(
+      "The pinned, read-only deployment observer did not return valid evidence"
+    );
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+}
+
+export function requireSameQualification(expected, current) {
+  for (const field of [
+    "base",
+    "candidate",
+    "synthetic",
+    "tree",
+    "nodeId",
+    "deployment",
+    "container",
+    "image",
+    "startedAt",
+  ]) {
+    requireEvidence(
+      expected[field] === current[field],
+      `Qualification became stale: ${field} changed`
+    );
+  }
 }
 
 export async function requireLiveStaging(candidate, request = fetch) {
@@ -161,22 +290,31 @@ export async function requireLiveStaging(candidate, request = fetch) {
       body.deploymentMode === "hosted" &&
       body.publisherBackend === "internal" &&
       body.nostrReadBackend === "internal",
-    "The running staging build differs from the accepted healthy hosted candidate"
+    "The running staging build differs from the qualified healthy hosted candidate"
   );
 
-  const [signin, dashboard] = await Promise.all([
+  const [signin, dashboard, plans] = await Promise.all([
     request(`${stagingOrigin}/`, options),
     request(`${stagingOrigin}/dashboard`, options),
+    request(`${stagingOrigin}/plans`, options),
   ]);
-  const csp = signin.headers.get("content-security-policy") ?? "";
+  const html = await signin.text();
+  const scriptPolicy =
+    (signin.headers.get("content-security-policy") ?? "")
+      .split(";")
+      .find((policy) => policy.trim().startsWith("script-src ")) ?? "";
+  const nonces = [...html.matchAll(/<script\b[^>]*\bnonce="([^"]+)"/gi)];
   const redirect = dashboard.headers.get("location") ?? "";
   requireEvidence(
     signin.ok &&
-      /'nonce-[A-Za-z0-9+/_=-]+'/.test(csp) &&
+      plans.ok &&
+      !scriptPolicy.includes("'unsafe-inline'") &&
+      nonces.length > 0 &&
+      nonces.every(([, nonce]) => scriptPolicy.includes(`'nonce-${nonce}'`)) &&
       [302, 303, 307].includes(dashboard.status) &&
       new URL(redirect, stagingOrigin).origin === stagingOrigin &&
       new URL(redirect, stagingOrigin).pathname === "/login",
-    "Staging did not pass the nonce CSP and signed-out navigation smoke"
+    "Staging did not pass the nonce CSP, plans, and signed-out navigation smoke"
   );
 }
 
@@ -256,24 +394,35 @@ export async function mergeExactPullRequest({ pr, nodeId, candidate, token }) {
 }
 
 async function main() {
-  const input = {
-    actorId: process.env.GITHUB_ACTOR_ID,
+  const pr = process.env.RELEASE_PR ?? "";
+  requireTrustedRun({
     attempt: process.env.GITHUB_RUN_ATTEMPT,
+    event: process.env.GITHUB_EVENT_NAME,
     ref: process.env.GITHUB_REF,
-    approval: process.env.RELEASE_OWNER_APPROVAL,
-    candidate: process.env.RELEASE_CANDIDATE_SHA ?? "",
-    pr: process.env.RELEASE_PR ?? "",
-    image: process.env.STAGING_IMAGE_ID ?? "",
-  };
-  requireOwnerAcceptance(input);
+    repo: process.env.GITHUB_REPOSITORY,
+    pr,
+  });
   const get = (path) => github(path, process.env.GH_TOKEN);
-  const accepted = await inspectCandidate(get, input);
-  await requireSuccessfulPushJobs(get, input.candidate);
-  await requireLiveStaging(input.candidate);
 
-  if (process.argv.includes("--verify-only")) {
+  async function qualification(candidate) {
+    const inspected = await inspectCandidate(get, { pr, candidate });
+    await requireLiveStaging(inspected.candidate);
+    const staging = inspectStaging(observeHost(), inspected.candidate);
+    return { ...inspected, ...staging };
+  }
+
+  if (process.argv.includes("--prepare")) {
+    const selected = await qualification();
+    await Promise.all([
+      requireTrustedCI(get, selected.candidate, process.env.GITHUB_SHA),
+      requireSuccessfulPushJobs(get, selected.candidate),
+    ]);
+    appendFileSync(
+      process.env.GITHUB_OUTPUT,
+      `candidate=${selected.candidate}\nqualification=${JSON.stringify(selected)}\n`
+    );
     console.log(
-      `Verified PR #${input.pr}, develop ${input.candidate}, tree ${accepted.tree}`
+      `Qualified PR #${pr} for isolated testing at ${selected.candidate} on ${selected.image}`
     );
     return;
   }
@@ -281,21 +430,23 @@ async function main() {
     process.argv.includes("--promote"),
     "Select a promotion mode"
   );
-
-  const current = await inspectCandidate(get, input);
+  const selected = JSON.parse(process.env.RELEASE_QUALIFICATION ?? "null");
   requireEvidence(
-    current.synthetic === accepted.synthetic,
-    "The tested PR merge commit changed during qualification"
+    SHA_RE.test(selected?.candidate ?? ""),
+    "Missing qualification from this run"
   );
+  await requireSuccessfulPushJobs(get, selected.candidate);
+  requireSameQualification(selected, await qualification(selected.candidate));
   const record =
-    `PR #${input.pr}\n\nDevelop: ${input.candidate}\n\nMain: ${accepted.base}\n\n` +
-    `Tree: ${accepted.tree}\n\nStaging Docker image ID attested by owner: ${input.image}`;
+    `PR #${pr}\n\nDevelop: ${selected.candidate}\n\nMain: ${selected.base}\n\n` +
+    `Tree: ${selected.tree}\n\nCoolify staging deployment: ${selected.deployment}\n\n` +
+    `Observed Docker image ID: ${selected.image}`;
   const token = process.env.RELEASE_APP_TOKEN;
   const checks = [];
-  const externalId = `${input.pr}/${accepted.base}/${input.candidate}/${input.image}`;
+  const externalId = `${pr}/${selected.base}/${selected.candidate}/${selected.image}`;
   try {
     // GitHub evaluates required checks on either the PR head or its test merge.
-    for (const sha of [input.candidate, accepted.synthetic]) {
+    for (const sha of [selected.candidate, selected.synthetic]) {
       const check = await github("/check-runs", token, {
         name: context,
         head_sha: sha,
@@ -304,31 +455,42 @@ async function main() {
         external_id: externalId,
         details_url: `https://github.com/${repository}/actions/runs/${process.env.GITHUB_RUN_ID}`,
         output: {
-          title: "Owner accepted the qualified staging revision",
+          title: "Exact staging revision qualified",
           summary: record,
         },
       });
       checks.push(check);
       requireEvidence(
-        check.head_sha === sha &&
-          check.app?.slug === "smartflowsocial-release-gate",
+        check.head_sha === sha && check.app?.id === 6333224,
         "GitHub did not record the promotion check from the expected App and revision"
       );
     }
-    await requireLiveStaging(input.candidate);
-    const latest = await inspectCandidate(get, input);
-    requireEvidence(
-      latest.synthetic === accepted.synthetic,
-      "The tested PR merge commit changed before merge"
-    );
+    requireSameQualification(selected, await qualification(selected.candidate));
+    const current = await inspectCandidate(get, {
+      pr,
+      candidate: selected.candidate,
+    });
+    requireSameQualification(selected, { ...selected, ...current });
     const result = await mergeExactPullRequest({
-      pr: input.pr,
-      nodeId: latest.nodeId,
-      candidate: input.candidate,
+      pr,
+      nodeId: selected.nodeId,
+      candidate: selected.candidate,
       token,
     });
+    requireEvidence(
+      SHA_RE.test(result.sha),
+      "GitHub did not return the production merge SHA"
+    );
+    const merged = await get(`/git/commits/${result.sha}`);
+    requireEvidence(
+      merged.tree.sha === selected.tree &&
+        merged.parents.length === 2 &&
+        merged.parents[0].sha === selected.base &&
+        merged.parents[1].sha === selected.candidate,
+      "Incident: the production merge differs from the qualified tree or parents"
+    );
     console.log(
-      `Merged qualified PR #${input.pr} as ${result.sha} via ${result.api}`
+      `Merged qualified PR #${pr} as ${result.sha} via ${result.api}\n${record}`
     );
   } catch (error) {
     const revocations = await Promise.allSettled(

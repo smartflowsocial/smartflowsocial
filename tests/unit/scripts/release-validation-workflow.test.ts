@@ -14,7 +14,9 @@ describe("release validation compose checkout", () => {
 
   it("sends candidate_sha into the reusable compose workflow", () => {
     expect(caller).toContain("uses: ./.github/workflows/self-host-compose.yml");
-    expect(caller).toContain("candidate_sha: ${{ inputs.candidate_sha }}");
+    expect(caller).toContain(
+      "candidate_sha: ${{ needs.prepare.outputs.candidate }}"
+    );
   });
 
   it("checks out that commit instead of the dispatch ref", () => {

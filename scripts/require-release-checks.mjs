@@ -2,7 +2,7 @@
  * Fails unless the named commits already have successful required checks.
  * Does not create a GitHub Release and does not deploy.
  *
- *   CANDIDATE_SHA=... PUBLISHER_SHA=... OWNER_APPROVAL=approve-release \
+ *   CANDIDATE_SHA=... PUBLISHER_SHA=... \
  *     node scripts/require-release-checks.mjs --expect-head
  */
 
@@ -73,10 +73,8 @@ async function main() {
     candidateSha: process.env.CANDIDATE_SHA,
     publisherSha: process.env.PUBLISHER_SHA,
     publisherMode: process.env.PUBLISHER_MODE,
-    ownerApproval: process.env.OWNER_APPROVAL,
     headSha: process.argv.includes("--expect-head") ? headSha() : undefined,
     expectHead: process.argv.includes("--expect-head"),
-    qualificationOnly: process.argv.includes("--qualify-only"),
   });
   if (inputErrors.length > 0) {
     for (const error of inputErrors) console.error(error);

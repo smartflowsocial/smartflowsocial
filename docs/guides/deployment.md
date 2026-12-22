@@ -899,7 +899,8 @@ upstream smartflow {
 Coolify builds staging from canonical `develop`. Keep production on canonical `main` and disable
 pull-request previews on the production resource. The
 [release workflow](../releases/release-validation.md) records the qualified staging commit and
-running Docker image before promotion.
+running Docker image before an authorized agent promotes through the protected workflow. A paused
+deploy-on-push switch or active deployment blocks routine promotion.
 
 For rollback, pause production auto-deploy and cancel a queued superseding replacement if needed. In
 the production application's **Rollback** tab, choose the last qualified, retained image using the

@@ -78,7 +78,6 @@ describe("release check evaluation", () => {
         candidateSha: candidate,
         publisherSha: "",
         publisherMode: "internal",
-        ownerApproval: "approve-release",
         headSha: candidate,
         expectHead: true,
       })
@@ -92,7 +91,6 @@ describe("release check evaluation", () => {
         candidateSha: candidate,
         publisherSha: publisher,
         publisherMode: "internal",
-        ownerApproval: "approve-release",
         headSha: candidate,
         expectHead: true,
       }).join("\n")
@@ -105,7 +103,6 @@ describe("release check evaluation", () => {
         candidateSha: candidate,
         publisherSha: "",
         publisherMode: "http",
-        ownerApproval: "approve-release",
         headSha: publisher,
         expectHead: true,
       }).join("\n")
@@ -114,16 +111,6 @@ describe("release check evaluation", () => {
       releaseInputErrors({
         candidateSha: candidate,
         publisherSha: publisher,
-        ownerApproval: "yes",
-        headSha: candidate,
-        expectHead: true,
-      }).join("\n")
-    ).toMatch(/approve-release/);
-    expect(
-      releaseInputErrors({
-        candidateSha: candidate,
-        publisherSha: publisher,
-        ownerApproval: "approve-release",
         headSha: publisher,
         expectHead: true,
       }).join("\n")

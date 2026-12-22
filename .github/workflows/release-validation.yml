@@ -1,65 +1,56 @@
-# Release qualification for one immutable commit. An owner dispatch from the
-# protected policy branch can also promote the qualified canonical release PR.
+# Authorized agents dispatch this workflow on the frozen policy ref.
 name: Release validation
 
 on:
   workflow_dispatch:
     inputs:
-      candidate_sha:
-        description: Full 40-character application commit to validate
+      promotion_pr:
+        description: Canonical develop to main PR number
         required: true
         type: string
-      owner_approval:
-        description: Type approve-release for promotion. Leave empty for isolated validation.
-        required: false
-        type: string
-      promotion_pr:
-        description: Canonical develop to main PR number. Leave empty for validation only.
-        required: false
-        type: string
-      staging_image_id:
-        description: Running staging Docker image ID, required for promotion.
-        required: false
-        type: string
-      verify_gate_credentials:
-        description: Verify the release App and its check publisher without merging a PR.
-        required: false
-        default: false
-        type: boolean
 
 permissions:
   contents: read
-  checks: read
 
 concurrency:
-  group: ${{ inputs.promotion_pr != '' && 'production-promotion' || format('release-validation-{0}', inputs.candidate_sha) }}
+  group: production-promotion
   cancel-in-progress: false
 
 jobs:
-  checks:
-    name: Require release checks
-    if: "!inputs.verify_gate_credentials"
+  prepare:
+    name: Verify the current staging candidate
+    if: github.ref == 'refs/heads/release-policy-v4' && github.run_attempt == 1
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    environment: release-promotion
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    outputs:
+      candidate: ${{ steps.candidate.outputs.candidate }}
+      qualification: ${{ steps.candidate.outputs.qualification }}
     steps:
-      - name: Checkout the selected qualification policy
+      - name: Checkout the protected policy
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
 
-      - name: Require successful checks for the candidate
+      - name: Read the release PR, CI, and running staging image
+        id: candidate
         env:
-          CANDIDATE_SHA: ${{ inputs.candidate_sha }}
-          PUBLISHER_MODE: internal
-          APP_REPOSITORY: ${{ github.repository }}
-          GITHUB_TOKEN: ${{ github.token }}
-        run: node scripts/require-release-checks.mjs --qualify-only
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_PR: ${{ inputs.promotion_pr }}
+          STAGING_OBSERVER_HOST: ${{ vars.STAGING_OBSERVER_HOST }}
+          STAGING_OBSERVER_HOST_KEY: ${{ vars.STAGING_OBSERVER_HOST_KEY }}
+          STAGING_OBSERVER_KEY: ${{ secrets.STAGING_OBSERVER_KEY }}
+        run: node scripts/production-promotion.mjs --prepare
 
   production-csp:
     name: Production CSP smoke
     runs-on: ubuntu-latest
-    needs: checks
+    needs: prepare
     timeout-minutes: 30
     services:
       postgres:
@@ -95,17 +86,19 @@ jobs:
       ALLOW_HYDRATION_EXCEPTIONS: "false"
     steps:
       - name: Checkout the candidate commit
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ inputs.candidate_sha }}
+          ref: ${{ needs.prepare.outputs.candidate }}
           fetch-depth: 1
           persist-credentials: false
 
       - name: Confirm the checkout is the candidate
+        env:
+          CANDIDATE_SHA: ${{ needs.prepare.outputs.candidate }}
         run: |
           actual="$(git rev-parse HEAD)"
-          if [ "$actual" != "${{ inputs.candidate_sha }}" ]; then
-            echo "checked out $actual, expected ${{ inputs.candidate_sha }}"
+          if [ "$actual" != "$CANDIDATE_SHA" ]; then
+            echo "checked out $actual, expected $CANDIDATE_SHA"
             exit 1
           fi
 
@@ -142,7 +135,7 @@ jobs:
   clean-room:
     name: Clean-room self-host
     runs-on: ubuntu-latest
-    needs: checks
+    needs: prepare
     timeout-minutes: 45
     services:
       postgres:
@@ -175,17 +168,19 @@ jobs:
       SFS_DEPLOYMENT_MODE: self_hosted
     steps:
       - name: Checkout the candidate commit
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ inputs.candidate_sha }}
+          ref: ${{ needs.prepare.outputs.candidate }}
           fetch-depth: 1
           persist-credentials: false
 
       - name: Confirm the checkout is the candidate
+        env:
+          CANDIDATE_SHA: ${{ needs.prepare.outputs.candidate }}
         run: |
           actual="$(git rev-parse HEAD)"
-          if [ "$actual" != "${{ inputs.candidate_sha }}" ]; then
-            echo "checked out $actual, expected ${{ inputs.candidate_sha }}"
+          if [ "$actual" != "$CANDIDATE_SHA" ]; then
+            echo "checked out $actual, expected $CANDIDATE_SHA"
             exit 1
           fi
 
@@ -209,38 +204,28 @@ jobs:
 
   compose:
     name: Self-host Compose
-    needs: checks
+    needs: prepare
     uses: ./.github/workflows/self-host-compose.yml
     with:
-      candidate_sha: ${{ inputs.candidate_sha }}
+      candidate_sha: ${{ needs.prepare.outputs.candidate }}
 
   promote:
-    name: Promote accepted release
-    if: inputs.promotion_pr != ''
-    needs: [checks, production-csp, clean-room, compose]
+    name: Promote the qualified release
+    needs: [prepare, production-csp, clean-room, compose]
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    environment: release-approval
+    environment: release-promotion
     permissions:
       contents: read
       actions: read
       pull-requests: read
       id-token: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-      RELEASE_PR: ${{ inputs.promotion_pr }}
-      RELEASE_CANDIDATE_SHA: ${{ inputs.candidate_sha }}
-      RELEASE_OWNER_APPROVAL: ${{ inputs.owner_approval }}
-      STAGING_IMAGE_ID: ${{ inputs.staging_image_id }}
     steps:
       - name: Checkout the protected policy
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-
-      - name: Verify the owner, current PR and staging evidence
-        run: node scripts/production-promotion.mjs --verify-only
 
       - name: Obtain the repository-only release token
         id: release-token
@@ -250,41 +235,13 @@ jobs:
           permission-checks: write
           permission-contents: write
 
-      - name: Record acceptance and merge the exact qualified PR
+      - name: Recheck staging and merge the exact qualified PR
         env:
+          GH_TOKEN: ${{ github.token }}
           RELEASE_APP_TOKEN: ${{ steps.release-token.outputs.token }}
+          RELEASE_PR: ${{ inputs.promotion_pr }}
+          RELEASE_QUALIFICATION: ${{ needs.prepare.outputs.qualification }}
+          STAGING_OBSERVER_HOST: ${{ vars.STAGING_OBSERVER_HOST }}
+          STAGING_OBSERVER_HOST_KEY: ${{ vars.STAGING_OBSERVER_HOST_KEY }}
+          STAGING_OBSERVER_KEY: ${{ secrets.STAGING_OBSERVER_KEY }}
         run: node scripts/production-promotion.mjs --promote
-
-  probe:
-    name: Verify release App credentials
-    if: >-
-      inputs.verify_gate_credentials &&
-      inputs.promotion_pr == '' &&
-      github.ref == 'refs/heads/release-policy-v3' &&
-      github.actor_id == '34356024' &&
-      github.run_attempt == 1
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    environment: release-approval
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - name: Obtain a check-only release token
-        id: release-token
-        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3
-        with:
-          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
-          permission-checks: write
-          permission-contents: read
-
-      - name: Verify the trusted publisher on the frozen policy commit
-        env:
-          GH_TOKEN: ${{ steps.release-token.outputs.token }}
-        run: |
-          gh api "repos/$GITHUB_REPOSITORY/check-runs" \
-            -f 'name=Production promotion / qualified develop' \
-            -f "head_sha=$GITHUB_SHA" -f status=completed -f conclusion=failure \
-            -f 'output[title]=Credential probe, no release candidate' \
-            -f 'output[summary]=The App can report this check. A release must have a successful PR-specific check.' \
-            --jq '{name, conclusion, head_sha, app: .app.slug}'
