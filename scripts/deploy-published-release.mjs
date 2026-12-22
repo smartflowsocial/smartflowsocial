@@ -4,6 +4,10 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 
 import {
+  liveHealth,
+  verifyHostedNavigation,
+} from "./check-hosted-deployment.mjs";
+import {
   productionVersion,
   releaseVersionError,
 } from "./check-release-version.mjs";
