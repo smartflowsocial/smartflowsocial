@@ -17,6 +17,7 @@ export const APP_REQUIRED_CHECKS = [
   "E2E Core",
   "Gitleaks",
   "Self-host Compose",
+  "Production acceptance",
 ];
 
 export const PUBLISHER_REQUIRED_CHECKS = [

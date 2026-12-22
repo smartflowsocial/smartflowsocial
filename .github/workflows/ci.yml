@@ -129,9 +129,6 @@ jobs:
       - name: TypeScript
         run: pnpm exec bash scripts/typecheck.sh
 
-      - name: Exercise production gate fixtures
-        run: node --test scripts/production-promotion.fixtures.mjs
-
       - name: Lint workflows
         uses: raven-actions/actionlint@v2
         with:
@@ -560,3 +557,74 @@ jobs:
         run: |
           docker logs smartflow-ci || true
           docker logs smartflow-ci-hosted || true
+
+  production-acceptance:
+    name: Production acceptance
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: smartflow_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d smartflow_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      NODE_ENV: production
+      PORT: "3000"
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/smartflow_test
+      REDIS_URL: redis://127.0.0.1:6379
+      SESSION_SECRET: release-csp-session-secret-32-characters-min
+      CRON_SECRET: release-csp-cron-secret-32-characters-minimum
+      SFS_DEPLOYMENT_MODE: self_hosted
+      ALLOW_HYDRATION_EXCEPTIONS: "false"
+      CLEAN_ROOM_REDIS: isolated
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Cache Cypress binary
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/Cypress
+          key: cypress-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+
+      - name: Install Cypress binary
+        run: pnpm exec cypress install
+
+      - name: Build the production server
+        run: pnpm build
+
+      - name: Exercise the clean-room web, worker, and internal publisher
+        run: pnpm test:self-host-acceptance
+
+      - name: Open the production build in a browser
+        run: pnpm exec start-server-and-test "pnpm start" http://127.0.0.1:3000 "pnpm test:e2e:production-csp"

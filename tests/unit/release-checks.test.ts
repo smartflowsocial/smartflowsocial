@@ -29,7 +29,11 @@ describe("release check evaluation", () => {
   it("passes when the latest required run succeeded", () => {
     const runs = APP_REQUIRED_CHECKS.flatMap((name, index) => [
       run(name, "failure", `2026-11-18T07:0${index}:00Z`),
-      run(name, "success", `2026-11-18T08:0${index}:00Z`),
+      run(
+        name,
+        "success",
+        `2026-11-18T08:${String(index).padStart(2, "0")}:00Z`
+      ),
     ]);
     expect(evaluateRequiredChecks(runs, APP_REQUIRED_CHECKS)).toEqual([]);
   });

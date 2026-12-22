@@ -11,7 +11,6 @@ import { execFileSync } from "node:child_process";
 import {
   APP_REQUIRED_CHECKS,
   evaluateRequiredChecks,
-  publisherReleasePlan,
   releaseInputErrors,
 } from "./release-checks.mjs";
 
@@ -29,7 +28,7 @@ async function checkRuns(repository, sha) {
   if (!token) {
     throw new Error("GITHUB_TOKEN is required to read check runs");
   }
-  /** @type {Array<{ name?: string, status?: string, conclusion?: string | null, completed_at?: string | null }>} */
+  /** @type {Array<{ name?: string, status?: string, conclusion?: string | null, completed_at?: string | null, head_sha?: string, app?: { id?: number } }>} */
   const runs = [];
   for (let page = 1; page <= 10; page += 1) {
     const url = `https://api.github.com/repos/${repository}/commits/${sha}/check-runs?per_page=100&page=${page}`;
@@ -54,21 +53,21 @@ async function checkRuns(repository, sha) {
   return runs;
 }
 
-function report(label, failures) {
-  if (failures.length === 0) {
-    console.log(`${label}: required checks passed`);
-    return;
+export async function requireReleaseChecks(repository, candidate) {
+  const runs = await checkRuns(repository, candidate);
+  const failures = evaluateRequiredChecks(
+    runs.filter((run) => run.app?.id === 15368 && run.head_sha === candidate),
+    APP_REQUIRED_CHECKS
+  );
+  if (failures.length) {
+    throw new Error(
+      failures.map(({ name, result }) => `${name} is ${result}`).join("\n")
+    );
   }
-  for (const failure of failures) {
-    console.error(`${label}: ${failure.name} is ${failure.result}`);
-  }
+  console.log(`${repository}@${candidate}: required checks passed`);
 }
 
 async function main() {
-  const publisherPlan = publisherReleasePlan({
-    publisherMode: process.env.PUBLISHER_MODE,
-    publisherSha: process.env.PUBLISHER_SHA,
-  });
   const inputErrors = releaseInputErrors({
     candidateSha: process.env.CANDIDATE_SHA,
     publisherSha: process.env.PUBLISHER_SHA,
@@ -82,18 +81,10 @@ async function main() {
   }
 
   const candidate = process.env.CANDIDATE_SHA;
-  const appRuns = await checkRuns(APP_REPOSITORY, candidate);
-  const appFailures = evaluateRequiredChecks(appRuns, APP_REQUIRED_CHECKS);
-  report(`${APP_REPOSITORY}@${candidate}`, appFailures);
-  if (publisherPlan.mode !== "internal") {
-    process.exit(1);
-  }
+  await requireReleaseChecks(APP_REPOSITORY, candidate);
   console.log(
     "internal publisher: this release does not check an external HTTP publisher"
   );
-  if (appFailures.length > 0) {
-    process.exit(1);
-  }
   console.log(
     "release checks passed for this candidate. No release was published and nothing was deployed."
   );

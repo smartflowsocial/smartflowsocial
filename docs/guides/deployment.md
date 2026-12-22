@@ -896,18 +896,23 @@ upstream smartflow {
 
 ## Hosted staging and production rollback
 
-Coolify builds staging from canonical `develop`. Keep production on canonical `main` and disable
-pull-request previews on the production resource. The
-[release workflow](../releases/release-validation.md) records the qualified staging commit and
-running Docker image before an authorized agent promotes through the protected workflow. A paused
-deploy-on-push switch or active deployment blocks routine promotion.
+Coolify builds staging on pushes to `develop`. Production uses the exact commit from an eligible
+published GitHub release. The [release workflow](../releases/release-validation.md) pins the
+production revision and checks health after Coolify finishes. Production push deployments and PR
+previews stay disabled.
 
-For rollback, pause production auto-deploy and cancel a queued superseding replacement if needed. In
-the production application's **Rollback** tab, choose the last qualified, retained image using the
-previously recorded source revision and Docker image ID. Verify that the running revision returned
-to that image. Check health, restart count, sign-in CSP and signed-out navigation. Keep additive
+For an incident pause, set `PRODUCTION_RELEASES_ENABLED=false` in the GitHub `production-release`
+environment and cancel a queued superseding replacement in Coolify if needed. In the production
+application's **Rollback** tab, choose the last qualified retained image using its commit. Verify
+the running revision, health, restart count, sign-in CSP, and signed-out navigation. Leave additive
 schema changes in place and verify worker compatibility with pending jobs. Apply forward source
-fixes through `develop`; resume automatic deployment after the recovery release is qualified.
+fixes through `develop` and publish a new version after the recovery checks. Set the environment
+variable back to `true` for the recovery release.
+
+The Coolify release credential has Read, Write, and Deploy on the production application only.
+Rotate it using the same scope and replace `COOLIFY_RELEASE_TOKEN` in `production-release`.
+Production stays pinned to its last requested commit, so any recovery build should explicitly verify
+the source revision before enqueueing.
 
 The December 2026 staging migration bridge records four already-applied, byte-identical relationship
 migrations under their canonical names. Run `scripts/reconcile-staging-migration-history.sql` once

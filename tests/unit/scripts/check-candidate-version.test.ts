@@ -10,6 +10,7 @@ import {
   PUBLISHED_RC_SHA,
   validateWorkingTreeVersions,
 } from "../../../scripts/check-candidate-version.mjs";
+import { productionVersion } from "../../../scripts/check-release-version.mjs";
 
 const HEAD = "d".repeat(40);
 
@@ -155,8 +156,8 @@ describe("working tree versions", () => {
     const beta2Record = JSON.parse(
       readFileSync("docs/releases/v1.0.0-beta.2.manifest.json", "utf8")
     ) as { applicationReleaseSha: string; productionDeployed: boolean };
-    expect(packageJson.version).toBe(CANDIDATE_VERSION);
-    expect(candidateRecord.version).toBe(packageJson.version);
+    expect(productionVersion(`v${packageJson.version}`)).not.toBeNull();
+    expect(candidateRecord.version).toBe(CANDIDATE_VERSION);
     expect(beta2Record.applicationReleaseSha).toBe(PUBLISHED_BETA_2_SHA);
     expect(beta2Record.productionDeployed).toBe(false);
   });
