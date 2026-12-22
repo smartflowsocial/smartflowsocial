@@ -1,4 +1,4 @@
-<!-- Target develop for all changes. The canonical develop → main PR is reserved for release promotion. -->
+<!-- Target develop for development work. Open a develop-to-main PR to prepare an ordinary release. -->
 
 ## Summary
 

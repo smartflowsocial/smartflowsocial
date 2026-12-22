@@ -1,17 +1,14 @@
 # Release checklist
 
-`v1.0.0-rc.1` is the latest published GitHub prerelease. The tag is
+`v1.0.0-rc.1` is a historical GitHub prerelease. The tag is
 `7b9903532637525685dcb915081cb0824b2b43f6`, published 2026-11-20T19:23:53Z. Do not move it. It is
 not stable `v1.0.0`. `v1.0.0-beta.2` stays at `5be28add1a8ef1d078e8ba9c885ca68249d0a54f`, published
 2026-11-19T07:47:40Z. Its `package.json` says `1.0.0-beta.1`. `v1.0.0-beta.1` stays at
 `9b1e08cf9a8cf381b640d26c26277e2b0c5ad169`. Do not move either beta tag.
 
-The working tree is `1.0.0-rc.1`. Do not tag `v1.0.0` from this checklist. `develop` can move past
-the rc.1 tag. A later commit is not inside the tag.
-
-A green CI run on `main`, or on any commit other than the candidate, is not evidence for that
-candidate. Leave a box unchecked until that command has been run on the commit you intend to tag. Do
-not mark a live website, a production deploy, or a legal review as done from a source change.
+Use the version in the exact commit you intend to publish. Verify CI, staging, and the GitHub tag
+against that commit before release publication. The hosted release procedure is documented in
+[Staging and production releases](release-validation.md).
 
 ## Published v1.0.0-beta.1
 
@@ -28,11 +25,9 @@ not mark a live website, a production deploy, or a legal review as done from a s
 
 ## Next release
 
-For a hosted deployment, follow [Release validation](release-validation.md). The protected workflow
-verifies the exact current `develop` commit, deployed staging image, required CI, isolated
-production CSP and clean-room self-host checks. Pending, skipped, and failed jobs block promotion.
-The release workflow merges the qualified PR and Coolify deploys automatically. GitHub version tags
-and GitHub Releases follow their separate publishing process.
+Verify staging and the required CI on the protected `main` release commit. Publish the corresponding
+GitHub version after the [release checks](release-validation.md) pass. Watch the resulting Coolify
+deployment and verify the resulting revision and health.
 
 Publishing is in-process. `publisher_mode` must be `internal` and `publisher_sha` must be empty.
 
@@ -83,7 +78,7 @@ Publishing is in-process. `publisher_mode` must be `internal` and `publisher_sha
       the Nostr contact
 - [ ] Self-host docs say Node.js 26.13.1 or newer
 
-## Human
+## Additional release checks
 
 - [x] Live `https://smartflow.social/pricing/` on 17 November 2026 says hosted commission is 10% on
       Free, 7.5% on Starter, 5% on Creator, and 0% on Pro and Founder, and self-hosted commission is
@@ -98,7 +93,6 @@ Publishing is in-process. `publisher_mode` must be `internal` and `publisher_sha
 - [ ] No `paying` or `unknown` campaign payout is left for the new build to retry
 - [ ] Cloudflare token scopes, GitHub permissions, and backups were checked by a person
 - [ ] The operator ran one controlled NWC reconciliation against a wallet they control
-- [ ] The tag is created by the owner. This file does not create it
 
 ## Still not done by a source change
 

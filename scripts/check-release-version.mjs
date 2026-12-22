@@ -9,6 +9,16 @@
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
+export function productionVersion(tag) {
+  const match =
+    /^v(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})(?:-rc\.([1-9]\d{0,8}))?$/.exec(
+      tag
+    );
+  return match
+    ? [...match.slice(1, 4).map(Number), match[4] ? Number(match[4]) : Infinity]
+    : null;
+}
+
 export function releaseTagVersion(tag) {
   const trimmed = String(tag ?? "").trim();
   if (!trimmed.startsWith("v") || trimmed.length < 2) return null;
