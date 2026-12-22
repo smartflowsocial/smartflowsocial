@@ -628,3 +628,19 @@ jobs:
 
       - name: Open the production build in a browser
         run: pnpm exec start-server-and-test "pnpm start" http://127.0.0.1:3000 "pnpm test:e2e:production-csp"
+
+  staging-smoke:
+    name: Staging deployment smoke
+    if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout the staging smoke test
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Wait for the deployed revision and smoke-test staging
+        run: node scripts/check-hosted-deployment.mjs

@@ -153,60 +153,6 @@ async function history() {
   return deployments;
 }
 
-async function liveHealth() {
-  const response = await fetch(
-    `${production}/healthcheck?release=${Date.now()}`,
-    {
-      headers: { Accept: "application/json", "Cache-Control": "no-store" },
-      redirect: "error",
-      signal: AbortSignal.timeout(12_000),
-    }
-  );
-  requireEvidence(
-    response.ok,
-    `Production health returned HTTP ${response.status}`
-  );
-  const data = await response.json();
-  requireEvidence(
-    data.status === "ok" &&
-      data.deploymentMode === "hosted" &&
-      data.sourceCommitStatus === "build" &&
-      data.publisherBackend === "internal" &&
-      data.nostrReadBackend === "internal" &&
-      SHA_RE.test(data.sourceCommit),
-    "Production health did not report a healthy hosted build revision"
-  );
-  return data.sourceCommit;
-}
-
-async function verifyHostedNavigation() {
-  const responses = await Promise.all(
-    ["/", "/dashboard", "/plans"].map((path) =>
-      fetch(production + path, {
-        redirect: "manual",
-        signal: AbortSignal.timeout(12_000),
-      })
-    )
-  );
-  const [signin, dashboard, plans] = responses;
-  const scripts =
-    signin.headers
-      .get("content-security-policy")
-      ?.split(";")
-      .find((policy) => policy.trim().startsWith("script-src ")) ?? "";
-  const login = new URL(dashboard.headers.get("location") ?? "/", production);
-  requireEvidence(
-    signin.ok &&
-      plans.ok &&
-      /'nonce-[A-Za-z0-9+/_=-]+'/.test(scripts) &&
-      !scripts.includes("'unsafe-inline'") &&
-      [302, 303, 307].includes(dashboard.status) &&
-      login.origin === production &&
-      login.pathname === "/login",
-    "Production sign-in, plans, or protected navigation smoke failed"
-  );
-}
-
 async function verifyDeployment(candidate, decision) {
   for (let attempt = 0; attempt < 110; attempt += 1) {
     const entries = await history();
@@ -227,10 +173,11 @@ async function verifyDeployment(candidate, decision) {
     const waitingOnQueue =
       decision.action !== "verify" && row?.status !== "finished";
     let live;
-    if (!waitingOnQueue) live = await liveHealth().catch(() => undefined);
+    if (!waitingOnQueue)
+      live = await liveHealth(production).catch(() => undefined);
     if (live === candidate) {
       await sleep(12_000);
-      if ((await liveHealth()) === candidate) return row;
+      if ((await liveHealth(production)) === candidate) return row;
     }
     await sleep(12_000);
   }
@@ -262,7 +209,7 @@ async function main() {
   const [app, entries, running] = await Promise.all([
     api(appPath),
     history(),
-    liveHealth(),
+    liveHealth(production),
   ]);
   requireEvidence(
     app.uuid === appUuid &&
@@ -287,7 +234,7 @@ async function main() {
     await api(appPath, { git_commit_sha: candidate, instant_deploy: true });
   }
   const deployment = await verifyDeployment(candidate, decision);
-  await verifyHostedNavigation();
+  await verifyHostedNavigation(production);
   const details = deployment?.deployment_uuid
     ? ` (Coolify deployment ${deployment.deployment_uuid})`
     : "";

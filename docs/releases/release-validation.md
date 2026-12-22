@@ -3,7 +3,7 @@
 Development and dependency PRs usually target `develop`. Required CI includes frozen installation,
 the full locked dependency audit, migration and Docker boot checks, Cypress, and hosted and
 self-hosted acceptance. Coolify deploys `develop` to staging automatically. For a release, verify
-staging health for the full candidate SHA, sign-in and signed-out navigation, and the change's
+that the **Staging deployment smoke** check passed on the candidate SHA and exercise the change's
 affected paths. Keep restricted feature activation settings within their existing decisions.
 
 ## Publish from main
