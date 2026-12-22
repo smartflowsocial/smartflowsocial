@@ -10,6 +10,7 @@
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
+import { productionVersion } from "./check-release-version.mjs";
 import { gitCommit, validateReleaseRecord } from "./release-record.mjs";
 
 export const CANDIDATE_VERSION = "1.0.0-rc.1";
@@ -38,20 +39,14 @@ export function validateWorkingTreeVersions(input) {
   const candidate = input.candidate ?? {};
   const beta2 = input.beta2 ?? {};
 
-  if (packageJson.version !== CANDIDATE_VERSION) {
+  if (!productionVersion(`v${packageJson.version}`)) {
     errors.push(
-      `package.json version is ${String(packageJson.version)}. The unreleased candidate is ${CANDIDATE_VERSION}.`
+      `package.json version is ${String(packageJson.version)}. Use a stable version or a numbered release candidate.`
     );
   }
   if (packageJson.private !== true) {
     errors.push('package.json "private" must stay true');
   }
-  if (packageJson.version === "1.0.0-beta.1") {
-    errors.push(
-      "package.json still says 1.0.0-beta.1. That string remains only on the published tags."
-    );
-  }
-
   for (const error of validateReleaseRecord(candidate, {
     headSha: input.headSha ?? null,
     required: ["app"],
@@ -206,7 +201,7 @@ function main() {
     process.exit(1);
   }
   console.log(
-    `candidate ${CANDIDATE_VERSION} is ${PUBLISHED_RC_SHA}. v1.0.0-beta.2 is ${PUBLISHED_BETA_2_SHA}. No tag was moved.`
+    `Published history: ${CANDIDATE_VERSION} is ${PUBLISHED_RC_SHA}. v1.0.0-beta.2 is ${PUBLISHED_BETA_2_SHA}. No tag was moved.`
   );
 }
 

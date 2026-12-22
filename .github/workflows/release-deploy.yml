@@ -1,0 +1,56 @@
+name: Deploy published release
+
+on:
+  release:
+    types: [published]
+  # Release events emitted using GITHUB_TOKEN are suppressed. Automated publishers
+  # can dispatch this same workflow on main with the published release ID.
+  workflow_dispatch:
+    inputs:
+      release_id:
+        description: ID of the published GitHub release
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  dispatch:
+    name: Route the published release to main
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Invoke the workflow on the protected main ref
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ github.event.release.id }}
+        run: gh workflow run release-deploy.yml --repo "$GITHUB_REPOSITORY" --ref main -f "release_id=$RELEASE_ID"
+
+  deploy:
+    name: Deploy exact published commit
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production-release
+    concurrency:
+      group: smartflowsocial-production-deployment
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      checks: read
+    steps:
+      - name: Checkout deployment logic from main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Validate, deploy, and verify the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ inputs.release_id }}
+          PRODUCTION_RELEASES_ENABLED: ${{ vars.PRODUCTION_RELEASES_ENABLED }}
+          COOLIFY_RELEASE_TOKEN: ${{ secrets.COOLIFY_RELEASE_TOKEN }}
+        run: node scripts/deploy-published-release.mjs

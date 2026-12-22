@@ -1,17 +1,14 @@
 # Release checklist
 
-`v1.0.0-rc.1` is the latest published GitHub prerelease. The tag is
+`v1.0.0-rc.1` is a historical GitHub prerelease. The tag is
 `7b9903532637525685dcb915081cb0824b2b43f6`, published 2026-11-20T19:23:53Z. Do not move it. It is
 not stable `v1.0.0`. `v1.0.0-beta.2` stays at `5be28add1a8ef1d078e8ba9c885ca68249d0a54f`, published
 2026-11-19T07:47:40Z. Its `package.json` says `1.0.0-beta.1`. `v1.0.0-beta.1` stays at
 `9b1e08cf9a8cf381b640d26c26277e2b0c5ad169`. Do not move either beta tag.
 
-The working tree is `1.0.0-rc.1`. Do not tag `v1.0.0` from this checklist. `develop` can move past
-the rc.1 tag. A later commit is not inside the tag.
-
-A green CI run on `main`, or on any commit other than the candidate, is not evidence for that
-candidate. Leave a box unchecked until that command has been run on the commit you intend to tag. Do
-not mark a live website, a production deploy, or a legal review as done from a source change.
+Use the version in the exact commit you intend to publish. Verify CI, staging, and the GitHub tag
+against that commit before release publication. The hosted release procedure is documented in
+[Staging and production releases](release-validation.md).
 
 ## Published v1.0.0-beta.1
 
@@ -28,33 +25,11 @@ not mark a live website, a production deploy, or a legal review as done from a s
 
 ## Next release
 
-Run the Release validation workflow on the candidate commit after
-`.github/workflows/release-validation.yml` is on the default branch. The workflow checks out that
-SHA and requires the checks below to be `success` on that SHA. Pending, failed, and skipped required
-checks fail the run. It does not publish a release and it does not deploy.
+Verify staging and the required CI on the protected `main` release commit. Publish the corresponding
+GitHub version after the [release checks](release-validation.md) pass. Watch the resulting Coolify
+deployment and verify the resulting revision and health.
 
-Type `approve-release` only when you mean to record owner approval. Configure the `release-approval`
-GitHub environment with required reviewers so the typed phrase is not the only gate.
-
-Required on the application SHA:
-
-- Lint, Format & Type Check
-- Tests & Coverage
-- Internal Nostr paths
-- Clean install migrations
-- Build & Bundle Budget
-- Docker image boots
-- E2E Smoke
-- Gitleaks
-- Production CSP smoke, executed by the release workflow against that SHA
-- Clean-room self-host, executed by the release workflow against that SHA
-
-Publishing is in-process. `publisher_mode` must be `internal` and `publisher_sha` must be empty.
-`scripts/release-checks.mjs` also requires `E2E Core` and `Self-host Compose` on the candidate SHA.
-The `Protect main` ruleset does not currently require those two names, or `Internal Nostr paths`, or
-`Docker image boots`. Do not treat a ruleset gap as a passed check.
-
-A skipped required job does not satisfy its name.
+The in-process Nostr publisher is qualified by the required Internal Nostr paths check.
 
 ## Automated
 
@@ -103,7 +78,7 @@ A skipped required job does not satisfy its name.
       the Nostr contact
 - [ ] Self-host docs say Node.js 26.13.1 or newer
 
-## Human
+## Additional release checks
 
 - [x] Live `https://smartflow.social/pricing/` on 17 November 2026 says hosted commission is 10% on
       Free, 7.5% on Starter, 5% on Creator, and 0% on Pro and Founder, and self-hosted commission is
@@ -118,7 +93,6 @@ A skipped required job does not satisfy its name.
 - [ ] No `paying` or `unknown` campaign payout is left for the new build to retry
 - [ ] Cloudflare token scopes, GitHub permissions, and backups were checked by a person
 - [ ] The operator ran one controlled NWC reconciliation against a wallet they control
-- [ ] The tag is created by the owner. This file does not create it
 
 ## Still not done by a source change
 

@@ -1,49 +1,42 @@
-# Release validation and production promotion
+# Staging and production releases
 
-Coolify deploys merged `develop` commits to staging. Open a release PR from the canonical
-`smartflowsocial/smartflowsocial:develop` branch into `main`. Keep it current with `main`. After a
-production merge, synchronize `main` ancestry into `develop` through an integration PR. Resolve any
-conflicts before staging qualification. The release PR uses a merge commit.
+Development and dependency PRs usually target `develop`. Required CI includes frozen installation,
+the full locked dependency audit, migration and Docker boot checks, Cypress, and hosted and
+self-hosted acceptance. Coolify deploys `develop` to staging automatically. For a release, verify
+that the **Staging deployment smoke** check passed on the candidate SHA and exercise the change's
+affected paths. Keep restricted feature activation settings within their existing decisions.
 
-## Qualify and accept a candidate
+## Publish from main
 
-1. Wait for the `develop` push jobs to finish. Check staging `/healthcheck` for the full build
-   revision and verify the corresponding running container and image ID in Coolify. Record the image
-   ID, deployment log, health, and restart count on the release PR. Verify sign-in and signed-out
-   redirects. For runtime, dependency, or boot changes, include a steady-state observation and the
-   synthetic browser results.
-2. Keep the versioned-audience and Social Graph Integrity settings within their separate activation
-   decisions. Review the migration plan and identify the qualified production rollback image.
-3. The project owner dispatches **Release validation** on the protected `release-policy-v3` branch.
-   Enter the full `candidate_sha`, `promotion_pr`, observed `staging_image_id`, and
-   `approve-release` as `owner_approval`. This authorizes promotion if the remaining checks pass.
-   Isolated validation leaves `promotion_pr` and `owner_approval` empty.
-4. The workflow qualifies clean-room acceptance, production CSP in Cypress, and Self-host Compose.
-   It verifies the current PR identity, successful push jobs on the staging candidate, live staging
-   health and the GitHub merge tree. A new `develop` revision or a rerun invalidates the dispatch.
-   When qualified, only the repository release App records the trusted promotion check on the PR
-   head and GitHub test merge commit. The App merges the accepted SHA through GitHub’s PR API. Its
-   PR-only access blocks direct ref updates.
+1. Set the next version in `package.json` before the release PR. Production accepts stable `vX.Y.Z`
+   releases and `vX.Y.Z-rc.N` prereleases. Set the GitHub prerelease flag for a release candidate.
+   The existing `v1.0.0-rc.1` and beta tags are historical.
+2. Open the usual `develop` to `main` PR. Use a merge commit and wait for CI. After merge, check the
+   full release commit on `main` and confirm that the required checks pass on that commit. For a
+   standard promotion, the merge tree should match the staged candidate.
+3. Publish the release from the exact qualified commit. For example, from a checkout of the merge
+   commit, with a release candidate package version and prepared release notes:
 
-## Trust boundary and operation
+   ```sh
+   node scripts/prepare-release-tag.mjs --tag v1.0.0-rc.2
+   gh release create v1.0.0-rc.2 --target "$(git rev-parse HEAD)" --prerelease --notes-file release-notes.md
+   ```
 
-The protected policy branch is frozen, and the `release-approval` environment is limited to that
-branch. The private release App's workload federation policy trusts this repository, the exact
-policy branch, `.github/workflows/release-validation.yml`, and `workflow_dispatch`. The privileged
-job checks out only the protected policy revision. Candidate build jobs run with read-only tokens
-and disposable services. The App has PR-only access through the branch update restriction. All other
-`main` rules still apply to the App.
+4. Follow **Deploy published release** in Actions. Check the exact running revision, deployment
+   health, restart counters, logs, and live behavior. Record the deployment on the release or PR.
+   Bring the production merge into `develop` through an integration PR when needed.
 
-GitHub Free supports repository rulesets. Organization required workflows are unavailable for this
-organization. Repository administrators with ruleset and App administration access govern the policy
-itself. Keep access for both limited to the project owner.
+Repository write access lets authorized agents create a release. The version tags cannot be moved or
+deleted, and new releases are immutable. Production uses a resource-scoped Coolify API credential
+from the main-only `production-release` environment. Coolify's push trigger and PR previews are
+disabled for production. The workflow validates the published release, tag, package version and CI,
+then pins the deployment to that commit. Coolify builds the image from this pinned source and
+retains prior Docker images for rollback.
 
-Coolify currently builds the staging and production Dockerfile deployments separately. The owner
-attests the staging Docker image ID, while the gate checks a fresh live staging revision and an
-identical production merge tree. The Docker IDs are local to the deployment server. Configure
-digest-based registry promotion and a trusted running-image observation before claiming that
-production runs the same immutable artifact. On the production Coolify application use
-deploy-on-push for canonical `main` and keep PR previews disabled. The rollback runbook covers
-pausing and restoring the trigger during incident recovery.
+Publish with an authenticated agent's `gh` session for automatic event delivery. Automations that
+publish using Actions' `GITHUB_TOKEN` must also dispatch `release-deploy.yml` on `main` with the
+published release's numeric `release_id` and an `actions: write` token. Both paths use the same
+validation and replay protection.
 
-See the [deployment guide](../guides/deployment.md) for rollback.
+For an incident pause or rollback see the
+[deployment guide](../guides/deployment.md#hosted-staging-and-production-rollback).

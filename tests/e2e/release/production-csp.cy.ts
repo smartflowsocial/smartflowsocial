@@ -2,7 +2,7 @@
  * Opens the production build in a browser.
  *
  * The dev server allows unsafe-inline and unsafe-eval, so this spec is not part
- * of the default Cypress run. The release workflow starts `pnpm start` and then
+ * of the default Cypress run. CI starts `pnpm start` and then
  * runs this file. A nonce in the HTML is not enough: the sign-in controls render
  * only after hydration, and a CSP violation fails the test.
  */
@@ -53,7 +53,7 @@ describe("production CSP", () => {
     cy.visit("/", {
       onBeforeLoad(win) {
         // The Cypress support file removes the same blank head text nodes.
-        // This spec repeats it because the release job must keep the page
+        // This spec repeats it because the test must keep the page
         // hydratable even if that support hook is not loaded.
         const dropBlankHeadText = () => {
           for (const node of Array.from(win.document.head.childNodes)) {

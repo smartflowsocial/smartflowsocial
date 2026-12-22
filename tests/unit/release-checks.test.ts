@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import {
   APP_REQUIRED_CHECKS,
   evaluateRequiredChecks,
-  releaseInputErrors,
 } from "../../scripts/release-checks.mjs";
 
 interface CheckRun {
@@ -22,14 +21,15 @@ function run(
   return { name, status, conclusion, completed_at: completedAt };
 }
 
-const candidate = "a".repeat(40);
-const publisher = "b".repeat(40);
-
 describe("release check evaluation", () => {
   it("passes when the latest required run succeeded", () => {
     const runs = APP_REQUIRED_CHECKS.flatMap((name, index) => [
       run(name, "failure", `2026-11-18T07:0${index}:00Z`),
-      run(name, "success", `2026-11-18T08:0${index}:00Z`),
+      run(
+        name,
+        "success",
+        `2026-11-18T08:${String(index).padStart(2, "0")}:00Z`
+      ),
     ]);
     expect(evaluateRequiredChecks(runs, APP_REQUIRED_CHECKS)).toEqual([]);
   });
@@ -70,63 +70,5 @@ describe("release check evaluation", () => {
     expect(evaluateRequiredChecks([], ["Gitleaks"])).toEqual([
       { name: "Gitleaks", result: "missing" },
     ]);
-  });
-
-  it("accepts the internal publisher without an external publisher SHA", () => {
-    expect(
-      releaseInputErrors({
-        candidateSha: candidate,
-        publisherSha: "",
-        publisherMode: "internal",
-        ownerApproval: "approve-release",
-        headSha: candidate,
-        expectHead: true,
-      })
-    ).toEqual([]);
-    expect(APP_REQUIRED_CHECKS).toContain("Internal Nostr paths");
-  });
-
-  it("rejects a publisher SHA while the release uses the internal publisher", () => {
-    expect(
-      releaseInputErrors({
-        candidateSha: candidate,
-        publisherSha: publisher,
-        publisherMode: "internal",
-        ownerApproval: "approve-release",
-        headSha: candidate,
-        expectHead: true,
-      }).join("\n")
-    ).toMatch(/publisher_sha/);
-  });
-
-  it("rejects an external publisher mode and a different checkout", () => {
-    expect(
-      releaseInputErrors({
-        candidateSha: candidate,
-        publisherSha: "",
-        publisherMode: "http",
-        ownerApproval: "approve-release",
-        headSha: publisher,
-        expectHead: true,
-      }).join("\n")
-    ).toMatch(/publisher_mode/);
-    expect(
-      releaseInputErrors({
-        candidateSha: candidate,
-        publisherSha: publisher,
-        ownerApproval: "yes",
-        headSha: candidate,
-        expectHead: true,
-      }).join("\n")
-    ).toMatch(/approve-release/);
-    expect(
-      releaseInputErrors({
-        candidateSha: candidate,
-        publisherSha: publisher,
-        ownerApproval: "approve-release",
-        headSha: publisher,
-        expectHead: true,
-      }).join("\n")
-    ).toMatch(/checked out/);
   });
 });

@@ -17,21 +17,8 @@ export const APP_REQUIRED_CHECKS = [
   "E2E Core",
   "Gitleaks",
   "Self-host Compose",
+  "Production acceptance",
 ];
-
-export const PUBLISHER_REQUIRED_CHECKS = [
-  "Lint & Type Check",
-  "Unit Tests",
-  "Integration Tests",
-  "Property-Based Tests",
-  "Chaos Tests",
-  "Security Tests",
-  "Worker execution",
-  "Test Summary",
-  "Gitleaks",
-];
-
-export const OWNER_APPROVAL_PHRASE = "approve-release";
 
 /**
  * @param {Array<{ name?: string, status?: string, conclusion?: string | null, completed_at?: string | null }>} runs
@@ -72,62 +59,4 @@ export function evaluateRequiredChecks(runs, requiredNames) {
     }
   }
   return failures;
-}
-
-/**
- * Publishing is in-process. An external publisher commit is not part of an
- * application release.
- *
- * @param {{ publisherMode?: string, publisherSha?: string }} input
- * @returns {{ mode: "internal" | "invalid", errors: string[] }}
- */
-export function publisherReleasePlan(input) {
-  const requested = (input.publisherMode ?? "").trim().toLowerCase();
-  /** @type {string[]} */
-  const errors = [];
-  if (requested !== "" && requested !== "internal") {
-    errors.push(
-      "publisher_mode must be internal. SmartFlowSocial does not release against an external HTTP publisher."
-    );
-  }
-  if ((input.publisherSha ?? "").trim() !== "") {
-    errors.push(
-      "publisher_sha must be empty. The application publisher runs inside this repository."
-    );
-  }
-  return { mode: errors.length === 0 ? "internal" : "invalid", errors };
-}
-
-/**
- * @param {{
- *   candidateSha?: string,
- *   publisherSha?: string,
- *   publisherMode?: string,
- *   ownerApproval?: string,
- *   headSha?: string,
- *   expectHead?: boolean,
- *   qualificationOnly?: boolean,
- * }} input
- */
-export function releaseInputErrors(input) {
-  /** @type {string[]} */
-  const errors = [];
-  if (!SHA_RE.test(input.candidateSha ?? "")) {
-    errors.push("candidate_sha must be the full 40-character commit");
-  }
-  errors.push(...publisherReleasePlan(input).errors);
-  if (
-    !input.qualificationOnly &&
-    input.ownerApproval !== OWNER_APPROVAL_PHRASE
-  ) {
-    errors.push(
-      "owner approval must be approve-release. This workflow does not publish or deploy."
-    );
-  }
-  if (input.expectHead && input.headSha !== input.candidateSha) {
-    errors.push(
-      `checked out ${input.headSha ?? "nothing"}, expected ${input.candidateSha ?? "the candidate"}`
-    );
-  }
-  return errors;
 }
