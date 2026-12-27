@@ -20,6 +20,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "~/components/ui/dialog";
+import { useDeployment } from "~/features/payments/types";
 import type {
   Nip65ProfileRelayEntry,
   Nip65RelayScope,
@@ -162,7 +163,11 @@ export function RelaysSettings({
     [profileRows, profileRelayEntries]
   );
 
-  const blastrRelay = managedRelays.find((m) => m.id === "blastr");
+  const hosted = useDeployment().mode === "hosted";
+  const blastrRelay =
+    hosted || canToggleBlastr
+      ? managedRelays.find((m) => m.id === "blastr")
+      : undefined;
   const blastrAck = blastrRelay ? relayAcks[blastrRelay.relayUrl] : undefined;
 
   const blastrStatus = useMemo(() => {

@@ -4,6 +4,7 @@
  */
 
 import { getUserSubscription } from "~/features/payments/data";
+import { currentDeployment } from "~/features/payments/entitlements/deployment-mode.server";
 import type { FeatureName, UserSubscription } from "~/features/payments/types";
 import { extractNostrIdentifier } from "~/lib/extract-nostr-identifier";
 
@@ -531,7 +532,8 @@ async function searchFeatures(
   limit = 10
 ): Promise<GlobalSearchResult[]> {
   const trimmedQuery = query.toLowerCase();
-  const subscription = await getUserSubscription(userId);
+  const selfHosted = currentDeployment().mode === "self-hosted";
+  const subscription = selfHosted ? null : await getUserSubscription(userId);
   const userSubscription: UserSubscription | null = subscription?.planId
     ? {
         planId: subscription.planId,
@@ -547,7 +549,7 @@ async function searchFeatures(
 
   // Surface browse-all: show main nav features for any subscribed user (execution is gated elsewhere).
   const matchingFeatures = FEATURES.filter((feature) => {
-    if (!userSubscription) {
+    if (!selfHosted && !userSubscription) {
       return false;
     }
 

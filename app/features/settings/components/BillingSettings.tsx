@@ -3,6 +3,7 @@ import { useNavigation, useSearchParams } from "react-router";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "~/components/ui/tabs";
 import { NWCSettings, SubscriptionSettings } from "~/features/payments";
 import { PaymentHistorySection } from "~/features/payments/components/subscription/payment-history-section";
+import { useDeployment } from "~/features/payments/types";
 import type { BillingContext } from "~/features/payments/types/subscription-billing.types";
 import { ReferralSettings } from "~/features/referral/components/ReferralSettings";
 import {
@@ -83,6 +84,7 @@ export function BillingSettings({
 }: BillingSettingsProps) {
   const [searchParams, setSearchParams] = useSearchParams();
   const navigation = useNavigation();
+  const selfHosted = useDeployment().mode === "self-hosted";
   const segment = parseBillingSegmentParam(searchParams.get("billing"));
 
   const setSegment = (next: BillingSegmentId) => {
@@ -106,6 +108,24 @@ export function BillingSettings({
     : segment;
 
   const isLoadingBillingSegment = isBillingNav && nextSegment !== segment;
+
+  const payments = (
+    <>
+      <NWCSettings
+        nwcEnabled={nwcEnabled}
+        maskedNwcString={maskedNwcString}
+        nwcLastUsed={nwcLastUsed}
+        forCampaigns={selfHosted}
+      />
+      {!selfHosted || paymentHistory.length > 0 ? (
+        <PaymentHistorySection paymentHistory={paymentHistory} />
+      ) : null}
+    </>
+  );
+
+  if (selfHosted) {
+    return <div className="flex min-w-0 flex-col gap-6">{payments}</div>;
+  }
 
   return (
     <div className="flex min-w-0 flex-col gap-6">
@@ -140,18 +160,7 @@ export function BillingSettings({
         </TabsContent>
 
         <TabsContent value="payments" className="mt-6 space-y-6">
-          {isLoadingBillingSegment ? (
-            <BillingSegmentSkeleton />
-          ) : (
-            <>
-              <NWCSettings
-                nwcEnabled={nwcEnabled}
-                maskedNwcString={maskedNwcString}
-                nwcLastUsed={nwcLastUsed}
-              />
-              <PaymentHistorySection paymentHistory={paymentHistory} />
-            </>
-          )}
+          {isLoadingBillingSegment ? <BillingSegmentSkeleton /> : payments}
         </TabsContent>
 
         <TabsContent value="referral" className="mt-6">

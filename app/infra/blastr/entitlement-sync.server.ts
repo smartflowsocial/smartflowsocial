@@ -5,7 +5,10 @@
  */
 
 import { getRelayFanoutSubscription } from "~/features/payments/data/payment.queries.server";
-import { relayFanoutForSubscription } from "~/features/payments/entitlements/deployment-mode.server";
+import {
+  blastrPublishRelay,
+  relayFanoutForSubscription,
+} from "~/features/payments/entitlements/deployment-mode.server";
 import { findConfirmedChildrenForParent } from "~/features/user/repositories/parent-child-data.server";
 import { logError } from "~/lib/error-logger.server";
 import { prisma } from "~/lib/prisma.server";
@@ -23,6 +26,7 @@ import {
 export async function syncBlastrEntitlementForUser(
   userId: string
 ): Promise<void> {
+  if (!blastrPublishRelay()) return;
   const [user, subscription] = await Promise.all([
     prisma.user.findUnique({
       where: { id: userId },
@@ -49,20 +53,17 @@ export async function syncBlastrEntitlementForUser(
   );
 }
 
-const BLASTR_PUBLISH_HOST = "blastr.smartflow.social";
-
 /**
- * True when this publish will open a socket to the hosted Blastr relay.
+ * True when this publish will open a socket to the configured Blastr relay.
  * The relay accepts an event only when that event's pubkey is entitled.
  */
 export function relaysIncludeBlastr(relays: readonly string[]): boolean {
-  return relays.some((relay) => {
-    try {
-      return new URL(relay).hostname === BLASTR_PUBLISH_HOST;
-    } catch {
-      return relay.includes(BLASTR_PUBLISH_HOST);
-    }
-  });
+  const target = blastrPublishRelay();
+  if (!target) return false;
+  const { host } = new URL(target);
+  return relays.some(
+    (relay) => (URL.parse(relay) ?? URL.parse(`wss://${relay}`))?.host === host
+  );
 }
 
 /**

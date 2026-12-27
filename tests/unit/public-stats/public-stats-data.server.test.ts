@@ -19,6 +19,20 @@ vi.mock("~/lib/prisma.server", () => ({
   prisma: prismaMock,
 }));
 
+vi.mock(import("~/lib/env.server"), async (original) => {
+  const actual = await original();
+  return {
+    ...actual,
+    env: {
+      ...actual.env,
+      get PUBLIC_STATS_ENABLED() {
+        return process.env["PUBLIC_STATS_ENABLED"];
+      },
+    },
+  };
+});
+
+import { publicStatsEnabled } from "~/features/public-stats/public-stats.server";
 import {
   findAvatarSubject,
   findLandingPresence,
@@ -62,6 +76,26 @@ function queuePopulatedResults(): void {
     ]);
   prismaMock.post.count.mockResolvedValueOnce(7);
 }
+
+describe("public stats visibility", () => {
+  it.each([
+    { mode: "hosted", configured: undefined, enabled: true },
+    { mode: "hosted", configured: "false", enabled: false },
+    { mode: "self_hosted", configured: undefined, enabled: false },
+    { mode: "self_hosted", configured: "true", enabled: true },
+  ])(
+    "$mode with PUBLIC_STATS_ENABLED=$configured",
+    ({ mode, configured, enabled }) => {
+      vi.stubEnv("SFS_DEPLOYMENT_MODE", mode);
+      vi.stubEnv("PUBLIC_STATS_ENABLED", configured);
+      try {
+        expect(publicStatsEnabled()).toBe(enabled);
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    }
+  );
+});
 
 describe("public stats repository", () => {
   beforeEach(() => {

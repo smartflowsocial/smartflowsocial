@@ -1,3 +1,4 @@
+import { currentDeployment } from "~/features/payments/entitlements/deployment-mode.server";
 import { env } from "~/lib/env.server";
 import { logWarning } from "~/lib/error-logger.server";
 import { nostrAdapter } from "~/lib/nostr-adapter.server";
@@ -18,7 +19,9 @@ const CACHE_KEY = "smartflow:public-stats:v2";
 const CACHE_TTL_SECONDS = 15 * 60;
 
 export function publicStatsEnabled(): boolean {
-  return env.PUBLIC_STATS_ENABLED !== "false";
+  return currentDeployment().mode === "hosted"
+    ? env.PUBLIC_STATS_ENABLED !== "false"
+    : env.PUBLIC_STATS_ENABLED === "true";
 }
 
 const DEFAULT_ORIGINS = [

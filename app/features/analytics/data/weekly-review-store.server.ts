@@ -1,3 +1,4 @@
+import { currentDeployment } from "~/features/payments/entitlements/deployment-mode.server";
 import { prisma } from "~/lib/prisma.server";
 
 import type { FindingApproach, FindingDecision } from "../weekly-finding";
@@ -7,6 +8,7 @@ import type {
   WeeklyEvidence,
   WeeklyTotals,
 } from "../weekly-review";
+import { recentAnalyticsInterest } from "../weekly-window.server";
 
 import { canSaveAnalyticsHistory } from "./history-lock.server";
 import { saveWeeklyArchive } from "./weekly-archive.server";
@@ -93,27 +95,32 @@ export function finishWeeklyAnalytics(
 }
 
 export function listDueWeeklyAnalytics(now: Date) {
+  const recentlyRequested = {
+    analyticsRequestedAt: { gte: recentAnalyticsInterest(now) },
+  };
   return prisma.user.findMany({
     where: {
-      OR: [
-        {
-          analyticsRequestedAt: { gte: new Date(now.getTime() - 30 * DAY_MS) },
-        },
-        {
-          analyticsRequestedAt: { not: null },
-          Subscription: {
-            is: {
-              status: "ACTIVE",
-              planId: { not: "free" },
-              OR: [
-                { currentPeriodEnd: null },
-                { currentPeriodEnd: { gte: now } },
-                { Plan: { is: { enableLifetimeAccess: true } } },
-              ],
-            },
-          },
-        },
-      ],
+      ...(currentDeployment().mode === "self-hosted"
+        ? recentlyRequested
+        : {
+            OR: [
+              recentlyRequested,
+              {
+                analyticsRequestedAt: { not: null },
+                Subscription: {
+                  is: {
+                    status: "ACTIVE",
+                    planId: { not: "free" },
+                    OR: [
+                      { currentPeriodEnd: null },
+                      { currentPeriodEnd: { gte: now } },
+                      { Plan: { is: { enableLifetimeAccess: true } } },
+                    ],
+                  },
+                },
+              },
+            ],
+          }),
       analyticsNextCheckAt: { lte: now },
     },
     orderBy: [{ analyticsNextCheckAt: "asc" }, { id: "asc" }],

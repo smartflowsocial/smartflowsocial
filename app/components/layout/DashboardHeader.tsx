@@ -46,7 +46,11 @@ import { Button } from "~/components/ui/button";
 import { Logo } from "~/components/ui/Logo";
 import { ThemeToggle } from "~/components/ui/ThemeToggle";
 import UpgradePrompt from "~/features/payments/components/UpgradePrompt";
-import { useSubscription, type FeatureName } from "~/features/payments/types";
+import {
+  useDeployment,
+  useSubscription,
+  type FeatureName,
+} from "~/features/payments/types";
 import { BRAND_NAME } from "~/lib/brand";
 import { useInstallPrompt } from "~/lib/hooks/useInstallPrompt";
 import { useIsMobile } from "~/lib/hooks/useIsMobile";
@@ -167,12 +171,14 @@ function NavigationItem({
   collapsed = false,
 }: NavigationItemProps) {
   const subscription = useSubscription();
-  const hasAnySubscription = !!subscription?.currentSubscription;
+  const hasLocalAccess =
+    useDeployment().mode === "self-hosted" ||
+    !!subscription?.currentSubscription;
 
   const isDashboardRoot = to === DASHBOARD_ROOT_PATH;
   // Browse-all: any child route is navigable once the user has a subscription (limits are action-level).
   const hasAccess =
-    isDashboardRoot || availableWithoutSubscription || hasAnySubscription;
+    isDashboardRoot || availableWithoutSubscription || hasLocalAccess;
 
   const handleClick = (e: React.MouseEvent) => {
     if (!hasAccess) {

@@ -21,9 +21,10 @@ import {
 import { Separator } from "~/components/ui/separator";
 import { clearActiveSignerConfig } from "~/features/auth/signer";
 import type { ProfileData } from "~/features/nostr/types";
+import { allowsMultipleAccounts } from "~/features/payments/entitlements/deployment-mode";
 import { mapLegacyPlanIdToCommercialPlanType } from "~/features/payments/plan-mapping";
 import { getCanonicalPlanPolicy } from "~/features/payments/plan-policy";
-import { useSubscription } from "~/features/payments/types";
+import { useDeployment, useSubscription } from "~/features/payments/types";
 import { handleErrorSafely } from "~/lib/error-handler.client";
 import { formatNpubShort } from "~/lib/nostr-conversion";
 import { useQueryScope } from "~/lib/query/QueryProvider";
@@ -268,6 +269,7 @@ UserMenuAccountTrigger.displayName = "UserMenuAccountTrigger";
 export default function UserMenu() {
   const user = useOptionalUser() as UserWithProfile | null | undefined;
   const subscription = useSubscription();
+  const deployment = useDeployment();
   const fetcher = useFetcher<{ children: ChildAccount[] }>();
   const parentFetcher = useFetcher<{ parent: ChildAccount | null }>();
   const logoutFetcher = useFetcher();
@@ -295,7 +297,11 @@ export default function UserMenu() {
     planId || planName
   );
   const hasAccountsAccess =
-    !isChild && getCanonicalPlanPolicy(commercialPlanType).accountsIncluded > 1;
+    !isChild &&
+    allowsMultipleAccounts(
+      getCanonicalPlanPolicy(commercialPlanType).accountsIncluded,
+      deployment
+    );
 
   useEffect(() => {
     if (

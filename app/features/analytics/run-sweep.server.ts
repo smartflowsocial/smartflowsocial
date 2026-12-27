@@ -1,4 +1,4 @@
-import { isSubscriptionActiveForGating } from "~/features/payments/subscriptions.server";
+import { hasDetailedAnalyticsAccess } from "~/features/payments/subscriptions.server";
 import { env } from "~/lib/env.server";
 import { logWarning } from "~/lib/error-logger.server";
 
@@ -54,8 +54,8 @@ export async function collectViewerPostAnalytics(
   selected: string | null = null
 ): Promise<boolean> {
   try {
-    if (!(await isSubscriptionActiveForGating(userId))) return false;
-    const directory = createAnalyticsDirectory(isSubscriptionActiveForGating);
+    if (!(await hasDetailedAnalyticsAccess(userId))) return false;
+    const directory = createAnalyticsDirectory(hasDetailedAnalyticsAccess);
     const source = createPostAnalyticsSource({
       pageLimit: 30,
       timeoutMs: 2_000,
@@ -110,7 +110,7 @@ export async function runPaidPostAnalyticsSweep(): Promise<SweepResult> {
   try {
     const result = await runPostAnalyticsSweep(
       createPostAnalyticsSource(),
-      createAnalyticsDirectory(isSubscriptionActiveForGating),
+      createAnalyticsDirectory(hasDetailedAnalyticsAccess),
       {
         batchSize: postAnalyticsBatchSize(),
         concurrency: postAnalyticsConcurrency(),
@@ -150,14 +150,14 @@ export async function runRecentPostAnalyticsSweep(now = new Date()) {
   const eligible = new Map(
     await Promise.all(
       [...new Set(recent.map(({ userId }) => userId))].map(
-        async (id) => [id, await isSubscriptionActiveForGating(id)] as const
+        async (id) => [id, await hasDetailedAnalyticsAccess(id)] as const
       )
     )
   );
   const targets = recent.filter((target) => eligible.get(target.userId));
   if (!targets.length) return;
   await indexRecentPublications(targets);
-  const directory = createAnalyticsDirectory(isSubscriptionActiveForGating);
+  const directory = createAnalyticsDirectory(hasDetailedAnalyticsAccess);
   const source = createPostAnalyticsSource({ timeoutMs: 2000 });
   const concurrency = Math.min(4, postAnalyticsConcurrency());
   const prefetched = await prefetchCanonicalSnapshots(

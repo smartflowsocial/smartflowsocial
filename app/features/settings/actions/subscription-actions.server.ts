@@ -13,6 +13,7 @@ import {
   manuallyVerifyPayment,
   updateUserSubscription,
 } from "~/features/payments/data";
+import { currentDeployment } from "~/features/payments/entitlements/deployment-mode.server";
 import { LINKED_CHILD_BILLING_ERROR } from "~/features/payments/linked-account-subscription";
 import type { InvoiceResponse } from "~/features/payments/types";
 import { getDecryptedUserNWC, getUserBasicInfo } from "~/features/user";
@@ -415,6 +416,7 @@ export async function handleSubscriptionAction(
   action: string,
   formData: FormData
 ) {
+  if (currentDeployment().mode === "self-hosted") return null;
   if (action === "cancel_at_period_end") {
     return handleCancelAtPeriodEnd(userId, formData);
   }

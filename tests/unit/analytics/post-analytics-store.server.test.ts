@@ -110,6 +110,11 @@ const db = vi.hoisted(() => {
         ),
       },
       user: {
+        findMany: vi.fn(
+          async (
+            _args: Record<string, unknown>
+          ): Promise<Array<{ id: string }>> => []
+        ),
         findUnique: vi.fn(
           async (_args: {
             where: { id: string };
@@ -210,6 +215,7 @@ import {
   listTrackedAuthorEvents,
   notesBackfillComplete,
 } from "~/features/analytics/data/post-analytics-store.server";
+import { listDueWeeklyAnalytics } from "~/features/analytics/data/weekly-review-store.server";
 import { loadPostAnalyticsPage } from "~/features/analytics/load-post-analytics.server";
 import type { CountSource } from "~/features/analytics/sweep";
 import type { AuthorStream, DiscoveredEvent } from "~/features/nostrmash/parse";
@@ -254,6 +260,45 @@ describe("analytics directory", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     active.mockResolvedValue(false);
+  });
+
+  it("selects only recent Analytics viewers for self-hosted background work", async () => {
+    vi.stubEnv("SFS_DEPLOYMENT_MODE", "self_hosted");
+    try {
+      db.prisma.user.findMany.mockResolvedValueOnce([{ id: "local-viewer" }]);
+      await expect(directory.listCandidateUserIds()).resolves.toEqual([
+        "local-viewer",
+      ]);
+      const query = db.prisma.user.findMany.mock.calls[0]?.[0];
+      expect(query?.["where"]).toHaveProperty(
+        "analyticsRequestedAt.gte",
+        expect.any(Date)
+      );
+      expect(query?.["select"]).toEqual({ id: true });
+      expect(db.prisma.subscription.findMany).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("only refreshes self-hosted weekly Analytics for recent viewers", async () => {
+    vi.stubEnv("SFS_DEPLOYMENT_MODE", "self_hosted");
+    try {
+      const now = new Date("2026-12-27T00:00:00Z");
+      db.prisma.user.findMany.mockResolvedValueOnce([{ id: "viewer" }]);
+      await expect(listDueWeeklyAnalytics(now)).resolves.toEqual([
+        { id: "viewer" },
+      ]);
+      expect(db.prisma.user.findMany.mock.calls[0]?.[0]).toMatchObject({
+        where: {
+          analyticsRequestedAt: { gte: new Date("2026-11-27T00:00:00Z") },
+          analyticsNextCheckAt: { lte: now },
+        },
+        take: 16,
+      });
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("lists unique active subscription users and delegates collection checks", async () => {

@@ -11,6 +11,7 @@ import {
   handlePlansAction,
   loadPlansData,
 } from "~/features/payments";
+import { currentDeployment } from "~/features/payments/entitlements/deployment-mode.server";
 import { withCSRFProtection } from "~/lib/csrf.server";
 import {
   buildSeoMeta,
@@ -81,6 +82,9 @@ export const action = withCSRFProtection(
 );
 
 export const loader = async ({ request }: { request: Request }) => {
+  if (currentDeployment().mode === "self-hosted") {
+    return redirect("/");
+  }
   return await loadPlansData(request);
 };
 
