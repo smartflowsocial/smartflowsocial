@@ -1,60 +1,125 @@
 # Production self-hosting
 
-SmartFlowSocial runs as a web application and a worker, backed by PostgreSQL and Redis. Install Git
-and Docker Engine with Compose v2 on the host. The image supplies Node.js and pnpm. The core
-scheduler needs a Nostr account and signer and access to your selected relays. It runs without
-SmartFlowSocial credentials, a hosted subscription, Cloudflare, or private repositories.
+SmartFlowSocial runs as a web application and a background worker, backed by PostgreSQL and Redis.
+The [production Compose file](../../docker-compose.self-host.yml) runs all four services and a
+one-shot database migration. It uses the same application source as managed hosting.
+
+## Before you install
+
+- Use a Linux x86-64 Docker host for the verified setup. Use Docker Engine with Compose v2, Git,
+  OpenSSL, and curl. The image builds from source and supplies Node.js and pnpm.
+- For a small installation, allow about 8 GB of RAM for Docker and 20 GB of free Docker storage for
+  the build cache, images, and initial volumes. This is a starting point for building on the host.
+  Size ongoing disk space and backups for your data and any media.
+- The build needs outbound access to container images and package registries. Running the scheduler
+  needs access to the relays you select. The default read paths also use public NostrMash and Primal
+  Cache endpoints.
+- For public access, have a DNS name and a way to terminate HTTPS on the Docker host. For sign-in,
+  have a NIP-07 browser extension or NIP-46 remote signer.
+- Inspect existing Compose projects, volumes, app configuration, and port 3080 before you start. If
+  this is an upgrade, use the existing project and follow
+  [Backups and upgrades](#backups-and-upgrades). For a disposable test, use a separate Docker
+  environment if an existing installation shares the same Docker Engine. Compose project names
+  isolate containers and volumes, while the app image tag is shared on an engine.
+
+SmartFlowSocial credentials, a hosted subscription, Cloudflare resources, and separate publishing or
+read gateways are unnecessary for this setup. The development file `docker-compose.yml` and the
+[local development quickstart](./quickstart.md) are for source development.
 
 ## Install a published release
 
-Use [v1.0.0](https://github.com/smartflowsocial/smartflowsocial/releases/tag/v1.0.0), the current
-stable release. Follow the instructions in the checked-out release. For another version, select its
-tag from the [release list](https://github.com/smartflowsocial/smartflowsocial/releases).
+Use the
+[latest stable GitHub release](https://github.com/smartflowsocial/smartflowsocial/releases/latest)
+and open its release notes. The commands below are for
+[v1.0.1](https://github.com/smartflowsocial/smartflowsocial/releases/tag/v1.0.1). For another stable
+release, use its tag and follow the guide in that checkout. Check that GitHub shows the release as
+immutable and that your checkout matches the release commit.
 
 ```sh
-git clone --branch v1.0.0 --single-branch https://github.com/smartflowsocial/smartflowsocial.git
+git clone --branch v1.0.1 --single-branch https://github.com/smartflowsocial/smartflowsocial.git
 cd smartflowsocial
+git describe --tags --exact-match HEAD
+git rev-parse HEAD
 ```
 
 ## Configure and start
 
-Create a project `.env` file with restrictive permissions. Generate these values once and retain
-them across restarts and upgrades. If a `.env` already exists, preserve it and follow the upgrade
-instructions below.
+Create a project `.env` file with restrictive permissions. The command refuses to overwrite an
+existing file. Generate the three secrets once and keep them across restarts and upgrades.
 
 ```sh
 (
-  set -C
+  set -euC
   umask 077
+  postgres_password=$(openssl rand -hex 32)
+  session_secret=$(openssl rand -hex 32)
+  cron_secret=$(openssl rand -hex 32)
   cat > .env <<ENV
-POSTGRES_PASSWORD=$(openssl rand -hex 32)
-SESSION_SECRET=$(openssl rand -hex 32)
-CRON_SECRET=$(openssl rand -hex 32)
+POSTGRES_PASSWORD=$postgres_password
+SESSION_SECRET=$session_secret
+CRON_SECRET=$cron_secret
 APP_URL=http://localhost:3080
 ENV
 )
 ```
 
-The example URL is for local verification. For public access, set `APP_URL` to your HTTPS origin
-before accepting sign-ins. Put a TLS-terminating reverse proxy on the same host and forward to
-`http://127.0.0.1:3080`. Preserve the original Host and forwarded scheme. Expose only the proxy
-publicly. Compose binds the web port to loopback and keeps PostgreSQL, Redis, and metrics private.
+| Variable            | Purpose                                                                       |
+| ------------------- | ----------------------------------------------------------------------------- |
+| `POSTGRES_PASSWORD` | Hexadecimal password for PostgreSQL and its internal connection URL.          |
+| `SESSION_SECRET`    | Random session secret of at least 32 characters.                              |
+| `CRON_SECRET`       | Separate random secret of at least 32 characters for protected job endpoints. |
+| `APP_URL`           | Browser-visible origin. Set it to the final HTTPS origin for public access.   |
+
+Run from the release checkout so Compose reads this project's `.env`. Check for pre-existing
+exported variables with the same names, since shell values take precedence. Avoid printing resolved
+Compose configuration or secrets in a shared terminal log.
+
+Compose supplies the database and Redis URLs and sets self-hosted mode. Leave optional settings out
+for a first install. Only settings passed through by this release's Compose file reach the
+containers. See the
+[Compose configuration reference](../reference/configuration.md#production-compose).
+
+For an initial local probe, use `http://localhost:3080`. For public access, set `APP_URL` to an
+HTTPS origin such as `https://nostr.example.org`, with no path. Point the hostname at your
+TLS-terminating reverse proxy on the same host and proxy to `http://127.0.0.1:3080`. Preserve the
+original Host, set `X-Forwarded-Proto` to `https` for HTTPS requests, and redirect HTTP to HTTPS.
+Expose only the proxy. The web port binds to loopback, and PostgreSQL, Redis, and internal metrics
+stay on the Compose network.
+
+Run these from the release checkout. Keep using the same project name for this installation if you
+selected one with `COMPOSE_PROJECT_NAME` or `-p`.
 
 ```sh
+docker compose -f docker-compose.self-host.yml config --quiet
 SOURCE_COMMIT="$(git rev-parse HEAD)" docker compose -f docker-compose.self-host.yml up --build -d
 docker compose -f docker-compose.self-host.yml ps -a
-curl --fail -H 'Accept: application/json' http://127.0.0.1:3080/healthcheck
 ```
 
-PostgreSQL initializes its database in the named volume. The one-shot `migrate` container runs
-`prisma migrate deploy`. The web and worker containers start after migrations succeed. Look for
-`Exited (0)` on migrate and `healthy` on web and worker. The health response should report
-`status: ok`, `deploymentMode: self-hosted`, internal publisher and read backends, and the
-checked-out commit. The self-hosted scheduler does not need seed data.
+PostgreSQL and Redis initialize in named volumes. The one-shot `migrate` container runs
+`prisma migrate deploy` and should show `Exited (0)`. The web app starts after migrations, then the
+worker starts after the web app is healthy. Wait for `healthy` on both web and worker. The first
+build can take several minutes. The scheduler needs no seed data.
 
-Sign in using a NIP-07 browser extension or NIP-46 remote signer. Sign a post before scheduling it.
-The worker sends the stored signed event to the configured relays when due. For a release test using
-disposable keys and a loopback relay, see [Self-host acceptance](./self-host-smoke.md).
+## Verify the installation and sign in
+
+```sh
+curl -fsS -H 'Accept: application/json' http://127.0.0.1:3080/healthcheck
+docker compose -f docker-compose.self-host.yml exec -T worker \
+  wget -q -O /dev/null http://127.0.0.1:3011/metrics
+```
+
+The JSON should show `status: ok`, `deploymentMode: self-hosted`, `publisherBackend: internal`,
+`nostrReadBackend: internal`, and the checkout SHA in `sourceCommit`. The worker probe should exit
+successfully. With a reverse proxy, also request `/healthcheck` and the sign-in page through your
+public HTTPS origin before opening access.
+
+Sign in with a NIP-07 browser extension or a NIP-46 remote signer. Approve sign-in and sign posts in
+your signer. Keep your Nostr private key there. The app stores the signed event, and the worker
+sends it to the configured relays when due. Compose and HTTP probes verify process startup. Relay
+delivery requires acknowledgement from the intended relay. Diagnose real delivery from the post's
+relay results and worker logs. Use the existing
+[self-host acceptance exercise](./self-host-smoke.md) only with disposable keys and an isolated
+relay when validating a test event.
 
 ## Optional media and integrations
 
@@ -78,13 +143,17 @@ entitlements. To use your own Blastr, set `BLASTR_ADMIN_URL` to its HTTPS base U
 `BLASTR_ADMIN_API_TOKEN`. SmartFlowSocial uses the WebSocket on that same service. See the
 [configuration reference](../reference/configuration.md) for the available settings.
 
+A compatible Blossom provider can also be chosen in **Settings → Media**. The optional
+[SmartFlowSocial Blossom gateway](https://github.com/smartflowsocial/smartflowsocial-blossom) has a
+separate deployment. Its private callback configuration is outside the standard Compose file.
+
 ### Analytics and Nostr reads
 
 By default, the app uses the public NostrMash HTTP API and its compatibility WebSocket, with public
 Primal Cache WebSockets as fallback for supported profile, thread, and engagement-count reads. Some
 features can also read directly from configured relays. To use your own providers, set
-`NOSTRMASH_BASE_URL`, `NOSTRMASH_WS_URL`, or `PRIMAL_UPSTREAM_URLS` in the Compose `.env` and
-recreate the web and worker containers.
+`NOSTRMASH_BASE_URL`, `NOSTRMASH_WS_URL`, or `PRIMAL_UPSTREAM_URLS` in the Compose `.env` and repeat
+the Compose start command to apply the environment.
 
 | Data                                                                                                    | Source and availability                                                                                                     |
 | ------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
@@ -106,31 +175,65 @@ running a campaign that requires verified relationship eligibility.
 
 ## Backups and upgrades
 
-Keep both named volumes. PostgreSQL holds application records and Redis holds pending work and
-cached data. Before upgrading, stop web and worker and back up PostgreSQL, Redis data, `.env`, and
-any media bucket. Keep the backups off-host and test restoration. For example, dump PostgreSQL:
+Keep both named volumes. PostgreSQL holds application records, including schedules. Redis holds job
+state and cached data. Keep signed posts, secrets, and backup files private. Back up any external
+media bucket separately, and record the release, Compose project name, custom overrides, and
+reverse-proxy configuration. Store the complete backup securely off-host.
+
+During a maintenance window, stop writers before capturing PostgreSQL and the Redis data directory.
+This keeps both snapshots at the same point in the deployment. Run this from the installation
+directory with the usual Compose project name:
 
 ```sh
-docker compose -f docker-compose.self-host.yml stop web worker
+(
+  set -eu
+  umask 077
+  backup_dir=$(mktemp -d "${TMPDIR:-/tmp}/smartflowsocial-backup.XXXXXXXX")
+  docker compose -f docker-compose.self-host.yml stop web worker
+  docker compose -f docker-compose.self-host.yml exec -T postgres \
+    pg_dump -U smartflow -d smartflow -Fc > "$backup_dir/smartflow.dump"
+  docker compose -f docker-compose.self-host.yml stop redis
+  redis_container=$(docker compose -f docker-compose.self-host.yml ps -aq redis)
+  docker cp "$redis_container:/data/." - > "$backup_dir/redis.tar"
+  cp .env "$backup_dir/.env"
+  printf 'Backup directory: %s\n' "$backup_dir"
+)
+```
+
+Copy the snapshot from the printed temporary directory to your protected backup storage. If you are
+only taking a backup, bring the stack back up with the current release and verify both services.
+
+Read the target [release notes](https://github.com/smartflowsocial/smartflowsocial/releases). Fetch
+and switch to the chosen stable tag in the same checkout and Compose project. For example:
+
+```sh
+git fetch origin tag v1.0.1
+git switch --detach v1.0.1
+```
+
+Compare the tag's commit with the release, retain your `.env` and volumes, and repeat the start and
+health commands. Review the migration logs before opening traffic. `docker compose down` keeps named
+volumes. The `-v` flag deletes them. If a rollback crosses an incompatible schema or job format
+change, restore the matching pre-upgrade backup and release.
+
+### Restore to a fresh project
+
+Rehearse on an isolated Docker host with relay and payment egress blocked. Restored job state can
+contain already-signed events and pending payment work. Use an empty set of volumes, the same
+release as the backup, and the backed-up `.env`. Restore any media and proxy configuration before
+opening traffic. These commands assume that `backup_dir` points to the chosen backup and that the
+restored `.env` is already in place with mode 600:
+
+```sh
+docker compose -f docker-compose.self-host.yml up -d --wait postgres
 docker compose -f docker-compose.self-host.yml exec -T postgres \
-  pg_dump -U smartflow -d smartflow -Fc > smartflow.dump
+  pg_restore -U smartflow -d smartflow --exit-on-error --no-owner < "$backup_dir/smartflow.dump"
+docker compose -f docker-compose.self-host.yml run --rm --no-deps -T --user root redis \
+  sh -ec 'tar -xf - -C /data && chown -R redis:redis /data' < "$backup_dir/redis.tar"
 ```
 
-Review the target [release notes](https://github.com/smartflowsocial/smartflowsocial/releases) for
-schema changes. Fetch and check out the chosen tag in the same Compose project, keep your
-configuration, and run the start and health commands again. Check the migration logs before opening
-traffic. Keep volumes when stopping the stack. `docker compose down -v` deletes them. A database
-rollback may require restoring the matching backup.
-
-To upgrade from `v1.0.0-rc.4` to `v1.0.0`, use your existing checkout and Compose project. This
-upgrade uses the existing database schema and configuration.
-
-```sh
-git fetch origin tag v1.0.0
-git switch --detach v1.0.0
-```
-
-Run the start and health commands above after switching tags.
+Then run the normal startup and health checks for that release. For production recovery, review the
+restored schedules and pending jobs before allowing outbound traffic.
 
 ### Upgrading an older Compose installation
 
@@ -139,6 +242,28 @@ volume, initially set `POSTGRES_PASSWORD` to the database user's current passwor
 variable alone does not change a password inside an initialized volume. With web and worker stopped,
 use the PostgreSQL `\password smartflow` command to set a fresh hexadecimal password, update `.env`,
 and start the stack again.
+
+## Troubleshoot startup
+
+```sh
+docker compose -f docker-compose.self-host.yml ps -a
+docker compose -f docker-compose.self-host.yml logs --tail=100 migrate web worker
+docker compose -f docker-compose.self-host.yml logs --tail=100 postgres redis
+```
+
+- **Build fails:** check Docker disk space and reachability of container and package registries.
+  Retry the build if a registry or download timed out.
+- **Port 3080 is already in use:** identify the listener and check for an existing installation
+  before changing anything. Use a separate host for a second standard stack.
+- **Database authentication or migration fails:** check the one-shot migration log and confirm that
+  the project uses the intended PostgreSQL volume and matching password. Preserve the volumes and
+  back up data before attempting repairs.
+- **Web or worker stays unhealthy:** check the corresponding container log and its dependencies. If
+  local health succeeds and public sign-in fails, check `APP_URL`, HTTPS, and proxy headers.
+
+See [common issues](../troubleshooting/common-issues.md) and
+[GitHub Discussions](https://github.com/smartflowsocial/smartflowsocial/discussions) for more help.
+Redact secrets and account identifiers from logs you share.
 
 ## Other setups
 

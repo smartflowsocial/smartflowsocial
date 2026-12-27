@@ -1,13 +1,12 @@
 # Configuration Reference
 
-**Last updated:** 2026-11-09
-
 Complete reference for all environment variables and configuration options in SmartFlowSocial.
 
 ---
 
 ## Table of Contents
 
+- [Production Compose](#production-compose)
 - [Required Variables](#required-variables)
 - [Optional Variables](#optional-variables)
 - [Storage Configuration](#storage-configuration)
@@ -20,9 +19,22 @@ Complete reference for all environment variables and configuration options in Sm
 
 ---
 
+## Production Compose
+
+Use the [production installation guide](../getting-started/installation.md) and the
+[Compose file](../../docker-compose.self-host.yml) from the same release. The project's `.env`
+provides `POSTGRES_PASSWORD`, `SESSION_SECRET`, `CRON_SECRET`, and the public `APP_URL`. Compose
+builds the database URL from the hexadecimal password, supplies the Redis URL, and selects
+`self_hosted` mode.
+
+Optional variables passed through by this file cover object storage, operator limits, Blastr, public
+stats, and Nostr read and analytics providers. The bundled Compose file is the authoritative list.
+Variables documented for other deployment types take effect only if explicitly passed into the
+appropriate containers. Start with the guide's minimal `.env`.
+
 ## Required Variables
 
-These variables must be set for SmartFlowSocial to run.
+The runtime uses these settings. Compose supplies the internal connection URLs.
 
 ### DATABASE_URL
 
@@ -79,7 +91,7 @@ SESSION_SECRET=your-random-32-character-secret-string-here
 - Must be at least 32 characters
 - Use a cryptographically secure random generator
 - Never commit to version control
-- Rotate every 90 days in production
+- Keep the same value across restarts and upgrades. A rotation invalidates existing sessions.
 
 ---
 
@@ -496,7 +508,7 @@ Canonical application URL. Used for CSRF origin validation and links in emails/p
 
 ```env
 APP_URL=http://localhost:3000
-APP_URL=https://smartflow.social
+APP_URL=https://nostr.example.org
 ```
 
 **Default:** Not set (some features may fall back to request host).
@@ -896,8 +908,10 @@ Hosted Blossom is a separate media gateway with its own R2 configuration and ent
 
 ## Companion services
 
-These are separate repositories. The app talks to the ones it is configured to use. It does not call
-an HTTP publisher or a cache worker.
+Blossom and Blastr are optional deployments. The standard Compose file passes the Blastr admin
+settings through. The Blossom variables in this table are for app-side integration with a separately
+configured gateway. For uploads on a standard install, use your own object storage or select a
+compatible Blossom provider in the app.
 
 | Service   | Repository                                                                            | App variables                                                                   |
 | --------- | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
@@ -1033,87 +1047,37 @@ NODE_ENV=development
 
 ### Advanced production configuration
 
-For the standard stack, follow [production self-hosting](../getting-started/installation.md).
+For the standard stack, follow [production self-hosting](../getting-started/installation.md). The
+following example is for operators who run the application processes and their data stores
+separately. Generate distinct, random production secrets and use your own HTTPS origin.
 
 ```env
-# Database (managed service)
-DATABASE_URL=postgresql://user:password@host:5432/db?sslmode=require
-
-# Session (strong secret)
-SESSION_SECRET=<generated-with-openssl-rand-base64-32>
-
-# Commercial mode. Managed hosting sets hosted.
+DATABASE_URL=postgresql://user:password@database.example.org:5432/smartflow?sslmode=require
+REDIS_URL=rediss://default:password@redis.example.org:6379
+SESSION_SECRET=<generated-secret>
+CRON_SECRET=<separate-generated-secret>
+APP_URL=https://nostr.example.org
 SFS_DEPLOYMENT_MODE=self_hosted
-
-# Redis (managed service)
-REDIS_URL=rediss://default:password@xxx.upstash.io:6379
-
-# Storage (production service)
-STORAGE_ACCESS_KEY=<production-key>
-STORAGE_SECRET=<production-secret>
-STORAGE_REGION=us-east-1
-STORAGE_BUCKET=smartflow-prod
-
-# Optional Primal sockets. Leave unset to use NostrMash and the public Primal endpoints.
-# PRIMAL_UPSTREAM_URLS=wss://cache.example.com/v1
-
-# Payments
-OWNER_NWC=nostr+walletconnect://...
-
-# Server signing (optional)
-NOSTR_NSEC=nsec1...
-
-# Error tracking
-SENTRY_DSN=https://xxx@xxx.ingest.sentry.io/xxx
-
-# Environment
 NODE_ENV=production
 ```
 
-**Security Checklist:**
-
-- ✅ Strong `SESSION_SECRET` (32+ characters)
-- ✅ SSL/TLS for all connections
-- ✅ Secure secret management (not in code)
-- ✅ Regular secret rotation
-- ✅ Environment-specific values
+See the [advanced deployment guide](../guides/deployment.md#advanced-deployments) for migration and
+process startup. Add integration credentials only for the services you configure.
 
 ---
 
 ## Validation
 
-### Validate Configuration
+From the production Compose checkout, use:
 
-Create a validation script:
-
-```javascript
-// scripts/validate-env.js
-const required = [
-  "DATABASE_URL",
-  "SESSION_SECRET",
-  "REDIS_URL",
-  "STORAGE_ACCESS_KEY",
-  "STORAGE_SECRET",
-  "STORAGE_REGION",
-  "STORAGE_BUCKET",
-];
-
-const missing = required.filter((key) => !process.env[key]);
-
-if (missing.length > 0) {
-  console.error("❌ Missing required environment variables:");
-  missing.forEach((key) => console.error(`  - ${key}`));
-  process.exit(1);
-}
-
-console.log("✅ All required environment variables are set");
+```sh
+docker compose -f docker-compose.self-host.yml config --quiet
 ```
 
-**Run:**
-
-```bash
-node scripts/validate-env.js
-```
+This checks Compose syntax and required variable interpolation without printing the resolved
+configuration. Follow the
+[startup and health checks](../getting-started/installation.md#verify-the-installation-and-sign-in)
+to verify database authentication, migrations, and the worker.
 
 ---
 

@@ -1,8 +1,10 @@
 # Deployment guide
 
 Use the [production Compose installation](../getting-started/installation.md) for self-hosting. It
-covers release selection, secrets, migrations, web and worker startup, HTTPS, storage, and backups.
-Use the [local development quickstart](../getting-started/quickstart.md) for source work.
+covers release selection, secrets, migrations, web and worker startup, HTTPS, and storage. Follow
+its [backup and recovery instructions](../getting-started/installation.md#backups-and-upgrades)
+before changing an existing installation. Use the
+[local development quickstart](../getting-started/quickstart.md) for source work.
 
 ## Advanced deployments
 
