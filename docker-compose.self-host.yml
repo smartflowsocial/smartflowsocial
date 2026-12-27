@@ -31,12 +31,7 @@ services:
     restart: unless-stopped
 
   migrate:
-    build:
-      context: .
-      args:
-        SOURCE_COMMIT: ${SOURCE_COMMIT:-}
-        BUILD_TIME: ${BUILD_TIME:-}
-    image: smartflowsocial-self-host
+    image: ${SFS_IMAGE:-smartflowsocial-self-host}
     environment: &app-env
       NODE_ENV: production
       SFS_DEPLOYMENT_MODE: self_hosted
@@ -85,7 +80,8 @@ services:
     restart: "no"
 
   web:
-    image: smartflowsocial-self-host
+    image: ${SFS_IMAGE:-smartflowsocial-self-host}
+    init: true
     environment:
       <<: *app-env
     command: ["node", "./build/server.js"]
@@ -112,7 +108,7 @@ services:
     stop_grace_period: 30s
 
   worker:
-    image: smartflowsocial-self-host
+    image: ${SFS_IMAGE:-smartflowsocial-self-host}
     environment:
       <<: *app-env
     command: ["node", "./build/worker.js"]

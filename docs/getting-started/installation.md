@@ -6,14 +6,14 @@ one-shot database migration. It uses the same application source as managed host
 
 ## Before you install
 
-- Use a Linux x86-64 Docker host for the verified setup. Use Docker Engine with Compose v2, Git,
-  OpenSSL, and curl. The image builds from source and supplies Node.js and pnpm.
-- For a small installation, allow about 8 GB of RAM for Docker and 20 GB of free Docker storage for
-  the build cache, images, and initial volumes. This is a starting point for building on the host.
-  Size ongoing disk space and backups for your data and any media.
-- The build needs outbound access to container images and package registries. Running the scheduler
-  needs access to the relays you select. The default read paths also use public NostrMash and Primal
-  Cache endpoints.
+- Use a 64-bit Linux Docker host with Compose v2, the Docker Buildx plugin, Git, OpenSSL, and curl.
+  Official application images target Linux AMD64 and ARM64. Check the release's qualification notes
+  for tested hardware and platforms.
+- A prebuilt install needs outbound access to GHCR and Docker Hub. Building a release from source
+  also needs package registry access. Allow about 8 GB of Docker RAM and 20 GB of Docker storage
+  when building locally. Runtime storage grows with PostgreSQL, Redis, media, and backups.
+- The scheduler needs access to the relays you select. The default read paths also use public
+  NostrMash and Primal Cache endpoints.
 - For public access, have a DNS name and a way to terminate HTTPS on the Docker host. For sign-in,
   have a NIP-07 browser extension or NIP-46 remote signer.
 - Inspect existing Compose projects, volumes, app configuration, and port 3080 before you start. If
@@ -26,21 +26,35 @@ SmartFlowSocial credentials, a hosted subscription, Cloudflare resources, and se
 read gateways are unnecessary for this setup. The development file `docker-compose.yml` and the
 [local development quickstart](./quickstart.md) are for source development.
 
+### Measured runtime footprint
+
+An idle, freshly migrated ARM64 Compose stack on an ARM64 Docker Desktop Linux VM used about 560 MiB
+of container memory across the web, worker, PostgreSQL, and Redis. The application image reported
+about 279 MB through `docker image inspect`. These measurements exclude the Docker VM, image
+unpacking overhead, build cache, and growing data volumes. Small devices, sustained publishing load,
+and NAS configurations need separate sizing. The source-build allowances above cover the build
+toolchain and cache.
+
 ## Install a published release
 
-Use the
-[latest stable GitHub release](https://github.com/smartflowsocial/smartflowsocial/releases/latest)
-and open its release notes. The commands below are for
-[v1.0.1](https://github.com/smartflowsocial/smartflowsocial/releases/tag/v1.0.1). For another stable
-release, use its tag and follow the guide in that checkout. Check that GitHub shows the release as
-immutable and that your checkout matches the release commit.
+Choose an immutable, stable `vMAJOR.MINOR.PATCH` tag from the
+[GitHub releases](https://github.com/smartflowsocial/smartflowsocial/releases/latest). Open its
+release notes and use the exact tag for the checkout and image. If that release predates image
+distribution, follow the source-build instructions in its checkout.
 
 ```sh
-git clone --branch v1.0.1 --single-branch https://github.com/smartflowsocial/smartflowsocial.git
+# Set tag to the stable version you chose.
+git clone --branch "$tag" --single-branch https://github.com/smartflowsocial/smartflowsocial.git
 cd smartflowsocial
 git describe --tags --exact-match HEAD
 git rev-parse HEAD
+docker buildx imagetools inspect "ghcr.io/smartflowsocial/smartflowsocial:$tag"
 ```
+
+Check the image index digest against the **Publish stable OCI index** Actions summary for that
+release. Check the index revision against the tag's commit. Copy the full
+`ghcr.io/smartflowsocial/smartflowsocial:<tag>@sha256:<index-digest>` reference from the summary.
+Compose uses the native image selected by the pinned index. Public images can be pulled anonymously.
 
 ## Configure and start
 
@@ -70,6 +84,9 @@ ENV
 | `CRON_SECRET`       | Separate random secret of at least 32 characters for protected job endpoints. |
 | `APP_URL`           | Browser-visible origin. Set it to the final HTTPS origin for public access.   |
 
+Add `SFS_IMAGE` to `.env` with that full image reference. Keep one `SFS_IMAGE` assignment in the
+file. This pin controls the version of the web, worker, and migration processes together.
+
 Run from the release checkout so Compose reads this project's `.env`. Check for pre-existing
 exported variables with the same names, since shell values take precedence. Avoid printing resolved
 Compose configuration or secrets in a shared terminal log.
@@ -91,14 +108,27 @@ selected one with `COMPOSE_PROJECT_NAME` or `-p`.
 
 ```sh
 docker compose -f docker-compose.self-host.yml config --quiet
-SOURCE_COMMIT="$(git rev-parse HEAD)" docker compose -f docker-compose.self-host.yml up --build -d
+docker compose -f docker-compose.self-host.yml pull
+docker compose -f docker-compose.self-host.yml up -d --wait --wait-timeout 180
 docker compose -f docker-compose.self-host.yml ps -a
 ```
 
 PostgreSQL and Redis initialize in named volumes. The one-shot `migrate` container runs
 `prisma migrate deploy` and should show `Exited (0)`. The web app starts after migrations, then the
-worker starts after the web app is healthy. Wait for `healthy` on both web and worker. The first
-build can take several minutes. The scheduler needs no seed data.
+worker starts after the web app is healthy. Wait for `healthy` on both web and worker. The scheduler
+needs no seed data. A prebuilt installation requires only the Docker toolchain on the host.
+
+### Build the selected release locally
+
+Use this for source builds and testing. Supply a local, versioned image name as `SFS_IMAGE` in
+`.env` (for example `smartflowsocial-self-host:local`). The small build overlay builds the same
+Dockerfile once for all three application services.
+
+```sh
+SOURCE_COMMIT="$(git rev-parse HEAD)" docker compose -f docker-compose.self-host.yml \
+  -f docker-compose.self-host.build.yml build migrate
+docker compose -f docker-compose.self-host.yml up -d --no-build --wait --wait-timeout 180
+```
 
 ## Verify the installation and sign in
 
@@ -203,18 +233,27 @@ directory with the usual Compose project name:
 Copy the snapshot from the printed temporary directory to your protected backup storage. If you are
 only taking a backup, bring the stack back up with the current release and verify both services.
 
-Read the target [release notes](https://github.com/smartflowsocial/smartflowsocial/releases). Fetch
-and switch to the chosen stable tag in the same checkout and Compose project. For example:
+Choose a maintenance window and read the target
+[release notes](https://github.com/smartflowsocial/smartflowsocial/releases). Keep the original web
+and worker stopped from backup until cutover. Fetch and switch to the chosen stable tag in the same
+checkout and Compose project:
 
 ```sh
-git fetch origin tag v1.0.1
-git switch --detach v1.0.1
+git fetch origin tag "$tag"
+git switch --detach "$tag"
 ```
 
-Compare the tag's commit with the release, retain your `.env` and volumes, and repeat the start and
-health commands. Review the migration logs before opening traffic. `docker compose down` keeps named
-volumes. The `-v` flag deletes them. If a rollback crosses an incompatible schema or job format
-change, restore the matching pre-upgrade backup and release.
+Preserve the named volumes, `.env`, the project name, custom mounts, and media configuration.
+Replace only the application image pin for the release change. Switch from a source build to
+prebuilt images by setting `SFS_IMAGE` to the official tag and digest and using the pull and startup
+commands. The migration must exit successfully before the new web or worker starts. Review its logs
+and both health checks before opening traffic.
+
+Run one worker against the production state during cutover. Keep relay and wallet egress blocked
+when rehearsing on a copy or restoring an older snapshot, then reconcile signed pending jobs before
+reopening access. Compose's `down` keeps named volumes. The `-v` flag deletes them. If a rollback
+crosses an incompatible schema or job format change, restore the matching pre-upgrade backup and
+release.
 
 ### Restore to a fresh project
 
@@ -264,6 +303,11 @@ docker compose -f docker-compose.self-host.yml logs --tail=100 postgres redis
 See [common issues](../troubleshooting/common-issues.md) and
 [GitHub Discussions](https://github.com/smartflowsocial/smartflowsocial/discussions) for more help.
 Redact secrets and account identifiers from logs you share.
+
+## Native server packages
+
+Umbrel and StartOS are separate qualification targets. The
+[native package qualification guide](./native-packages.md) records their status and test plan.
 
 ## Other setups
 
