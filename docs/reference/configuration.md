@@ -1,13 +1,12 @@
 # Configuration Reference
 
-**Last updated:** 2026-11-09
-
 Complete reference for all environment variables and configuration options in SmartFlowSocial.
 
 ---
 
 ## Table of Contents
 
+- [Production Compose](#production-compose)
 - [Required Variables](#required-variables)
 - [Optional Variables](#optional-variables)
 - [Storage Configuration](#storage-configuration)
@@ -20,9 +19,22 @@ Complete reference for all environment variables and configuration options in Sm
 
 ---
 
+## Production Compose
+
+Use the [production installation guide](../getting-started/installation.md) and the
+[Compose file](../../docker-compose.self-host.yml) from the same release. The project's `.env`
+provides `POSTGRES_PASSWORD`, `SESSION_SECRET`, `CRON_SECRET`, and the public `APP_URL`. Compose
+builds the database URL from the hexadecimal password, supplies the Redis URL, and selects
+`self_hosted` mode.
+
+Optional variables passed through by this file cover object storage, operator limits, Blastr, public
+stats, and Nostr read and analytics providers. The bundled Compose file is the authoritative list.
+Variables documented for other deployment types take effect only if explicitly passed into the
+appropriate containers. Start with the guide's minimal `.env`.
+
 ## Required Variables
 
-These variables must be set for SmartFlowSocial to run.
+The runtime uses these settings. Compose supplies the internal connection URLs.
 
 ### DATABASE_URL
 
@@ -79,7 +91,7 @@ SESSION_SECRET=your-random-32-character-secret-string-here
 - Must be at least 32 characters
 - Use a cryptographically secure random generator
 - Never commit to version control
-- Rotate every 90 days in production
+- Keep the same value across restarts and upgrades. A rotation invalidates existing sessions.
 
 ---
 
@@ -496,7 +508,7 @@ Canonical application URL. Used for CSRF origin validation and links in emails/p
 
 ```env
 APP_URL=http://localhost:3000
-APP_URL=https://smartflow.social
+APP_URL=https://nostr.example.org
 ```
 
 **Default:** Not set (some features may fall back to request host).
@@ -896,8 +908,10 @@ Hosted Blossom is a separate media gateway with its own R2 configuration and ent
 
 ## Companion services
 
-These are separate repositories. The app talks to the ones it is configured to use. It does not call
-an HTTP publisher or a cache worker.
+Blossom and Blastr are optional deployments. The standard Compose file passes the Blastr admin
+settings through. The Blossom variables in this table are for app-side integration with a separately
+configured gateway. For uploads on a standard install, use your own object storage or select a
+compatible Blossom provider in the app.
 
 | Service   | Repository                                                                            | App variables                                                                   |
 | --------- | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |

@@ -4,11 +4,9 @@
 **Difficulty:** Beginner  
 **Last updated:** 2026-11-14
 
-For production, use the [Compose installation](./installation.md). A useful local scheduler needs
-Node.js, pnpm, PostgreSQL, and Redis. Publishing and Nostr reads run in this process. This
-application does not use an external HTTP publisher or a cache worker as a backend. Uploads need
-S3-compatible storage. Production self-hosting is covered in the
-[deployment guide](../guides/deployment.md).
+For a deployed server, use the [production Compose installation](./installation.md). This guide uses
+a host Node.js toolchain and hot reload for source development. PostgreSQL and Redis can run in the
+development Compose file. Object storage is optional for testing uploads.
 
 ---
 
@@ -16,14 +14,13 @@ S3-compatible storage. Production self-hosting is covered in the
 
 Before you begin, ensure you have:
 
-- ✅ **Node.js 26.13.1+** installed ([Download](https://nodejs.org/)). Use the patch pinned in
-  `.nvmrc`.
+- ✅ **Node.js** at the version pinned in `.nvmrc` ([Download](https://nodejs.org/)).
 - ✅ **pnpm 12.21.0**. Node 26 does not ship Corepack
   (`npm install --global corepack@0.36.0 && corepack enable && corepack prepare pnpm@12.21.0 --activate`)
 - ✅ **PostgreSQL** running (local or remote)
 - ✅ **Redis** running (for background jobs)
 - ✅ **S3-compatible storage** when you exercise uploads
-- ✅ **Nostr browser extension** (Alby, nos2x, or Amber) or a NIP-46 remote signer
+- ✅ **NIP-07 browser extension** (Alby or nos2x) or a NIP-46 remote signer (such as Amber)
 
 Terms used in these guides are collected in the [glossary](../meta/glossary.md).
 
@@ -68,7 +65,8 @@ pnpm docker
 # REDIS_URL=redis://127.0.0.1:6379
 ```
 
-See [Environment Setup](./installation.md#environment-configuration) for detailed configuration.
+See [Configuration Reference](../reference/configuration.md#development-settings) for detailed
+configuration.
 
 ---
 

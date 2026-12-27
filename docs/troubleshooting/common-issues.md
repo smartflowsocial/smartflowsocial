@@ -6,6 +6,11 @@ Solutions to frequently encountered problems when using SmartFlowSocial.
 
 ---
 
+For a production Compose installation, start with the
+[Compose startup diagnostics](../getting-started/installation.md#troubleshoot-startup). The
+standalone Node.js, database, and Redis commands below are for local development or operator-managed
+processes.
+
 ## Table of Contents
 
 - [Installation Issues](#installation-issues)
@@ -20,6 +25,16 @@ Solutions to frequently encountered problems when using SmartFlowSocial.
 ---
 
 ## Installation Issues
+
+For production, check the migration and service logs first:
+
+```sh
+docker compose -f docker-compose.self-host.yml ps -a
+docker compose -f docker-compose.self-host.yml logs --tail=100 migrate web worker
+```
+
+Check that the existing PostgreSQL volume matches `POSTGRES_PASSWORD`. Preserve the existing project
+and volume data while investigating.
 
 ### Node.js Version Mismatch
 
@@ -625,30 +640,21 @@ your data and infrastructure.
 
 **How do I sign up for the hosted version?**
 
-Visit [smartflow.social](https://smartflow.social) and sign up with your Nostr extension. No credit
-card required for the free plan.
+Visit [app.smartflow.social](https://app.smartflow.social) and sign in with your Nostr extension. No
+credit card required for the free plan.
 
 ### Setup & Installation
 
 **What are the system requirements?**
 
-- **Node.js** 20.0.0 or higher
-- **PostgreSQL** 14+ (local or managed)
-- **Redis** 6+ (for background jobs)
-- **S3-compatible storage** (for image uploads)
-- **HTTP Nostr Publisher** service
+The [production Compose guide](../getting-started/installation.md#before-you-install) lists host
+tools and sizing. Compose supplies Node.js, PostgreSQL, and Redis. Publishing runs inside
+SmartFlowSocial. Uploads and other integrations can be configured later.
 
 **Do I need to host it myself?**
 
-No! You can use our [hosted instance](https://smartflow.social) with no setup required.
-Alternatively, you can self-host for full control over your data and infrastructure.
-
-**How long does setup take?**
-
-- **Local scheduler:** 30–60 minutes the first time, including Postgres, Redis, and a publisher
-- **Production deployment:** 1–2 hours, plus the secrets in the production checklist
-
-See [Quick Start Guide](../getting-started/quickstart.md) for details.
+You can sign in to the [managed app](https://app.smartflow.social) with your Nostr signer or
+[self-host](../getting-started/installation.md) on your own infrastructure.
 
 ### Authentication & Security
 

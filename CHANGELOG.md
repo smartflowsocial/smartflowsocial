@@ -9,6 +9,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/) and this 
 
 ## [Unreleased]
 
+## [1.0.1]
+
+- Document the stable Docker Compose install, including host and proxy requirements, migration and
+  worker verification, and PostgreSQL and Redis backup and restore.
+- Add deployment instructions for terminal-capable AI agents and clarify optional integrations.
+- Correct production and development links and examples. This patch uses the same application code,
+  database schema, and Compose configuration as v1.0.0.
+
 ## [1.0.0]
 
 First stable release of the maintained SmartFlowSocial application. The same application supports
