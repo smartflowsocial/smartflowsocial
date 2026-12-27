@@ -61,8 +61,9 @@ disposable keys and a loopback relay, see [Self-host acceptance](./self-host-smo
 For uploads, add `STORAGE_ACCESS_KEY`, `STORAGE_SECRET`, `STORAGE_REGION`, and `STORAGE_BUCKET` to
 `.env` for an S3 bucket you operate. The application uploads private objects. Set `STORAGE_CDN_URL`
 to an HTTPS base URL that can serve those objects, preserving object keys, when media must be
-reachable by other Nostr clients. Use credentials scoped to your bucket and restart the services
-with Compose after changing the settings. See
+reachable by other Nostr clients. Use credentials scoped to your bucket and run the Compose start
+command again after changing the settings. If your account already has an explicit Blossom provider,
+select **Server object storage** in **Settings → Media**. See
 [storage configuration](../reference/configuration.md#storage-configuration).
 
 Publishing and read processing are built in. Configured read paths can query external relays and

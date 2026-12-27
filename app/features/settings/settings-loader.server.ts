@@ -60,6 +60,7 @@ import {
   getUserDefaultZapAmountSatsStored,
   getScheduleInterval,
 } from "~/features/user";
+import { isSelfHostedS3Available } from "~/lib/env.server";
 import { getHashTagPresetsCached } from "~/features/user/services/user-cache.server";
 import {
   getUserPolicy as getBlastrUserPolicy,
@@ -110,6 +111,7 @@ export interface SettingsLoaderData {
   /** User's global composer schedule intervals (hours), for queue row summaries when a queue uses global interval mode. */
   globalScheduleIntervalHours: number[];
   uploadProvider: string;
+  selfHostedS3Available: boolean;
   /** DB preference after tier mapping; may differ from `uploadProvider` when SFS is stored but subscription inactive. */
   uploadProviderStored: string;
   /** True when paid subscription is active for gating (SFS, etc.). */
@@ -236,6 +238,7 @@ export const SETTINGS_LOADER_FALLBACK: SettingsLoaderData = {
   queueTypes: [],
   globalScheduleIntervalHours: [],
   uploadProvider: "",
+  selfHostedS3Available: false,
   uploadProviderStored: "",
   isSubscriptionActiveForGating: false,
   customBlossomUrl: null,
@@ -663,6 +666,7 @@ export async function loadSettingsData(
     globalScheduleIntervalHours,
     uploadProvider,
     uploadProviderStored,
+    selfHostedS3Available: isSelfHostedS3Available(),
     isSubscriptionActiveForGating: isSubscriptionActiveForGatingValue,
     customBlossomUrl,
     enableMirrorBlossom,

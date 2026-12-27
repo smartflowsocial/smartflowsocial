@@ -17,12 +17,13 @@ interface UploadProviderSettingsProps {
   uploadProvider: string;
   /** Persisted preference from DB (tier-resolved); used for legacy SFS messaging. */
   uploadProviderStored: string;
+  selfHostedS3Available: boolean;
   customBlossomUrl?: string | null;
   isSubscriptionActiveForGating: boolean;
 }
 
 function normalizeProviderId(uploadProvider: string): string {
-  if (uploadProvider === "S3" || uploadProvider === "BLOSSOM") {
+  if (uploadProvider === "BLOSSOM") {
     return "BLOSSOM_PRIMAL";
   }
   return uploadProvider;
@@ -42,6 +43,7 @@ function isValidHttpsUrl(raw: string): boolean {
 export function UploadProviderSettings({
   uploadProvider,
   uploadProviderStored,
+  selfHostedS3Available,
   customBlossomUrl,
   isSubscriptionActiveForGating,
 }: UploadProviderSettingsProps) {
@@ -118,6 +120,36 @@ export function UploadProviderSettings({
         <input type="hidden" name="_action" value="update_upload_provider" />
 
         <div className="space-y-3">
+          {selfHostedS3Available ? (
+            <div
+              className={cn(
+                optionRowBase,
+                selectedProvider === "S3" && optionRowSelected
+              )}
+            >
+              <NativeRadio
+                id="upload-s3"
+                name="uploadProvider"
+                value="S3"
+                checked={selectedProvider === "S3"}
+                onChange={() => setSelectedProvider("S3")}
+                className="mt-1 shrink-0"
+              />
+              <div className="flex-1">
+                <label
+                  htmlFor="upload-s3"
+                  className="text-text block text-sm font-medium"
+                >
+                  Server object storage
+                </label>
+                <p className="text-text-secondary mt-1 text-xs">
+                  Uploads use the S3 bucket configured by this server’s
+                  operator.
+                </p>
+              </div>
+            </div>
+          ) : null}
+
           <div
             className={cn(
               optionRowBase,
