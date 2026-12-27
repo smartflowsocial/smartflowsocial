@@ -1047,87 +1047,37 @@ NODE_ENV=development
 
 ### Advanced production configuration
 
-For the standard stack, follow [production self-hosting](../getting-started/installation.md).
+For the standard stack, follow [production self-hosting](../getting-started/installation.md). The
+following example is for operators who run the application processes and their data stores
+separately. Generate distinct, random production secrets and use your own HTTPS origin.
 
 ```env
-# Database (managed service)
-DATABASE_URL=postgresql://user:password@host:5432/db?sslmode=require
-
-# Session (strong secret)
-SESSION_SECRET=<generated-with-openssl-rand-base64-32>
-
-# Commercial mode. Managed hosting sets hosted.
+DATABASE_URL=postgresql://user:password@database.example.org:5432/smartflow?sslmode=require
+REDIS_URL=rediss://default:password@redis.example.org:6379
+SESSION_SECRET=<generated-secret>
+CRON_SECRET=<separate-generated-secret>
+APP_URL=https://nostr.example.org
 SFS_DEPLOYMENT_MODE=self_hosted
-
-# Redis (managed service)
-REDIS_URL=rediss://default:password@xxx.upstash.io:6379
-
-# Storage (production service)
-STORAGE_ACCESS_KEY=<production-key>
-STORAGE_SECRET=<production-secret>
-STORAGE_REGION=us-east-1
-STORAGE_BUCKET=smartflow-prod
-
-# Optional Primal sockets. Leave unset to use NostrMash and the public Primal endpoints.
-# PRIMAL_UPSTREAM_URLS=wss://cache.example.com/v1
-
-# Payments
-OWNER_NWC=nostr+walletconnect://...
-
-# Server signing (optional)
-NOSTR_NSEC=nsec1...
-
-# Error tracking
-SENTRY_DSN=https://xxx@xxx.ingest.sentry.io/xxx
-
-# Environment
 NODE_ENV=production
 ```
 
-**Security Checklist:**
-
-- ✅ Strong `SESSION_SECRET` (32+ characters)
-- ✅ SSL/TLS for all connections
-- ✅ Secure secret management (not in code)
-- ✅ Regular secret rotation
-- ✅ Environment-specific values
+See the [advanced deployment guide](../guides/deployment.md#advanced-deployments) for migration and
+process startup. Add integration credentials only for the services you configure.
 
 ---
 
 ## Validation
 
-### Validate Configuration
+From the production Compose checkout, use:
 
-Create a validation script:
-
-```javascript
-// scripts/validate-env.js
-const required = [
-  "DATABASE_URL",
-  "SESSION_SECRET",
-  "REDIS_URL",
-  "STORAGE_ACCESS_KEY",
-  "STORAGE_SECRET",
-  "STORAGE_REGION",
-  "STORAGE_BUCKET",
-];
-
-const missing = required.filter((key) => !process.env[key]);
-
-if (missing.length > 0) {
-  console.error("❌ Missing required environment variables:");
-  missing.forEach((key) => console.error(`  - ${key}`));
-  process.exit(1);
-}
-
-console.log("✅ All required environment variables are set");
+```sh
+docker compose -f docker-compose.self-host.yml config --quiet
 ```
 
-**Run:**
-
-```bash
-node scripts/validate-env.js
-```
+This checks Compose syntax and required variable interpolation without printing the resolved
+configuration. Follow the
+[startup and health checks](../getting-started/installation.md#verify-the-installation-and-sign-in)
+to verify database authentication, migrations, and the worker.
 
 ---
 
