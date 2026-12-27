@@ -11,7 +11,7 @@ The same code is the hosted service and a self-hosted install. There is no priva
 scheduler. A running deploy can lag this commit until the operator updates it. The license is the
 [Unlicense](LICENSE).
 
-Install a published release candidate using the
+Install the current stable release using the
 [production self-hosting guide](./docs/getting-started/installation.md). The
 [release notes](https://github.com/smartflowsocial/smartflowsocial/releases) identify each published
 snapshot.
