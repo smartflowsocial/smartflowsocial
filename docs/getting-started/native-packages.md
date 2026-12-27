@@ -6,7 +6,8 @@ the actual platform and package release.
 
 - [Umbrel Community App Store and qualification results](https://github.com/smartflowsocial/smartflowsocial-umbrel)
 - [StartOS signed testing downloads](https://github.com/smartflowsocial/smartflowsocial-startos/releases)
-  and [sideloading instructions](https://github.com/smartflowsocial/smartflowsocial-startos#install-the-testing-prerelease)
+  and
+  [sideloading instructions](https://github.com/smartflowsocial/smartflowsocial-startos#install-the-testing-prerelease)
 
 ## Before testing
 
