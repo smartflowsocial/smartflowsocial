@@ -70,6 +70,10 @@ ENV
 | `CRON_SECRET`       | Separate random secret of at least 32 characters for protected job endpoints. |
 | `APP_URL`           | Browser-visible origin. Set it to the final HTTPS origin for public access.   |
 
+Run from the release checkout so Compose reads this project's `.env`. Check for pre-existing
+exported variables with the same names, since shell values take precedence. Avoid printing resolved
+Compose configuration or secrets in a shared terminal log.
+
 Compose supplies the database and Redis URLs and sets self-hosted mode. Leave optional settings out
 for a first install. Only settings passed through by this release's Compose file reach the
 containers. See the
