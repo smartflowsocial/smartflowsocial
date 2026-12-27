@@ -26,7 +26,7 @@ architecture patterns, and best practices.
 
 ### Prerequisites
 
-- Node.js 26.13.1+ (`.nvmrc` is `26.13.1`)
+- Node.js 26.13.1+ (use the version pinned in `.nvmrc`)
 - pnpm package manager
 - PostgreSQL 14+
 - Redis 6+

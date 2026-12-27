@@ -16,6 +16,7 @@ import {
   findUserMirrorUploadUrlsRow,
   updateUserMirrorUploadUrlsRow,
 } from "~/features/user/repositories/user-settings-data.server";
+import { isSelfHostedS3Available } from "~/lib/env.server";
 
 /**
  * Updates user's upload provider
@@ -57,6 +58,7 @@ function normalizeUploadProvider(
 export function resolveUploadProviderWithTierDefaults(params: {
   persistedProvider: string | null | undefined;
   isPaidActive: boolean;
+  selfHostedS3Available?: boolean;
 }): UploadProvider {
   const normalized = normalizeUploadProvider(params.persistedProvider);
 
@@ -69,12 +71,15 @@ export function resolveUploadProviderWithTierDefaults(params: {
     return normalized;
   }
 
-  return resolveFallbackBlossomProvider(params.isPaidActive);
+  return params.selfHostedS3Available
+    ? "S3"
+    : resolveFallbackBlossomProvider(params.isPaidActive);
 }
 
 /**
  * Gets user's upload provider.
- * Explicit Blossom choice wins; S3/missing resolves by tier default (free => BLOSSOM_PRIMAL, paid => BLOSSOM_SFS).
+ * Explicit Blossom choices take precedence. Other preferences resolve to configured
+ * self-hosted S3 or the existing Blossom defaults.
  */
 export async function getUserUploadProvider(
   userId: string
@@ -116,7 +121,7 @@ export async function getResolvedUploadProviderSettings(
   provider: UploadProvider;
   customBlossomUrl: string | null;
   /**
-   * Persisted preference from DB after tier defaults (S3 → plan default).
+   * Persisted preference after applying storage availability and tier defaults.
    * May be `BLOSSOM_SFS` while `provider` is `BLOSSOM_PRIMAL` when subscription is inactive.
    */
   storedUploadProvider: UploadProvider;
@@ -126,6 +131,7 @@ export async function getResolvedUploadProviderSettings(
   const storedUploadProvider = resolveUploadProviderWithTierDefaults({
     persistedProvider: user?.uploadProvider ?? null,
     isPaidActive,
+    selfHostedS3Available: isSelfHostedS3Available(),
   });
   const customBlossomUrl = user?.customBlossomUrl ?? null;
   let provider =

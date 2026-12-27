@@ -52,8 +52,7 @@ const uploadStreamToS3 = async (
     ContentType: s3ContentType,
     // Server-side encryption
     ServerSideEncryption: "AES256" as const,
-    // Explicit ACL - private by default
-    ACL: "private" as const,
+    // Let the bucket policy control access, including on buckets with ACLs disabled.
     // Cache-friendly headers for calendar/media previews (stable URLs; keys are unique)
     CacheControl: S3_CACHE_CONTROL,
   };
@@ -153,8 +152,6 @@ export async function uploadBufferToS3(
       ContentType: s3ContentType,
       // Server-side encryption
       ServerSideEncryption: "AES256",
-      // Explicit ACL - private by default
-      ACL: "private",
       // Cache-friendly headers for calendar/media previews (stable URLs; keys are unique)
       CacheControl: S3_CACHE_CONTROL,
     });
@@ -215,8 +212,6 @@ export async function uploadEditorJSImage(
       ContentType: s3ContentType,
       // Server-side encryption
       ServerSideEncryption: "AES256",
-      // Explicit ACL - private by default
-      ACL: "private",
       // Add cache control for better performance
       CacheControl: S3_CACHE_CONTROL,
     });

@@ -23,13 +23,15 @@
 
 ### For Self-Hosters
 
-1. **[Self-Host Quick Start](./getting-started/quickstart.md)** - A first setup takes 30–60 minutes
+1. **[Production self-hosting](./getting-started/installation.md)** - Run a published release with
+   Docker Compose
 2. **[First Steps Guide](./getting-started/first-steps.md)** - Your first 30 minutes
 3. **[Core Concepts](./getting-started/concepts.md)** - Understand how it works
 
 ### For Developers
 
-1. **[Installation Guide](./getting-started/installation.md)** - Set up your development environment
+1. **[Local development quickstart](./getting-started/quickstart.md)** - Set up your development
+   environment
 2. **[Architecture Overview](./getting-started/architecture.md)** - System design and patterns
 3. **[Development Guide](./guides/developer-guide.md)** - Building and contributing
 
@@ -51,7 +53,7 @@ Essential guides for new users and developers.
 | ------------------------------------------------------- | -------------------------- | --------- |
 | [Quick Start](./getting-started/quickstart.md)          | Local scheduler setup      | 30–60 min |
 | [Self-host smoke](./getting-started/self-host-smoke.md) | Prove a scheduled publish  | 30–60 min |
-| [Installation](./getting-started/installation.md)       | Complete setup guide       | 30–60 min |
+| [Installation](./getting-started/installation.md)       | Production Compose setup   | 30–60 min |
 | [First Steps](./getting-started/first-steps.md)         | Your first 30 minutes      | 30 min    |
 | [Core Concepts](./getting-started/concepts.md)          | Understanding the system   | 20 min    |
 | [Architecture](./getting-started/architecture.md)       | System design and patterns | 45 min    |
@@ -92,7 +94,6 @@ Comprehensive guides organized by role and topic.
 - [Internal Nostr read cache](./operations/internal-nostr-read.md) - Profiles, threads, and
   fallbacks
 - [Security Guide](./guides/security.md) - Security best practices
-- [Scaling Guide](./guides/deployment.md#scaling) - Scaling strategies
 
 ### Reference
 

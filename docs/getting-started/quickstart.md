@@ -1,13 +1,13 @@
-# Quick Start Guide
+# Local development quickstart
 
 **Estimated time:** 30–60 minutes for a useful local scheduler  
 **Difficulty:** Beginner  
 **Last updated:** 2026-11-14
 
-This is the local development setup. It is not a five-minute production install. A useful local
-scheduler needs Node.js, pnpm, PostgreSQL, and Redis. Publishing and Nostr reads run in this
-process. This application does not use an external HTTP publisher or a cache worker as a backend.
-Uploads need S3-compatible storage. Production self-hosting is covered in the
+For production, use the [Compose installation](./installation.md). A useful local scheduler needs
+Node.js, pnpm, PostgreSQL, and Redis. Publishing and Nostr reads run in this process. This
+application does not use an external HTTP publisher or a cache worker as a backend. Uploads need
+S3-compatible storage. Production self-hosting is covered in the
 [deployment guide](../guides/deployment.md).
 
 ---
@@ -16,7 +16,8 @@ Uploads need S3-compatible storage. Production self-hosting is covered in the
 
 Before you begin, ensure you have:
 
-- ✅ **Node.js 26.13.1+** installed ([Download](https://nodejs.org/)). `.nvmrc` is `26.13.1`.
+- ✅ **Node.js 26.13.1+** installed ([Download](https://nodejs.org/)). Use the patch pinned in
+  `.nvmrc`.
 - ✅ **pnpm 12.21.0**. Node 26 does not ship Corepack
   (`npm install --global corepack@0.36.0 && corepack enable && corepack prepare pnpm@12.21.0 --activate`)
 - ✅ **PostgreSQL** running (local or remote)
@@ -53,7 +54,7 @@ cp example.env .env
 # - SESSION_SECRET
 # - REDIS_URL
 # - SFS_DEPLOYMENT_MODE=self_hosted on an install you operate
-# - Storage credentials (S3, R2, etc.)
+# Set storage credentials only if you need uploads.
 ```
 
 **Quick setup with Docker:**
@@ -132,7 +133,7 @@ storage, or Lightning wallet is configured.
 
 ### For Developers
 
-- **[Installation Guide](./installation.md)** - Complete development setup
+- **[Production installation](./installation.md)** - Run a published release
 - **[Architecture Overview](./architecture.md)** - Understand the system
 - **[Developer Guide](../guides/developer-guide.md)** - Development workflow
 

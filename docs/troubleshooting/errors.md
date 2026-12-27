@@ -143,7 +143,7 @@ MONITOR
 4. **Check Node.js Version:**
    ```bash
    node --version
-   # Should be 20.0.0 or higher
+   # Compare with .nvmrc and package.json
    ```
 
 ### Application Crashes

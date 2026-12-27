@@ -3,45 +3,24 @@
 **Estimated time:** 30–60 minutes the first time, a few minutes after Postgres and Redis are up  
 **Last updated:** 2026-11-16
 
-This is the check that a clean checkout can schedule a signed Nostr note and hand it to a publisher.
-It does not use the hosted service, a paid account, or a production relay.
+Use the [production installation guide](./installation.md) to start the supported Compose stack.
+This page describes release acceptance in a disposable environment. It uses a loopback relay and
+test keys.
 
-## What you are starting
+The following builds the web and worker and uses a separate PostgreSQL and Redis from
+`docker-compose.clean-room.yml`. Run from the source checkout with the Node.js version in `.nvmrc`
+and the pnpm version in `package.json`.
 
-| Piece                            | Required for the scheduler?     | How it starts                                                          |
-| -------------------------------- | ------------------------------- | ---------------------------------------------------------------------- |
-| This app and its worker          | Yes                             | `pnpm dev` starts both. Do not also run `pnpm worker:local`.           |
-| PostgreSQL and Redis             | Yes                             | `pnpm docker`                                                          |
-| Nostr publisher                  | Yes, and it is part of this app | It runs in this process. No publisher URL.                             |
-| S3-compatible storage            | Only for uploads                | Environment variables in `example.env`                                 |
-| Blossom, Blastr, NostrMash       | No                              | Leave their variables empty. Reads use the in-process reader.          |
-| Lightning, NWC, referral payouts | No                              | Leave `REFERRAL_PAYOUTS_ENABLED=false`. The payout routes stay closed. |
-
-A clean install publishes signed events from this process. It does not need Cloudflare, Wrangler, a
-publisher URL, or a publisher token. `pnpm smoke:publish` and `pnpm test:relay-publish` use the
-publisher in this process against a relay on this machine. Set
-`NOSTR_PUBLISHER_ALLOW_PRIVATE_RELAYS=true` only when that relay is on a private network you
-operate. Deployment mode does not turn that flag on.
-
-Production is different. After `pnpm build`, `pnpm start` runs the web server and one worker
-together. `pnpm start:server` and `pnpm start:worker` run them as two separate processes. Do not
-point production processes at the same Redis as a development session.
-
-`pnpm test:self-host-acceptance --up` is the check that the built server and worker publish a signed
-note. It starts a disposable Postgres and Redis from `docker-compose.clean-room.yml`, refuses the
-development database, and does not set a publisher URL or a cache-worker URL.
-`docker-compose.self-host.yml` is the optional container stack for web, worker, Postgres, and Redis.
-It listens on `127.0.0.1:3080` and still needs `SESSION_SECRET` and `CRON_SECRET`.
-
-```bash
+```sh
+pnpm install --frozen-lockfile
 pnpm build
 pnpm test:self-host-acceptance --up
 ```
 
 ## Steps
 
-1. Install Node.js 26.13.1 or newer. `.nvmrc` is `26.13.1`. Node 26 does not ship Corepack. Install
-   Corepack and activate pnpm 12.21.0 (`package.json` `packageManager`).
+1. Install the Node.js patch in `.nvmrc`. Node 26 does not ship Corepack. Install Corepack and
+   activate pnpm 12.21.0 (`package.json` `packageManager`).
 2. Clone the repository and install:
 
 ```bash
@@ -131,22 +110,11 @@ Postgres is reachable. A 200 does not mean storage, Lightning, or a public relay
 it does not mean a relay accepted an event. Relay results are the `nostr_publisher_relay_total` and
 `nostr_publisher_relay_latency_ms` series on the metrics ports.
 
-## Pinned tag
+## Use an exact checkout
 
-`node scripts/self-host-clean-room.mjs` checks this checkout's Node and pnpm against `package.json`.
-It does not clone a tag. `--migrate` runs only when both URLs are loopback.
+Select the published tag from the [production installation guide](./installation.md).
+`node scripts/self-host-clean-room.mjs` checks the checkout's Node.js and pnpm versions. Its
+`--migrate` option requires loopback database and Redis URLs.
 
-The published tag is `v1.0.0-beta.2` at `5be28add1a8ef1d078e8ba9c885ca68249d0a54f`. Check that
-commit out explicitly and follow the README in the tag. That tag still documents `SELF_HOSTED=true`
-and optional HTTP adapters. This file describes the current source, which is ahead of the tag and
-uses `SFS_DEPLOYMENT_MODE`. `main` can be behind `develop`. Neither branch tip is that release.
-
-## What this does not prove
-
-- A browser extension signed the smoke event. The smoke signs with `nostr-tools` so the job path can
-  run without a person clicking a signer. Browser login is covered by `pnpm test:e2e:smoke` when
-  Cypress is installed.
-- The note reached a public relay. `pnpm smoke:publish` stops at the local signature stub.
-  `pnpm test:relay-publish` reaches a relay on this machine through the internal publisher.
-- Uploads, Blossom, Blastr, analytics, or Lightning work. Those stay off until their variables are
-  set. Missing payout and cron secrets do not open those routes.
+The smoke signs with disposable keys through `nostr-tools` and sends events to a loopback relay.
+Browser sign-in is covered by the Cypress smoke suite. Storage and Lightning have separate tests.

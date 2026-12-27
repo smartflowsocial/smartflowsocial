@@ -29,7 +29,7 @@ Solutions to frequently encountered problems when using SmartFlowSocial.
 
 ```bash
 # Check Node.js version
-node --version  # Should be 20.0.0+
+node --version  # Compare with .nvmrc and package.json
 
 # Update Node.js (using nvm)
 nvm install 20
