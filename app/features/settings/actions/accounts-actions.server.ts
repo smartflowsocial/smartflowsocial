@@ -198,17 +198,18 @@ export async function handleAccountsAction(
     getCanonicalPlanPolicy(commercialPlanType).accountsIncluded
   );
 
-  // Check access for account management actions
-  const requiresLinkedAccountsPlan = [
-    "search_accounts",
-    "request_child",
-    "cancel_child_request",
-    "unlink_child",
-  ].includes(action);
-  if (requiresLinkedAccountsPlan && !hasAccountsAccess) {
+  const hosted = currentDeployment().mode === "hosted";
+  const requiresLinkedAccountsAccess =
+    action === "search_accounts" ||
+    action === "request_child" ||
+    (hosted &&
+      (action === "cancel_child_request" || action === "unlink_child"));
+  if (requiresLinkedAccountsAccess && !hasAccountsAccess) {
     return data(
       {
-        error: "Accounts management requires a plan with multi-account access.",
+        error: hosted
+          ? "Accounts management requires a plan with multi-account access."
+          : "The linked-account limit for this installation prevents adding another account.",
       },
       { status: 403 }
     );

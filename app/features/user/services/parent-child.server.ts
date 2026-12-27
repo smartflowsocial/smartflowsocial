@@ -1,4 +1,5 @@
 import type { ProfileData } from "~/features/nostr/types";
+import { currentDeployment } from "~/features/payments/entitlements/deployment-mode.server";
 import type { User } from "~/features/user/data/user-prisma-types.server";
 import {
   findUsersForParentChildSearch,
@@ -294,7 +295,22 @@ export async function respondToChildRequest(
     if (child.parentNpub) {
       return { ok: false, reason: "Already linked to a parent." };
     }
-    await updateUserAcceptChildLink(childNpub, parentNpub, newPending);
+    const deployment = currentDeployment();
+    const linked = await updateUserAcceptChildLink(
+      childNpub,
+      parentNpub,
+      newPending,
+      deployment.mode === "self-hosted"
+        ? deployment.operatorLimits.maxAccounts
+        : null
+    );
+    if (!linked) {
+      return {
+        ok: false,
+        reason:
+          "Unable to link this account. Check the installation's linked-account limit and the pending request.",
+      };
+    }
     await refreshChildBlastrEntitlement(child.id);
   } else {
     await updateUserRejectChildLink(childNpub, newPending);

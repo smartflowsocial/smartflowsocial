@@ -138,6 +138,7 @@ export function GiveawayDetailPage({
   publicSummaryText = null,
 }: GiveawayDetailPageProps) {
   const selfHosted = useDeployment().mode === "self-hosted";
+  const selfHostedFee = "0 sats (self-hosted)";
   const user = useOptionalUser();
   const nostrUrls = useMemo(() => getNostrClientUrlsFromUser(user), [user]);
   const previewFetcher = useFetcher<{
@@ -558,7 +559,7 @@ export function GiveawayDetailPage({
                         ? "0 sats"
                         : finalizationQuote.waivedByPlan
                           ? selfHosted
-                            ? "0 sats (self-hosted)"
+                            ? selfHostedFee
                             : `Included (${planDisplayName})`
                           : `${finalizationQuote.feeSats.toLocaleString()} sats on ${planDisplayName}`}
                     </li>
@@ -655,7 +656,7 @@ export function GiveawayDetailPage({
                     ? "0 sats (selection only)"
                     : finalizationQuote.waivedByPlan
                       ? selfHosted
-                        ? "0 sats (self-hosted)"
+                        ? selfHostedFee
                         : "Included in your plan"
                       : `${finalizationQuote.feeSats.toLocaleString()} sats (${finalizationQuote.feeRateBps / 100}%)`}
                 </li>
@@ -959,7 +960,7 @@ export function GiveawayDetailPage({
                           ? "0 sats"
                           : finalizationQuote.waivedByPlan
                             ? selfHosted
-                              ? "0 sats (self-hosted)"
+                              ? selfHostedFee
                               : "Included in your plan"
                             : `${finalizationQuote.feeSats.toLocaleString()} sats (${finalizationQuote.feeRateBps / 100}%)`}
                       </p>

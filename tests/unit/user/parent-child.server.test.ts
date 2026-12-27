@@ -68,8 +68,9 @@ const repo = vi.hoisted(() => ({
       (
         childNpub: string,
         parentNpub: string,
-        pending: string[]
-      ) => Promise<void>
+        pending: string[],
+        maxAccounts: number | null
+      ) => Promise<boolean>
     >(),
   updateUserPendingParentRequests:
     vi.fn<(npub: string, pending: string[]) => Promise<void>>(),
@@ -183,7 +184,7 @@ describe("parent-child service", () => {
     repo.findConfirmedChildrenForParent.mockResolvedValue([]);
     repo.findPendingChildrenForParent.mockResolvedValue([]);
     repo.findPendingParentRequestsForChild.mockResolvedValue([]);
-    repo.updateUserAcceptChildLink.mockResolvedValue(undefined);
+    repo.updateUserAcceptChildLink.mockResolvedValue(true);
     repo.updateUserRejectChildLink.mockResolvedValue(undefined);
     repo.updateUserUnlinkChild.mockResolvedValue(undefined);
     blastrSync.syncBlastrEntitlementForUser.mockResolvedValue(undefined);
@@ -641,12 +642,36 @@ describe("parent-child service", () => {
       expect(repo.updateUserAcceptChildLink).toHaveBeenCalledWith(
         CHILD,
         PARENT,
-        [OTHER]
+        [OTHER],
+        null
       );
       expect(blastrSync.syncBlastrEntitlementForUser).toHaveBeenCalledWith(
         "child-1"
       );
       expect(repo.updateUserRejectChildLink).not.toHaveBeenCalled();
+    });
+
+    it("uses the self-hosted account cap without syncing a rejected link", async () => {
+      vi.stubEnv("SFS_DEPLOYMENT_MODE", "self_hosted");
+      vi.stubEnv("SELF_HOSTED_MAX_ACCOUNTS", "2");
+      try {
+        repo.findUserByNpubForParentChild.mockResolvedValue(
+          childAccount({ pendingParentRequests: [PARENT] })
+        );
+        repo.updateUserAcceptChildLink.mockResolvedValue(false);
+        const result = await respondToChildRequest(CHILD, PARENT, true);
+        expect(result.ok).toBe(false);
+        if (!result.ok) expect(result.reason).toContain("linked-account limit");
+        expect(repo.updateUserAcceptChildLink).toHaveBeenCalledWith(
+          CHILD,
+          PARENT,
+          [],
+          2
+        );
+        expect(blastrSync.syncBlastrEntitlementForUser).not.toHaveBeenCalled();
+      } finally {
+        vi.unstubAllEnvs();
+      }
     });
 
     it("rejects a pending request without linking", async () => {
