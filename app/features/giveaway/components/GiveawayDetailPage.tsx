@@ -31,6 +31,7 @@ import {
 } from "~/features/campaign-ui";
 import { InvoiceModal } from "~/features/payments/components/InvoiceModal";
 import { usePaymentPolling } from "~/features/payments/hooks/usePaymentPolling";
+import { useDeployment } from "~/features/payments/types";
 import { BRAND_NAME, poweredByBrand } from "~/lib/brand";
 import { getNostrClientUrlsFromUser } from "~/lib/nostr-client-urls";
 import { useOptionalUser } from "~/lib/remix-utils";
@@ -136,6 +137,7 @@ export function GiveawayDetailPage({
   receiptSummaryLine = null,
   publicSummaryText = null,
 }: GiveawayDetailPageProps) {
+  const selfHosted = useDeployment().mode === "self-hosted";
   const user = useOptionalUser();
   const nostrUrls = useMemo(() => getNostrClientUrlsFromUser(user), [user]);
   const previewFetcher = useFetcher<{
@@ -555,7 +557,9 @@ export function GiveawayDetailPage({
                       {finalizationQuote.plannedPayoutSats <= 0
                         ? "0 sats"
                         : finalizationQuote.waivedByPlan
-                          ? `Included (${planDisplayName})`
+                          ? selfHosted
+                            ? "0 sats (self-hosted)"
+                            : `Included (${planDisplayName})`
                           : `${finalizationQuote.feeSats.toLocaleString()} sats on ${planDisplayName}`}
                     </li>
                   </>
@@ -637,10 +641,12 @@ export function GiveawayDetailPage({
                   <span className="text-text font-medium">Planned payout:</span>{" "}
                   {finalizationQuote.plannedPayoutSats.toLocaleString()} sats
                 </li>
-                <li>
-                  <span className="text-text font-medium">Your plan:</span>{" "}
-                  {planDisplayName}
-                </li>
+                {!selfHosted ? (
+                  <li>
+                    <span className="text-text font-medium">Your plan:</span>{" "}
+                    {planDisplayName}
+                  </li>
+                ) : null}
                 <li>
                   <span className="text-text font-medium">
                     Finalization fee:
@@ -648,7 +654,9 @@ export function GiveawayDetailPage({
                   {finalizationQuote.plannedPayoutSats <= 0
                     ? "0 sats (selection only)"
                     : finalizationQuote.waivedByPlan
-                      ? "Included in your plan"
+                      ? selfHosted
+                        ? "0 sats (self-hosted)"
+                        : "Included in your plan"
                       : `${finalizationQuote.feeSats.toLocaleString()} sats (${finalizationQuote.feeRateBps / 100}%)`}
                 </li>
                 <li>
@@ -935,12 +943,14 @@ export function GiveawayDetailPage({
                         {finalizationQuote.plannedPayoutSats.toLocaleString()}{" "}
                         sats
                       </p>
-                      <p>
-                        <span className="text-text font-medium">
-                          Your plan:
-                        </span>{" "}
-                        {planDisplayName}
-                      </p>
+                      {!selfHosted ? (
+                        <p>
+                          <span className="text-text font-medium">
+                            Your plan:
+                          </span>{" "}
+                          {planDisplayName}
+                        </p>
+                      ) : null}
                       <p>
                         <span className="text-text font-medium">
                           Finalization fee:
@@ -948,7 +958,9 @@ export function GiveawayDetailPage({
                         {finalizationQuote.plannedPayoutSats <= 0
                           ? "0 sats"
                           : finalizationQuote.waivedByPlan
-                            ? "Included in your plan"
+                            ? selfHosted
+                              ? "0 sats (self-hosted)"
+                              : "Included in your plan"
                             : `${finalizationQuote.feeSats.toLocaleString()} sats (${finalizationQuote.feeRateBps / 100}%)`}
                       </p>
                       <p>

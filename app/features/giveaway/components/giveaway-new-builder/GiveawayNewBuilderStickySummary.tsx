@@ -15,6 +15,7 @@ import {
   buildGiveawayOutcomeLine,
   CampaignActionRail,
 } from "~/features/campaign-ui";
+import { useDeployment } from "~/features/payments/types";
 import { RailSegmentedTabGroup } from "~/features/posts/components/publishing-rail/RailSegmentedTabGroup";
 import {
   clampDateTimeLocalToMin,
@@ -98,6 +99,7 @@ export function GiveawayNewBuilderStickySummary({
   onPublishPrimaryClick: () => void;
   outcomeHeadline: ReactNode;
 }) {
+  const hosted = useDeployment().mode === "hosted";
   const [now] = useState(() => Date.now());
   const entryValue = isFollowGraphScope
     ? "Random from accounts (after filters)"
@@ -267,9 +269,11 @@ export function GiveawayNewBuilderStickySummary({
         { label: "Rewards", value: rewardsValue, emphasis: "primary" },
         { label: "Selection", value: selectionValue },
       ]}
-      snapshotSecondaryRows={[
-        { label: "Plan", value: planDisplayName, emphasis: "muted" },
-      ]}
+      snapshotSecondaryRows={
+        hosted
+          ? [{ label: "Plan", value: planDisplayName, emphasis: "muted" }]
+          : []
+      }
       financialLabel="Payout & fees"
       financialRows={[
         {
