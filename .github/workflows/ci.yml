@@ -114,7 +114,7 @@ jobs:
       - name: Check the published beta.2 release record
         run: node scripts/release-record.mjs --check docs/releases/v1.0.0-beta.2.manifest.json
 
-      - name: Check the release candidate record
+      - name: Check the historical rc.1 record
         run: node scripts/check-candidate-version.mjs
 
       - name: Verify the pinned NostrMash contract

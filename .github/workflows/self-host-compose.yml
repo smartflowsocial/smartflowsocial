@@ -19,6 +19,7 @@ jobs:
     timeout-minutes: 45
     env:
       # Every compose command interpolates these, including `down`.
+      POSTGRES_PASSWORD: e55a71c04138422b3b0d1e45e720703c
       SESSION_SECRET: test-session-secret-very-long-and-secure-32-chars-minimum
       CRON_SECRET: test-cron-secret-very-long-and-secure-32-chars
       SOURCE_COMMIT: ${{ github.sha }}
@@ -38,7 +39,9 @@ jobs:
             if curl --silent --show-error --fail --max-time 5 \
               --header 'accept: application/json' \
               --output /tmp/health.json \
-              http://127.0.0.1:3080/healthcheck; then
+              http://127.0.0.1:3080/healthcheck &&
+              docker compose -p sfs-self-host-ci -f docker-compose.self-host.yml exec -T worker \
+                wget -q -O /dev/null http://127.0.0.1:3011/metrics; then
               node -e 'const body=require("/tmp/health.json"); const expected=process.env.SOURCE_COMMIT||""; if (body.status!=="ok" || body.deploymentMode!=="self-hosted" || body.publisherBackend!=="internal" || body.nostrReadBackend!=="internal" || !expected || body.sourceCommit!==expected) { console.error({expected, body}); process.exit(1); } console.log(JSON.stringify({deploymentMode:body.deploymentMode,publisherBackend:body.publisherBackend,nostrReadBackend:body.nostrReadBackend,sourceCommit:body.sourceCommit}));'
               exit 0
             fi
