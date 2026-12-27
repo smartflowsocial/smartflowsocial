@@ -15,12 +15,12 @@ affected paths. Keep restricted feature activation settings within their existin
    full release commit on `main` and confirm that the required checks pass on that commit. For a
    standard promotion, the merge tree should match the staged candidate.
 3. Publish the release from the exact qualified commit. For example, from a checkout of the merge
-   commit, with a release candidate package version and prepared release notes:
+   commit, with the stable package version and prepared release notes:
 
    ```sh
    tag="v$(node -p 'require("./package.json").version')"
    node scripts/prepare-release-tag.mjs --tag "$tag"
-   gh release create "$tag" --target "$(git rev-parse HEAD)" --prerelease --notes-file release-notes.md
+   gh release create "$tag" --target "$(git rev-parse HEAD)" --latest --notes-file release-notes.md
    ```
 
 4. Follow **Deploy published release** in Actions. Check the exact running revision, deployment

@@ -2,7 +2,7 @@
 
 ## Supported Versions
 
-Use the release recommended by the
+Use the current stable release recommended by the
 [production self-hosting guide](./docs/getting-started/installation.md). Security fixes land through
 `develop` and `main` and ship in a new
 [published release](https://github.com/smartflowsocial/smartflowsocial/releases). Upgrade to that

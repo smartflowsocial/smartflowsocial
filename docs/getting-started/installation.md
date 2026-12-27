@@ -7,12 +7,12 @@ SmartFlowSocial credentials, a hosted subscription, Cloudflare, or private repos
 
 ## Install a published release
 
-Use [v1.0.0-rc.4](https://github.com/smartflowsocial/smartflowsocial/releases/tag/v1.0.0-rc.4), a
-release candidate. Follow the instructions in the checked-out release. For another version, select
+Use [v1.0.0](https://github.com/smartflowsocial/smartflowsocial/releases/tag/v1.0.0), the current
+stable release. Follow the instructions in the checked-out release. For another version, select
 its tag from the [release list](https://github.com/smartflowsocial/smartflowsocial/releases).
 
 ```sh
-git clone --branch v1.0.0-rc.4 --single-branch https://github.com/smartflowsocial/smartflowsocial.git
+git clone --branch v1.0.0 --single-branch https://github.com/smartflowsocial/smartflowsocial.git
 cd smartflowsocial
 ```
 
@@ -121,6 +121,16 @@ schema changes. Fetch and check out the chosen tag in the same Compose project, 
 configuration, and run the start and health commands again. Check the migration logs before opening
 traffic. Keep volumes when stopping the stack. `docker compose down -v` deletes them. A database
 rollback may require restoring the matching backup.
+
+To upgrade from `v1.0.0-rc.4` to `v1.0.0`, use your existing checkout and Compose project. This
+upgrade uses the existing database schema and configuration.
+
+```sh
+git fetch origin tag v1.0.0
+git switch --detach v1.0.0
+```
+
+Run the start and health commands above after switching tags.
 
 ### Upgrading an older Compose installation
 
