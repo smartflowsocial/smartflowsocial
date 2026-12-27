@@ -8,6 +8,7 @@ import {
   resolveGiveawayLimits,
   type PublicDeployment,
 } from "~/features/payments/entitlements/deployment-mode";
+import { blastrRelay } from "~/features/relays/relay-constants";
 
 /**
  * Deployment mode for this process. Read from the environment on each call
@@ -20,13 +21,33 @@ export function currentDeployment(
   return readPublicDeployment(source);
 }
 
-export function operatorBlastrConfigured(
+function operatorBlastrRelay(source: Record<string, string | undefined>) {
+  const base = source["BLASTR_ADMIN_URL"]?.trim() ?? "";
+  if (!source["BLASTR_ADMIN_API_TOKEN"]?.trim()) return null;
+
+  const url = URL.parse(base);
+  if (
+    url?.protocol !== "https:" ||
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash
+  )
+    return null;
+  if (url.hostname.replace(/\.$/, "") === new URL(blastrRelay).hostname)
+    return null;
+  url.protocol = "wss:";
+  url.search = "";
+  url.hash = "";
+  return url.toString();
+}
+
+export function blastrPublishRelay(
   source: Record<string, string | undefined> = process.env
-): boolean {
-  return (
-    (source["BLASTR_ADMIN_URL"]?.trim() ?? "") !== "" &&
-    (source["BLASTR_ADMIN_API_TOKEN"]?.trim() ?? "") !== ""
-  );
+) {
+  return currentDeployment(source).mode === "hosted"
+    ? blastrRelay
+    : operatorBlastrRelay(source);
 }
 
 export function getEffectivePlanEntitlements(planType: string) {
@@ -57,7 +78,7 @@ export function relayFanoutForSubscription(input: {
 }): boolean {
   return relayFanoutAllowed({
     deployment: currentDeployment(),
-    operatorBlastrConfigured: operatorBlastrConfigured(),
+    operatorBlastrConfigured: operatorBlastrRelay(process.env) !== null,
     subscriptionActive: input.subscriptionActive,
     planEnablesRelayBlast: input.planEnablesRelayBlast,
   });

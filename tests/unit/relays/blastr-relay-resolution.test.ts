@@ -12,6 +12,36 @@ const mockPrisma = {
 
 vi.mock("~/lib/prisma.server", () => ({ prisma: mockPrisma }));
 
+import { blastrPublishRelay } from "~/features/payments/entitlements/deployment-mode.server";
+
+describe("Blastr publish target", () => {
+  const selfHosted = { SFS_DEPLOYMENT_MODE: "self_hosted" };
+
+  it("uses only the operator's configured Blastr in self-hosted mode", () => {
+    expect(blastrPublishRelay(selfHosted)).toBeNull();
+    expect(
+      blastrPublishRelay({
+        ...selfHosted,
+        BLASTR_ADMIN_URL: "https://blastr.smartflow.social",
+        BLASTR_ADMIN_API_TOKEN: "fixture-token",
+      })
+    ).toBeNull();
+    expect(
+      blastrPublishRelay({
+        ...selfHosted,
+        BLASTR_ADMIN_URL: "https://fanout.example.test",
+        BLASTR_ADMIN_API_TOKEN: "fixture-token",
+      })
+    ).toBe("wss://fanout.example.test/");
+  });
+
+  it("keeps the managed publish target for hosted accounts", () => {
+    expect(blastrPublishRelay({ SFS_DEPLOYMENT_MODE: "hosted" })).toBe(
+      "wss://blastr.smartflow.social"
+    );
+  });
+});
+
 describe("isBlastrEnabledForUserFromDb", () => {
   beforeEach(() => {
     vi.clearAllMocks();

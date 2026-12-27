@@ -15,6 +15,7 @@ import {
   SelectValue,
 } from "~/components/ui/select";
 import { Switch } from "~/components/ui/switch";
+import { useDeployment } from "~/features/payments/types";
 import type { Nip65RelayScope } from "~/features/relays/nip65-relay-entry";
 import { SettingsSectionHeader } from "~/features/settings/components/patterns";
 import { BRAND_NAME } from "~/lib/brand";
@@ -63,6 +64,7 @@ export function RelayDeliverySection({
   blastrFetcher,
   publishSummaryLine,
 }: RelayDeliverySectionProps) {
+  const hosted = useDeployment().mode === "hosted";
   return (
     <section className={settingsSubsectionClassName()}>
       <SettingsSectionHeader
@@ -81,7 +83,9 @@ export function RelayDeliverySection({
           <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
             <div className="min-w-0 space-y-2">
               <div className="flex flex-wrap items-center gap-2">
-                <h3 className="text-text text-sm font-semibold">SFS Blastr</h3>
+                <h3 className="text-text text-sm font-semibold">
+                  {hosted ? "SFS Blastr" : "Blastr"}
+                </h3>
                 {blastrStatus.badge}
                 {!canToggleBlastr ? (
                   <Lock
@@ -91,15 +95,17 @@ export function RelayDeliverySection({
                 ) : null}
               </div>
               <p className="text-text-secondary max-w-prose text-sm leading-relaxed">
-                Optional {BRAND_NAME} relay fan-out for broader publish
-                delivery.
+                {hosted
+                  ? `Optional ${BRAND_NAME} relay fan-out for broader publish delivery.`
+                  : "Optional relay fan-out through the operator’s Blastr installation."}
                 {!canToggleBlastr ? (
                   <> {blastrStatus.lockCopy}</>
                 ) : (
                   <>
                     {" "}
-                    When enabled, publishes may also fan out through the
-                    {BRAND_NAME} relay.
+                    {hosted
+                      ? `When enabled, publishes may also fan out through the ${BRAND_NAME} relay.`
+                      : "When enabled, publishes may also fan out through this relay."}
                   </>
                 )}
               </p>

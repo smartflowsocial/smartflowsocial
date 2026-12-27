@@ -74,8 +74,9 @@ settings. Connect an NWC wallet in **Settings → Payments**. Campaign payout hi
 campaign.
 
 Managed Blossom storage and managed Blastr relay fan-out require their respective hosted
-entitlements. Self-hosters can use their own storage, publishing relays, and optional Blastr. See
-the [configuration reference](../reference/configuration.md) for the available settings.
+entitlements. To use your own Blastr, set `BLASTR_ADMIN_URL` to its HTTPS base URL and supply
+`BLASTR_ADMIN_API_TOKEN`. SmartFlowSocial uses the WebSocket on that same service. See the
+[configuration reference](../reference/configuration.md) for the available settings.
 
 ### Analytics and Nostr reads
 
