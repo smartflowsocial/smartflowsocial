@@ -110,22 +110,11 @@ Postgres is reachable. A 200 does not mean storage, Lightning, or a public relay
 it does not mean a relay accepted an event. Relay results are the `nostr_publisher_relay_total` and
 `nostr_publisher_relay_latency_ms` series on the metrics ports.
 
-## Pinned tag
+## Use an exact checkout
 
-`node scripts/self-host-clean-room.mjs` checks this checkout's Node and pnpm against `package.json`.
-It does not clone a tag. `--migrate` runs only when both URLs are loopback.
+Select the published tag from the [production installation guide](./installation.md).
+`node scripts/self-host-clean-room.mjs` checks the checkout's Node.js and pnpm versions. Its
+`--migrate` option requires loopback database and Redis URLs.
 
-The published tag is `v1.0.0-beta.2` at `5be28add1a8ef1d078e8ba9c885ca68249d0a54f`. Check that
-commit out explicitly and follow the README in the tag. That tag still documents `SELF_HOSTED=true`
-and optional HTTP adapters. This file describes the current source, which is ahead of the tag and
-uses `SFS_DEPLOYMENT_MODE`. `main` can be behind `develop`. Neither branch tip is that release.
-
-## What this does not prove
-
-- A browser extension signed the smoke event. The smoke signs with `nostr-tools` so the job path can
-  run without a person clicking a signer. Browser login is covered by `pnpm test:e2e:smoke` when
-  Cypress is installed.
-- The note reached a public relay. `pnpm smoke:publish` stops at the local signature stub.
-  `pnpm test:relay-publish` reaches a relay on this machine through the internal publisher.
-- Uploads, Blossom, Blastr, analytics, or Lightning work. Those stay off until their variables are
-  set. Missing payout and cron secrets do not open those routes.
+The smoke signs with disposable keys through `nostr-tools` and sends events to a loopback relay.
+Browser sign-in is covered by the Cypress smoke suite. Storage and Lightning have separate tests.
