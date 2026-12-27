@@ -9,6 +9,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/) and this 
 
 ## [Unreleased]
 
+## [1.0.0]
+
+First stable release of the maintained SmartFlowSocial application. The same application supports
+managed hosting and self-hosting with PostgreSQL and Redis. Self-hosted accounts have access to
+local Analytics, publishing, and campaign tools without a subscription. Optional providers supply
+additional data, storage, and relay services.
+
+- Production Docker Compose is the supported self-hosting path.
+- The upgrade from `v1.0.0-rc.4` uses the existing schema, settings, and named volumes.
+- The NostrMash compatibility check retries transient contract-download failures.
+
 ## [1.0.0-rc.1] — 2026-11-20
 
 Published prerelease. The git tag is `7b9903532637525685dcb915081cb0824b2b43f6`. This is not stable
