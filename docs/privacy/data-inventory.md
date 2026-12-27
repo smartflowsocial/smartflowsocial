@@ -137,8 +137,8 @@ acknowledgement.
 
 This application does not embed a Cloudflare Web Analytics beacon. If the host or the marketing site
 sits behind Cloudflare, that account can still see connection metadata. Operational logs may include
-IP addresses. `PUBLIC_STATS_ENABLED` (on unless set to `false`) keeps a caller IP in Redis for about
-60 seconds and does not write it to Postgres.
+IP addresses. When public stats are enabled, rate limiting keeps a caller IP in Redis for about 60
+seconds. Public stats are enabled by default on managed hosting and optional for self-hosting.
 
 Hosted and self-hosted commission wording is in
 [hosted service disclosures](../legal/hosted-service-disclosures.md). The public privacy page is in
