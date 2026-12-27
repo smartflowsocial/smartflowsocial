@@ -72,8 +72,8 @@ Publishing and read processing run inside the application. Configured reads can 
 relays and indexers.
 
 On Umbrel, install from the
-[SmartFlowSocial Community App Store](https://github.com/smartflowsocial/smartflowsocial-umbrel).
-On StartOS, use the
+[SmartFlowSocial Community App Store](https://github.com/smartflowsocial/smartflowsocial-umbrel). On
+StartOS, use the
 [signed package downloads](https://github.com/smartflowsocial/smartflowsocial-startos/releases) and
 [sideloading instructions](https://github.com/smartflowsocial/smartflowsocial-startos#install-from-github-releases).
 Check the package release for supported StartOS versions and qualification results.
