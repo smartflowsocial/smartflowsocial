@@ -13,9 +13,10 @@ import {
   DialogDescription,
 } from "~/components/ui/dialog";
 import type { ProfileData } from "~/features/nostr/types";
+import { allowsMultipleAccounts } from "~/features/payments/entitlements/deployment-mode";
 import { mapLegacyPlanIdToCommercialPlanType } from "~/features/payments/plan-mapping";
 import { getCanonicalPlanPolicy } from "~/features/payments/plan-policy";
-import { useSubscription } from "~/features/payments/types";
+import { useDeployment, useSubscription } from "~/features/payments/types";
 import { handleErrorSafely } from "~/lib/error-handler.client";
 import { INLINE_ICON_SIZE_CLASS } from "~/lib/icon-constants";
 import { formatNpubShort } from "~/lib/nostr-conversion";
@@ -91,6 +92,7 @@ function displayPicture(
 export default function AccountSwitchMenu() {
   const user = useOptionalUser() as UserWithProfile | null | undefined;
   const subscription = useSubscription();
+  const deployment = useDeployment();
   const fetcher = useFetcher<{ children: ChildAccount[] }>();
   const parentFetcher = useFetcher<{ parent: ChildAccount | null }>();
   const [open, setOpen] = React.useState(false);
@@ -109,7 +111,11 @@ export default function AccountSwitchMenu() {
     planId || planName
   );
   const hasAccountsAccess =
-    !isChild && getCanonicalPlanPolicy(commercialPlanType).accountsIncluded > 1;
+    !isChild &&
+    allowsMultipleAccounts(
+      getCanonicalPlanPolicy(commercialPlanType).accountsIncluded,
+      deployment
+    );
 
   React.useEffect(() => {
     if (

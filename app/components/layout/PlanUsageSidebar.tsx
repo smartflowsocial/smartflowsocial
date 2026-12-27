@@ -4,6 +4,7 @@ import { Link, useRouteLoaderData } from "react-router";
 
 import { formatBytesForPlanMarketing } from "~/features/payments/limit-display";
 import type { PlanUsageSnapshot } from "~/features/payments/plan-usage.types";
+import { useDeployment } from "~/features/payments/types";
 import { useHydratedLocalBoolean } from "~/lib/hooks/useHydratedLocalBoolean";
 import { cn } from "~/lib/utils";
 import type { loader as dashboardLoader } from "~/routes/dashboard";
@@ -437,6 +438,7 @@ export function PlanUsageSidebar({
 }: PlanUsageSidebarProps) {
   const raw = useRouteLoaderData<typeof dashboardLoader>("routes/dashboard");
   const snapshot = raw?.planUsage;
+  const selfHosted = useDeployment().mode === "self-hosted";
 
   const autoExpand = snapshot ? shouldAutoExpand(snapshot) : false;
   const expandable = snapshot ? hasExpandableDetail(snapshot) : false;
@@ -516,6 +518,43 @@ export function PlanUsageSidebar({
 
   if (!snapshot) {
     return null;
+  }
+
+  if (selfHosted) {
+    const limits = [
+      {
+        label: "Scheduled",
+        used: snapshot.scheduledUsed,
+        limit: snapshot.scheduledLimit,
+      },
+      {
+        label: "Accounts",
+        used: snapshot.accountsUsed,
+        limit: snapshot.accountsLimit,
+      },
+      {
+        label: "Queues",
+        used: snapshot.queuesUsed,
+        limit: snapshot.queuesLimit,
+      },
+    ];
+    return (
+      <div
+        className={cn(
+          "text-text-secondary px-2.5 text-xs",
+          !isDesktopExpanded && "lg:hidden"
+        )}
+      >
+        <p className="font-medium">Self-hosted</p>
+        {limits.map(({ label, used, limit }) =>
+          used === null || limit === null ? null : (
+            <p key={label}>
+              {label} {used} / {limit}
+            </p>
+          )
+        )}
+      </div>
+    );
   }
 
   const nearAny = anyNearLimit(snapshot);

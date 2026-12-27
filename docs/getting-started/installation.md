@@ -7,12 +7,12 @@ SmartFlowSocial credentials, a hosted subscription, Cloudflare, or private repos
 
 ## Install a published release
 
-Use [v1.0.0-rc.3](https://github.com/smartflowsocial/smartflowsocial/releases/tag/v1.0.0-rc.3), a
+Use [v1.0.0-rc.4](https://github.com/smartflowsocial/smartflowsocial/releases/tag/v1.0.0-rc.4), a
 release candidate. Follow the instructions in the checked-out release. For another version, select
 its tag from the [release list](https://github.com/smartflowsocial/smartflowsocial/releases).
 
 ```sh
-git clone --branch v1.0.0-rc.3 --single-branch https://github.com/smartflowsocial/smartflowsocial.git
+git clone --branch v1.0.0-rc.4 --single-branch https://github.com/smartflowsocial/smartflowsocial.git
 cd smartflowsocial
 ```
 
@@ -66,11 +66,43 @@ command again after changing the settings. If your account already has an explic
 select **Server object storage** in **Settings → Media**. See
 [storage configuration](../reference/configuration.md#storage-configuration).
 
-Publishing and read processing are built in. Configured read paths can query external relays and
-indexers, including NostrMash. The core scheduler works without running a separate indexer.
-Self-hosting has no hosted subscription caps and charges 0% platform commission. Managed Blossom
-storage and managed Blastr relay fan-out require their respective hosted entitlements. See the
-[configuration reference](../reference/configuration.md) for other optional features.
+Publishing and read processing are built in. Redis caches Nostr reads. The core scheduler works
+without an account on any external service. Local software features, including detailed Analytics,
+linked accounts, bulk scheduling, and campaign tools, work without a subscription. Platform
+commission is 0%. Operators can set per-installation limits with the existing `SELF_HOSTED_MAX_*`
+settings. Connect an NWC wallet in **Settings → Payments**. Campaign payout history stays with the
+campaign.
+
+Managed Blossom storage and managed Blastr relay fan-out require their respective hosted
+entitlements. To use your own Blastr, set `BLASTR_ADMIN_URL` to its HTTPS base URL and supply
+`BLASTR_ADMIN_API_TOKEN`. SmartFlowSocial uses the WebSocket on that same service. See the
+[configuration reference](../reference/configuration.md) for the available settings.
+
+### Analytics and Nostr reads
+
+By default, the app uses the public NostrMash HTTP API and its compatibility WebSocket, with public
+Primal Cache WebSockets as fallback for supported profile, thread, and engagement-count reads. Some
+features can also read directly from configured relays. To use your own providers, set
+`NOSTRMASH_BASE_URL`, `NOSTRMASH_WS_URL`, or `PRIMAL_UPSTREAM_URLS` in the Compose `.env` and
+recreate the web and worker containers.
+
+| Data                                                                                                    | Source and availability                                                                                                     |
+| ------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| Queue activity, publish attempts, relay acknowledgements, saved observations and archives               | Stored locally. Reports reflect the data the installation has collected.                                                    |
+| Profiles, note and thread data, engagement counts                                                       | NostrMash first. Supported paths fall back to Primal Cache or direct relay reads.                                           |
+| Weekly evidence, author catalog and history, follower activity, content comparisons and relay sightings | Use the corresponding NostrMash endpoints and their coverage. Primal fallback cannot supply these native NostrMash reports. |
+| Top Accounts and restricted relationship evidence                                                       | Require operator-provided credentials for a provider that enables the requested capability.                                 |
+
+Set `NOSTRMASH_API_TOKEN` only if your configured provider requires general API authentication. Top
+Accounts is available when you configure a `NOSTRMASH_CREATOR_ANALYTICS_TOKEN` issued by your
+provider. Eligibility checks that need witness verification use a separate
+`NOSTRMASH_RELATIONSHIP_WITNESS_TOKEN`. Keep credentials server-side. Subscription status does not
+grant access to either restricted service.
+
+Open **Analytics** to start collection for the selected account. Missing upstream coverage is shown
+as unavailable or partial. Existing local history remains available, and accounts that have not
+visited Analytics recently pause background collection. A missing witness capability can prevent
+running a campaign that requires verified relationship eligibility.
 
 ## Backups and upgrades
 

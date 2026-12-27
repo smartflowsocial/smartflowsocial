@@ -24,8 +24,10 @@ const number = new Intl.NumberFormat();
 export function AnalyticsTopAccountsPage({
   rankings,
   window,
+  needsProviderConfiguration,
 }: {
   rankings: TopAccountsView | null;
+  needsProviderConfiguration?: boolean;
   window: ReviewWindow;
 }) {
   const [search] = useSearchParams();
@@ -51,7 +53,9 @@ export function AnalyticsTopAccountsPage({
       />
       {!rankings ? (
         <p>
-          Account rankings are unavailable for this period.{" "}
+          {needsProviderConfiguration
+            ? "Account rankings require a NostrMash provider with creator analytics and an operator-configured creator analytics token. "
+            : "Account rankings are unavailable for this period. "}
           <AnalyticsLink
             className="text-link underline"
             to="/dashboard/analytics?view=audience"

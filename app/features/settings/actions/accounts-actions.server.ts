@@ -8,7 +8,10 @@ import {
   updateUserSubscription,
   getUserSubscription,
 } from "~/features/payments/data";
-import { multiAccountAccess } from "~/features/payments/entitlements/deployment-mode.server";
+import {
+  currentDeployment,
+  multiAccountAccess,
+} from "~/features/payments/entitlements/deployment-mode.server";
 import { parseCommercialPlanType } from "~/features/payments/plan-mapping";
 import { getCanonicalPlanPolicy } from "~/features/payments/plan-policy";
 import {
@@ -118,6 +121,7 @@ async function handleUnlinkParent(
   if (!res.ok) {
     return data({ error: res.reason }, { status: 400 });
   }
+  if (currentDeployment().mode === "self-hosted") return { success: true };
   // Demote child back to free plan
   try {
     await updateUserSubscription(
@@ -152,6 +156,7 @@ async function handleUnlinkChild(
   if (!res.ok) {
     return data({ error: res.reason }, { status: 400 });
   }
+  if (currentDeployment().mode === "self-hosted") return { success: true };
   // Demote child to free plan
   try {
     const childId = await getUserIdByNpub(result.data.childNpub);
@@ -193,17 +198,18 @@ export async function handleAccountsAction(
     getCanonicalPlanPolicy(commercialPlanType).accountsIncluded
   );
 
-  // Check access for account management actions
-  const requiresLinkedAccountsPlan = [
-    "search_accounts",
-    "request_child",
-    "cancel_child_request",
-    "unlink_child",
-  ].includes(action);
-  if (requiresLinkedAccountsPlan && !hasAccountsAccess) {
+  const hosted = currentDeployment().mode === "hosted";
+  const requiresLinkedAccountsAccess =
+    action === "search_accounts" ||
+    action === "request_child" ||
+    (hosted &&
+      (action === "cancel_child_request" || action === "unlink_child"));
+  if (requiresLinkedAccountsAccess && !hasAccountsAccess) {
     return data(
       {
-        error: "Accounts management requires a plan with multi-account access.",
+        error: hosted
+          ? "Accounts management requires a plan with multi-account access."
+          : "The linked-account limit for this installation prevents adding another account.",
       },
       { status: 403 }
     );

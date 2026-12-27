@@ -157,18 +157,35 @@ export async function findPendingParentRequestsForChild(
 /**
  * Accept child link: set parentNpub, isChild, and new pending array.
  */
-export function updateUserAcceptChildLink(
+export async function updateUserAcceptChildLink(
   childNpub: string,
   parentNpub: string,
-  pendingParentRequests: string[]
-): Promise<unknown> {
-  return prisma.user.update({
-    where: { npub: childNpub },
-    data: {
-      parentNpub,
-      isChild: true,
-      pendingParentRequests,
-    },
+  pendingParentRequests: string[],
+  maxAccounts: number | null
+): Promise<boolean> {
+  const update = { parentNpub, isChild: true, pendingParentRequests };
+  if (maxAccounts === null) {
+    await prisma.user.update({ where: { npub: childNpub }, data: update });
+    return true;
+  }
+
+  return prisma.$transaction(async (tx) => {
+    // Serialize acceptances by parent so simultaneous requests share the same limit.
+    const parent = await tx.$queryRaw<Array<{ npub: string }>>`
+      SELECT npub FROM "User" WHERE npub = ${parentNpub} FOR UPDATE
+    `;
+    if (!parent.length) return false;
+    const linked = await tx.user.count({ where: { parentNpub } });
+    if (linked + 1 >= maxAccounts) return false;
+    const { count } = await tx.user.updateMany({
+      where: {
+        npub: childNpub,
+        parentNpub: null,
+        pendingParentRequests: { has: parentNpub },
+      },
+      data: update,
+    });
+    return count === 1;
   });
 }
 

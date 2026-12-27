@@ -265,7 +265,9 @@ export function ContestBuilderSummaryRail({
       tone: sourceStatusTone,
       emphasis: sourceOk ? "muted" : "default",
     },
-    { label: "Plan", value: planLabel, emphasis: "muted" },
+    ...(deployment.mode === "hosted"
+      ? [{ label: "Plan", value: planLabel, emphasis: "muted" as const }]
+      : []),
     ...optionalHintRows,
   ];
 

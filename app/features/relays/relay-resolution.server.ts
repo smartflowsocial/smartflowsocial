@@ -1,3 +1,4 @@
+import { blastrPublishRelay } from "~/features/payments/entitlements/deployment-mode.server";
 import { convertToHex } from "~/lib/nostr-conversion";
 
 import type {
@@ -9,7 +10,7 @@ import {
   fetchAuthorNip65WriteRelays,
 } from "./nip65-profile-relays.server";
 import type { Nip65ProfileRelayEntry } from "./nip65-relay-entry";
-import { blastrRelay, DEFAULT_USER_WRITE_RELAYS } from "./relay-constants";
+import { DEFAULT_USER_WRITE_RELAYS } from "./relay-constants";
 import {
   getRelayIntentFromDb,
   isBlastrEnabledForUserFromDb,
@@ -121,6 +122,19 @@ export async function getRelayIntent(userId: string): Promise<RelayIntent> {
   return { writeRelays: resolveAppWriteRelays(appRelays) };
 }
 
+async function managedWriteRelays(userId: string): Promise<ManagedRelay[]> {
+  const relayUrl = blastrPublishRelay();
+  if (!relayUrl) return [];
+  return [
+    {
+      id: "blastr",
+      role: "fanout",
+      enabled: await isBlastrEnabledForUserFromDb(userId),
+      relayUrl,
+    },
+  ];
+}
+
 /**
  * Compute the effective write relays for publishing (direct intent + managed relays).
  * - direct: user intent (persisted)
@@ -135,16 +149,7 @@ export async function getEffectiveWriteRelays(
   managed: ManagedRelay[];
 }> {
   const intent = options?.intent ?? (await getRelayIntent(userId));
-  const blastrEnabled = await isBlastrEnabledForUserFromDb(userId);
-
-  const managed: ManagedRelay[] = [
-    {
-      id: "blastr",
-      role: "fanout",
-      enabled: blastrEnabled,
-      relayUrl: blastrRelay,
-    },
-  ];
+  const managed = await managedWriteRelays(userId);
 
   return {
     direct: intent.writeRelays,
@@ -192,15 +197,7 @@ export async function loadComposerRelayLists(
   const defaultIntent: RelayIntent =
     row.publishRelaySource === "nip65_profile" ? profileIntent : appIntent;
 
-  const blastrEnabled = await isBlastrEnabledForUserFromDb(userId);
-  const managed: ManagedRelay[] = [
-    {
-      id: "blastr",
-      role: "fanout",
-      enabled: blastrEnabled,
-      relayUrl: blastrRelay,
-    },
-  ];
+  const managed = await managedWriteRelays(userId);
 
   const flatten = (intent: RelayIntent): string[] => {
     const enabledManagedRelays = managed

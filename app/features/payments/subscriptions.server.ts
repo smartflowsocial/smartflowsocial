@@ -4,6 +4,7 @@ import {
   ensureUserHasFreePlan,
   getUserSubscription,
 } from "~/features/payments/data";
+import { currentDeployment } from "~/features/payments/entitlements/deployment-mode.server";
 import { parseCommercialPlanType } from "~/features/payments/plan-mapping";
 import { deriveBillingContext } from "~/features/payments/services/subscription-status.server";
 import { getUserById } from "~/features/user";
@@ -158,4 +159,10 @@ export async function isSubscriptionActiveForGating(
     return true;
   }
   return new Date(subscription.currentPeriodEnd) >= new Date();
+}
+
+/** Detailed local Analytics is independent of managed storage and relay entitlements. */
+export function hasDetailedAnalyticsAccess(userId: string): Promise<boolean> {
+  if (currentDeployment().mode === "self-hosted") return Promise.resolve(true);
+  return isSubscriptionActiveForGating(userId);
 }

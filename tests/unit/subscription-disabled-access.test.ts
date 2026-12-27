@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("~/features/payments/data", () => ({
   ensureUserHasFreePlan: vi.fn(),
@@ -14,6 +14,8 @@ import {
   getUserSubscription,
 } from "~/features/payments/data";
 import {
+  hasDetailedAnalyticsAccess,
+  isSubscriptionActiveForGating,
   requireAnySubscription,
   requireDashboardSubscriptionContext,
 } from "~/features/payments/subscriptions.server";
@@ -47,4 +49,44 @@ describe("disabled accounts can open the dashboard", () => {
     await expect(requireAnySubscription("user-1")).resolves.toBeUndefined();
     expect(ensureUserHasFreePlan).toHaveBeenCalledWith("user-1");
   });
+});
+
+describe("Analytics and managed subscription access", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.mocked(getUserSubscription).mockReset();
+  });
+
+  it("allows local Analytics without provisioning managed access", async () => {
+    vi.stubEnv("SFS_DEPLOYMENT_MODE", "self_hosted");
+    vi.mocked(getUserSubscription).mockResolvedValue(null);
+    await expect(hasDetailedAnalyticsAccess("viewer")).resolves.toBe(true);
+    expect(getUserSubscription).not.toHaveBeenCalled();
+    await expect(isSubscriptionActiveForGating("viewer")).resolves.toBe(false);
+  });
+
+  it.each([
+    { planId: "free", currentPeriodEnd: null, allowed: false },
+    {
+      planId: "creator",
+      currentPeriodEnd: new Date("2099-01-01"),
+      allowed: true,
+    },
+    {
+      planId: "creator",
+      currentPeriodEnd: new Date("2000-01-01"),
+      allowed: false,
+    },
+  ])(
+    "preserves hosted Analytics access for $planId ($allowed)",
+    async ({ planId, currentPeriodEnd, allowed }) => {
+      vi.stubEnv("SFS_DEPLOYMENT_MODE", "hosted");
+      vi.mocked(getUserSubscription, { partial: true }).mockResolvedValue({
+        planId,
+        currentPeriodEnd,
+        status: "ACTIVE",
+      });
+      await expect(hasDetailedAnalyticsAccess("viewer")).resolves.toBe(allowed);
+    }
+  );
 });

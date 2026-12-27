@@ -1,3 +1,4 @@
+import { currentDeployment } from "~/features/payments/entitlements/deployment-mode.server";
 import { isSubscriptionActiveForGating } from "~/features/payments/subscriptions.server";
 import type {
   User,
@@ -127,7 +128,9 @@ export async function getResolvedUploadProviderSettings(
   storedUploadProvider: UploadProvider;
 }> {
   const user = await findUserUploadProviderSettingsRow(userId);
-  const isPaidActive = await isSubscriptionActiveForGating(userId);
+  const isPaidActive =
+    currentDeployment().mode === "hosted" &&
+    (await isSubscriptionActiveForGating(userId));
   const storedUploadProvider = resolveUploadProviderWithTierDefaults({
     persistedProvider: user?.uploadProvider ?? null,
     isPaidActive,

@@ -6,7 +6,11 @@ import {
   DASHBOARD_SIDEBAR_NAV_LINK_ACTIVE,
   DASHBOARD_SIDEBAR_NAV_LINK_INACTIVE_ACCESSIBLE,
 } from "~/components/layout/dashboard-nav-link-classes";
-import { useSubscription, type FeatureName } from "~/features/payments/types";
+import {
+  useDeployment,
+  useSubscription,
+  type FeatureName,
+} from "~/features/payments/types";
 import { cn } from "~/lib/utils";
 
 const TEXT_PRIMARY = "text-surface-selected-foreground";
@@ -57,8 +61,9 @@ function NavigationChildItemComponent({
   sectionExpanded?: boolean;
 }) {
   const subscription = useSubscription();
-  const hasAnySubscription = !!subscription?.currentSubscription;
-  const hasAccess = hasAnySubscription;
+  const hasAccess =
+    useDeployment().mode === "self-hosted" ||
+    !!subscription?.currentSubscription;
 
   const handleChildClick = (e: React.MouseEvent) => {
     if (!hasAccess) {

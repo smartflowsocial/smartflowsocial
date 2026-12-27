@@ -18,6 +18,7 @@ interface NWCSettingsProps {
   nwcEnabled: boolean;
   maskedNwcString?: string;
   nwcLastUsed?: string | null;
+  forCampaigns?: boolean;
 }
 
 interface FetcherData {
@@ -29,6 +30,7 @@ export function NWCSettings({
   nwcEnabled,
   maskedNwcString,
   nwcLastUsed,
+  forCampaigns = false,
 }: NWCSettingsProps) {
   const fetcher = useFetcher<FetcherData>();
   const form = useZodForm(updateNWCClientSchema, {
@@ -95,33 +97,39 @@ export function NWCSettings({
 
   return (
     <PreferenceSection
-      title="Auto-renew wallet"
-      description={`Connect a Lightning wallet (NWC) so subscription renewals can be paid automatically. ${BRAND_NAME} never holds your funds - you can disconnect or revoke access at any time.`}
+      title={forCampaigns ? "Lightning wallet" : "Auto-renew wallet"}
+      description={
+        forCampaigns
+          ? "Connect a Lightning wallet with Nostr Wallet Connect to pay campaign prizes. You can disconnect or revoke access at any time."
+          : `Connect a Lightning wallet (NWC) so subscription renewals can be paid automatically. ${BRAND_NAME} never holds your funds - you can disconnect or revoke access at any time.`
+      }
     >
       <div className="space-y-4">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="min-w-0 space-y-0.5">
-            <Label htmlFor="nwc-enabled">Enable auto-renew</Label>
-            <p className="text-text-secondary text-sm">
-              When on, renewals can be charged via your connected wallet.
-              {BRAND_NAME} never holds your funds.
-            </p>
+        {!forCampaigns ? (
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0 space-y-0.5">
+              <Label htmlFor="nwc-enabled">Enable auto-renew</Label>
+              <p className="text-text-secondary text-sm">
+                When on, renewals can be charged via your connected wallet.
+                {BRAND_NAME} never holds your funds.
+              </p>
+            </div>
+            <Switch
+              id="nwc-enabled"
+              checked={watchedEnabled}
+              onCheckedChange={(checked) => {
+                form.setValue("nwcEnabled", checked);
+                if (hasPendingConnectionString) {
+                  return;
+                }
+                submitToggleOnly(checked);
+              }}
+              disabled={isSubmitting}
+            />
           </div>
-          <Switch
-            id="nwc-enabled"
-            checked={watchedEnabled}
-            onCheckedChange={(checked) => {
-              form.setValue("nwcEnabled", checked);
-              if (hasPendingConnectionString) {
-                return;
-              }
-              submitToggleOnly(checked);
-            }}
-            disabled={isSubmitting}
-          />
-        </div>
+        ) : null}
 
-        {!connected && !watchedEnabled && !showInput ? (
+        {!connected && (forCampaigns || !watchedEnabled) && !showInput ? (
           <div className="border-border/60 bg-surface-hover/20 rounded-lg border border-dashed p-5">
             <div className="flex flex-col items-center text-center sm:flex-row sm:items-start sm:text-left">
               <Wallet className="text-text-secondary mb-3 h-10 w-10 shrink-0 sm:mr-4 sm:mb-0" />
@@ -130,8 +138,9 @@ export function NWCSettings({
                   No wallet connected
                 </p>
                 <p className="text-text-secondary text-sm">
-                  Turn on auto-renew above, or use Connect wallet to paste your
-                  NWC string.
+                  {forCampaigns
+                    ? "Use Connect wallet to paste your NWC connection string."
+                    : "Turn on auto-renew above, or use Connect wallet to paste your NWC string."}
                 </p>
                 <Button
                   type="button"
@@ -205,7 +214,7 @@ export function NWCSettings({
           </div>
         ) : null}
 
-        {showInput || (!connected && watchedEnabled) ? (
+        {showInput || (!forCampaigns && !connected && watchedEnabled) ? (
           <form
             className="space-y-2"
             onSubmit={(e) => {
@@ -226,8 +235,9 @@ export function NWCSettings({
               spellCheck="false"
             />
             <p className="text-text-secondary text-xs">
-              Encrypted and stored securely. Used for renewal payments when
-              auto-renew is on.
+              {forCampaigns
+                ? "The connection string is encrypted before it is stored."
+                : "Encrypted and stored securely. Used for renewal payments when auto-renew is on."}
             </p>
             <Button
               type="submit"

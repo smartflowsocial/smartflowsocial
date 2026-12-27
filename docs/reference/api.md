@@ -1103,9 +1103,9 @@ Supported `phase` values: `start`, `heartbeat`, `end`.
 
 ### GET `/api/public/stats`
 
-Aggregate publishing counts and up to 48 public profiles. Returns 404 when
-`PUBLIC_STATS_ENABLED=false`. Limited to 60 requests per minute per IP. `LANDING_STATS_ORIGINS` adds
-CORS origins. Cached for 15 minutes. Details: [Public stats](../guides/public-stats.md).
+Aggregate publishing counts and up to 48 public profiles. Returns 404 when public stats are
+disabled. Limited to 60 requests per minute per IP. `LANDING_STATS_ORIGINS` adds CORS origins.
+Cached for 15 minutes. Details: [Public stats](../guides/public-stats.md).
 
 ### GET `/api/public/avatar/:npub`
 
@@ -1114,9 +1114,10 @@ its picture.
 
 ### GET and POST `/api/landing-presence`
 
-Session required. GET returns `{ hideFromLanding, showNotice }`. POST is CSRF-protected form data:
-`intent=dismiss` marks the notice seen; `intent=visibility` with `hideFromLanding=true` or `false`
-updates the opt-out and drops the cached avatar.
+Session required. GET reports availability and, when enabled, returns `hideFromLanding` and
+`showNotice`. POST is CSRF-protected and requires public stats to be enabled: `intent=dismiss` marks
+the notice seen; `intent=visibility` with `hideFromLanding=true` or `false` updates the opt-out and
+drops the cached avatar.
 
 ### GET `/api/notification-asset?url=`
 

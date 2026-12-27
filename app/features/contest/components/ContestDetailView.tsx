@@ -2,6 +2,7 @@ import { useCallback, useMemo } from "react";
 import { useRouteLoaderData } from "react-router";
 
 import { mapContestCampaignPhase } from "~/features/campaign-ui";
+import { useDeployment } from "~/features/payments/types";
 import { getNostrClientUrlsFromUser } from "~/lib/nostr-client-urls";
 
 import { contestCopy } from "../contest-copy";
@@ -74,6 +75,7 @@ function stateSummaryForContest(status: string, statusLabel: string): string {
 }
 
 export function ContestDetailView({ data }: { data: ContestDetailPageData }) {
+  const deployment = useDeployment();
   const root = useRouteLoaderData<unknown>("root");
   const nostr = useMemo(
     () => getNostrClientUrlsFromUser(rootUserFromData(root)),
@@ -150,7 +152,10 @@ export function ContestDetailView({ data }: { data: ContestDetailPageData }) {
     data.quote.feeRateBps > 0
       ? `${(data.quote.feeRateBps / 100).toFixed(1)}%`
       : "0%";
-  const feeLabel = `Finalization fee (${feePct} on plan ${contest.planLabel})`;
+  const feeLabel =
+    deployment.mode === "self-hosted"
+      ? `Platform commission (${feePct})`
+      : `Finalization fee (${feePct} on plan ${contest.planLabel})`;
   const statusTimestamp =
     contest.completedAt ??
     contest.lockedAt ??

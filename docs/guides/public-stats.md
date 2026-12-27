@@ -6,13 +6,14 @@ site.
 ## Endpoints
 
 - `GET /api/public/stats` returns counts and up to 48 people who published in the last 30 days.
-  Cached for 15 minutes. Set `PUBLIC_STATS_ENABLED=false` to disable it (self-hosted instances
-  should, unless they want the same block).
+  Cached for 15 minutes. Hosted installations enable this by default and can disable it with
+  `PUBLIC_STATS_ENABLED=false`. Self-hosted installations can enable their own stats with
+  `PUBLIC_STATS_ENABLED=true`.
 - `GET /api/public/avatar/:npub` serves a 96px copy of that account's public picture. Accounts with
   "Show my picture" turned off get a 404, and the cached image is deleted when they turn it off.
 
-Pictures are shown unless the account turns them off. The first dashboard visit after this ships
-shows a notice; Settings has the switch under General.
+When public stats are enabled, pictures are shown unless the account turns them off. The dashboard
+shows a notice, and Settings has the switch under General.
 
 `LANDING_STATS_ORIGINS` adds extra browser origins allowed to read `/api/public/stats`
 (comma-separated). `https://smartflow.social` is allowed by default.

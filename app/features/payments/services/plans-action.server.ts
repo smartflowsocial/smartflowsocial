@@ -3,6 +3,8 @@
  * Centralized action processing for plans page
  */
 
+import { data } from "react-router";
+
 import { requireUser } from "~/features/auth/session.server";
 import { isBtcpayConfigured } from "~/features/payments/btcpay.server";
 import {
@@ -15,6 +17,7 @@ import {
   manuallyVerifyPayment,
   PlanBillingModel,
 } from "~/features/payments/data";
+import { currentDeployment } from "~/features/payments/entitlements/deployment-mode.server";
 import { LINKED_CHILD_BILLING_ERROR } from "~/features/payments/linked-account-subscription";
 import {
   NwcChargeError,
@@ -474,6 +477,12 @@ async function handleSelectPlanIntent(
 }
 
 export async function handlePlansAction(formData: FormData, request: Request) {
+  if (currentDeployment().mode === "self-hosted") {
+    return data(
+      { error: "Subscriptions are unavailable on self-hosted installations." },
+      { status: 403 }
+    );
+  }
   const result = validateFormDataOrRespond(formData, plansActionSchema);
   if (!result.success) {
     return result.response;
