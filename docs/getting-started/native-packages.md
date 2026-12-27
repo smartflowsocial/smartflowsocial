@@ -5,9 +5,9 @@ covers the shared application image. Native availability depends on completing t
 the actual platform and package release.
 
 - [Umbrel Community App Store and qualification results](https://github.com/smartflowsocial/smartflowsocial-umbrel)
-- [StartOS signed testing downloads](https://github.com/smartflowsocial/smartflowsocial-startos/releases)
+- [StartOS signed package downloads](https://github.com/smartflowsocial/smartflowsocial-startos/releases)
   and
-  [sideloading instructions](https://github.com/smartflowsocial/smartflowsocial-startos#install-the-testing-prerelease)
+  [sideloading instructions](https://github.com/smartflowsocial/smartflowsocial-startos#install-from-github-releases)
 
 ## Before testing
 

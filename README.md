@@ -72,11 +72,11 @@ Publishing and read processing run inside the application. Configured reads can 
 relays and indexers.
 
 On Umbrel, install from the
-[SmartFlowSocial Community App Store](https://github.com/smartflowsocial/smartflowsocial-umbrel). On
-StartOS, use the
-[signed testing downloads](https://github.com/smartflowsocial/smartflowsocial-startos/releases) and
-[sideloading instructions](https://github.com/smartflowsocial/smartflowsocial-startos#install-the-testing-prerelease).
-Check the package release for runtime qualification.
+[SmartFlowSocial Community App Store](https://github.com/smartflowsocial/smartflowsocial-umbrel).
+On StartOS, use the
+[signed package downloads](https://github.com/smartflowsocial/smartflowsocial-startos/releases) and
+[sideloading instructions](https://github.com/smartflowsocial/smartflowsocial-startos#install-from-github-releases).
+Check the package release for supported StartOS versions and qualification results.
 
 The core scheduler runs without a SmartFlowSocial subscription or credentials. Self-hosted campaign
 commission is 0%. File uploads can use your own object storage. Managed Blossom and Blastr remain
