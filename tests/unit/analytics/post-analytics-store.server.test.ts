@@ -215,6 +215,7 @@ import {
   listTrackedAuthorEvents,
   notesBackfillComplete,
 } from "~/features/analytics/data/post-analytics-store.server";
+import { listDueWeeklyAnalytics } from "~/features/analytics/data/weekly-review-store.server";
 import { loadPostAnalyticsPage } from "~/features/analytics/load-post-analytics.server";
 import type { CountSource } from "~/features/analytics/sweep";
 import type { AuthorStream, DiscoveredEvent } from "~/features/nostrmash/parse";
@@ -275,6 +276,26 @@ describe("analytics directory", () => {
       );
       expect(query?.["select"]).toEqual({ id: true });
       expect(db.prisma.subscription.findMany).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("only refreshes self-hosted weekly Analytics for recent viewers", async () => {
+    vi.stubEnv("SFS_DEPLOYMENT_MODE", "self_hosted");
+    try {
+      const now = new Date("2026-12-27T00:00:00Z");
+      db.prisma.user.findMany.mockResolvedValueOnce([{ id: "viewer" }]);
+      await expect(listDueWeeklyAnalytics(now)).resolves.toEqual([
+        { id: "viewer" },
+      ]);
+      expect(db.prisma.user.findMany.mock.calls[0]?.[0]).toMatchObject({
+        where: {
+          analyticsRequestedAt: { gte: new Date("2026-11-27T00:00:00Z") },
+          analyticsNextCheckAt: { lte: now },
+        },
+        take: 16,
+      });
     } finally {
       vi.unstubAllEnvs();
     }

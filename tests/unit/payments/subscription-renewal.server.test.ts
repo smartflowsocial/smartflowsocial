@@ -138,6 +138,21 @@ describe("checkAndRenewSubscriptions", () => {
     payments.getUserSubscription.mockResolvedValue(null);
   });
 
+  it("does not renew imported subscriptions on self-hosted installations", async () => {
+    vi.stubEnv("SFS_DEPLOYMENT_MODE", "self_hosted");
+    try {
+      await expect(checkAndRenewSubscriptions()).resolves.toMatchObject({
+        success: true,
+        checked: 0,
+        renewalAttempted: 0,
+      });
+      expect(users.getEnabledUsersWithSubscriptions).not.toHaveBeenCalled();
+      expect(infra.chargeAutoRenewSubscription).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("skips rows that are not ready to renew and applies a scheduled downgrade", async () => {
     users.getEnabledUsersWithSubscriptions.mockResolvedValue([
       account("none", { Subscription: null }),

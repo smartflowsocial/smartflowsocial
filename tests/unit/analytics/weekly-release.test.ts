@@ -699,6 +699,27 @@ describe("retained analytics release paths", () => {
     expect(readWeeklyEvidence).not.toHaveBeenCalled();
   });
 
+  it("backs off a self-hosted sweep during rate limiting and resumes detailed collection", async () => {
+    vi.stubEnv("SFS_DEPLOYMENT_MODE", "self_hosted");
+    try {
+      vi.mocked(readWeeklyEvidence)
+        .mockResolvedValueOnce({ status: 429, evidence: null })
+        .mockResolvedValueOnce({
+          status: 200,
+          evidence: parseWeeklyEvidence(body(current), pubkey, current),
+        });
+      await sweepWeeklyAnalytics(now);
+      expect(captureFollowerActivitySnapshot).not.toHaveBeenCalled();
+      expect(saveWeeklyReview).not.toHaveBeenCalled();
+
+      await sweepWeeklyAnalytics(now);
+      expect(captureFollowerActivitySnapshot).toHaveBeenCalledOnce();
+      expect(saveWeeklyReview).toHaveBeenCalledOnce();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("recovers history from a paid background refresh and skips a missing floor", async () => {
     const retained = parseWeeklyEvidence(body(current), pubkey, current);
     if (!retained?.provenance) throw new Error("expected retained evidence");

@@ -304,6 +304,17 @@ describe("handlePlansAction", () => {
     );
   });
 
+  it("rejects hosted checkout on a self-hosted process before creating an invoice", async () => {
+    vi.stubEnv("SFS_DEPLOYMENT_MODE", "self_hosted");
+    try {
+      await expect(select()).resolves.toMatchObject({ init: { status: 403 } });
+      expect(auth.requireUser).not.toHaveBeenCalled();
+      expect(payments.createPlanInvoice).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("returns the validation response for a missing or illegal form", async () => {
     const missing = await handlePlansAction(new FormData(), postRequest());
     expect(missing).toBeInstanceOf(Response);
