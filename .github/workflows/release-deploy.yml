@@ -15,6 +15,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: smartflowsocial-published-release-${{ github.event_name }}
+  cancel-in-progress: false
+
 jobs:
   dispatch:
     name: Route the published release to main
@@ -35,9 +39,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: production-release
-    concurrency:
-      group: smartflowsocial-production-deployment
-      cancel-in-progress: false
     permissions:
       contents: read
       checks: read
@@ -54,3 +55,185 @@ jobs:
           PRODUCTION_RELEASES_ENABLED: ${{ vars.PRODUCTION_RELEASES_ENABLED }}
           COOLIFY_RELEASE_TOKEN: ${{ secrets.COOLIFY_RELEASE_TOKEN }}
         run: node scripts/deploy-published-release.mjs
+
+  image-release:
+    name: Resolve stable image release
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      checks: read
+      packages: read
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+      revision: ${{ steps.release.outputs.revision }}
+      build: ${{ steps.release.outputs.build }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Validate stable release and check for an existing version
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ inputs.release_id }}
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_ID" =~ ^[1-9][0-9]*$ ]]
+          if [[ "$(gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" --jq .prerelease)" == true ]]; then
+            exit 0
+          fi
+          node --input-type=module <<'JS'
+          import { appendFileSync } from 'node:fs';
+          import { resolveRelease } from './scripts/deploy-published-release.mjs';
+          const { candidate, tag } = await resolveRelease(process.env.RELEASE_ID);
+          if (!/^v\d+\.\d+\.\d+$/.test(tag)) throw new Error('Expected a stable tag');
+          appendFileSync(process.env.GITHUB_OUTPUT, 'tag=' + tag + '\nrevision=' + candidate + '\n');
+          JS
+          tag="$(sed -n 's/^tag=//p' "$GITHUB_OUTPUT")"
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          image="ghcr.io/$GITHUB_REPOSITORY:$tag"
+          if result="$(docker buildx imagetools inspect "$image" 2>&1)"; then
+            echo "Preserving the existing version $image."
+          elif [[ "$result" == *'not found'* || "$result" == *'manifest unknown'* || "$result" == *'name unknown'* ]]; then
+            echo 'build=true' >> "$GITHUB_OUTPUT"
+          else
+            printf '%s\n' "$result" >&2
+            exit 1
+          fi
+
+  image:
+    name: Image (${{ matrix.arch }})
+    needs: image-release
+    if: needs.image-release.outputs.build == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      packages: write
+    env:
+      SOURCE_COMMIT: ${{ needs.image-release.outputs.revision }}
+      TAG: ${{ needs.image-release.outputs.tag }}
+      ARCH: ${{ matrix.arch }}
+      COMPOSE_PROJECT_NAME: sfs-image-qualification
+    outputs:
+      amd64: ${{ steps.image.outputs.amd64 }}
+      arm64: ${{ steps.image.outputs.arm64 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.image-release.outputs.revision }}
+          persist-credentials: false
+
+      - name: Build exact release natively and publish by digest
+        id: image
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_COMMIT"
+          case "$(uname -m):$ARCH" in x86_64:amd64|aarch64:arm64) ;; *) exit 1;; esac
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker buildx create --driver docker-container --use
+          image="ghcr.io/$GITHUB_REPOSITORY"
+          docker buildx build --platform "linux/$ARCH" --provenance=false \
+            --build-arg "SOURCE_COMMIT=$SOURCE_COMMIT" \
+            --build-arg "BUILD_TIME=$(git show -s --format=%cI HEAD)" \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.version=$TAG" \
+            --label "org.opencontainers.image.revision=$SOURCE_COMMIT" \
+            --output "type=image,name=$image,push-by-digest=true,name-canonical=true,oci-mediatypes=true,push=true" \
+            --metadata-file "$RUNNER_TEMP/image.json" .
+          digest="$(jq -er '."containerimage.digest" | select(test("^sha256:[0-9a-f]{64}$"))' "$RUNNER_TEMP/image.json")"
+          echo "SFS_IMAGE=$image@$digest" >> "$GITHUB_ENV"
+          echo "$ARCH=$digest" >> "$GITHUB_OUTPUT"
+
+      - name: Run the pushed image with PostgreSQL and Redis
+        run: |
+          set -euo pipefail
+          umask 077
+          for key in POSTGRES_PASSWORD SESSION_SECRET CRON_SECRET; do
+            secret=$(openssl rand -hex 32)
+            echo "::add-mask::$secret"
+            printf '%s=%s\n' "$key" "$secret" >> .env
+          done
+          bash scripts/smoke-self-host-compose.sh
+
+      - name: Show startup diagnostics
+        if: failure()
+        run: docker compose -f docker-compose.self-host.yml logs --no-color || true
+
+      - name: Remove disposable stack
+        if: always() && hashFiles('.env') != ''
+        run: docker compose -f docker-compose.self-host.yml down -v
+
+  publish-image:
+    name: Publish stable OCI index
+    needs: [image-release, image]
+    if: >-
+      ${{ always() && !cancelled() && needs.image-release.result == 'success' &&
+      needs.image-release.outputs.tag != '' &&
+      (needs.image.result == 'success' || needs.image.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    permissions:
+      packages: write
+    env:
+      TAG: ${{ needs.image-release.outputs.tag }}
+      SOURCE_COMMIT: ${{ needs.image-release.outputs.revision }}
+      AMD64: ${{ needs.image.outputs.amd64 }}
+      ARM64: ${{ needs.image.outputs.arm64 }}
+      BUILD: ${{ needs.image-release.outputs.build }}
+    steps:
+      - name: Promote native manifests and verify anonymous access
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          image="ghcr.io/$GITHUB_REPOSITORY"
+          tag="$image:$TAG"
+          if [[ "$BUILD" == true ]]; then
+            [[ "$AMD64" =~ ^sha256:[0-9a-f]{64}$ && "$ARM64" =~ ^sha256:[0-9a-f]{64}$ && "$AMD64" != "$ARM64" ]]
+            if result="$(docker buildx imagetools inspect "$tag" 2>&1)"; then
+              echo "Refusing to overwrite $tag" >&2
+              exit 1
+            elif [[ "$result" != *'not found'* && "$result" != *'manifest unknown'* && "$result" != *'name unknown'* ]]; then
+              printf '%s\n' "$result" >&2
+              exit 1
+            fi
+            docker buildx imagetools create --tag "$tag" \
+              --annotation "index:org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+              --annotation "index:org.opencontainers.image.version=$TAG" \
+              --annotation "index:org.opencontainers.image.revision=$SOURCE_COMMIT" \
+              "$image@$AMD64" "$image@$ARM64"
+          fi
+          manifest="$(docker buildx imagetools inspect "$tag" --format '{{json .Manifest}}')"
+          digest="$(jq -er '.digest | select(test("^sha256:[0-9a-f]{64}$"))' <<< "$manifest")"
+          docker buildx imagetools inspect "$image@$digest" --raw | jq -e \
+            --arg sha "$SOURCE_COMMIT" --arg version "$TAG" --arg source "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" '
+            .mediaType == "application/vnd.oci.image.index.v1+json" and
+            .annotations["org.opencontainers.image.revision"] == $sha and
+            .annotations["org.opencontainers.image.version"] == $version and
+            .annotations["org.opencontainers.image.source"] == $source and
+            ([.manifests[] | [.platform.os, .platform.architecture]] | sort) ==
+              [["linux","amd64"],["linux","arm64"]]'
+          {
+            printf 'Pinned Compose image: %s@%s\n\n' "$tag" "$digest"
+            jq -r '.manifests[] | "- \(.platform.architecture): \(.digest)"' <<< "$manifest"
+          } >> "$GITHUB_STEP_SUMMARY"
+          # The first publish creates a private package on GHCR. A package admin
+          # changes its visibility once, then reruns the failed job.
+          public_config="$(mktemp -d)"
+          if ! DOCKER_CONFIG="$public_config" docker buildx imagetools inspect "$image@$digest" >/dev/null; then
+            echo "::error::The image is not publicly readable. Check GHCR package visibility, then rerun this job."
+            exit 1
+          fi

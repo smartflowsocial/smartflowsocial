@@ -65,10 +65,11 @@ Next: [Hosted setup](./docs/getting-started/hosted.md) ·
 
 ## Run it yourself
 
-Use [Docker Compose for production self-hosting](./docs/getting-started/installation.md). It builds
-the web application and worker from the selected release and starts them after PostgreSQL
-migrations. Redis handles jobs and caches Nostr reads. Publishing and read processing run inside the
-application. Configured reads can query external relays and indexers.
+Use [Docker Compose for production self-hosting](./docs/getting-started/installation.md). Pull the
+selected release's pinned official image or build it locally. Compose uses that image for
+migrations, the web application, and the worker. Redis handles jobs and caches Nostr reads.
+Publishing and read processing run inside the application. Configured reads can query external
+relays and indexers.
 
 The core scheduler runs without a SmartFlowSocial subscription or credentials. Self-hosted campaign
 commission is 0%. File uploads can use your own object storage. Managed Blossom and Blastr remain

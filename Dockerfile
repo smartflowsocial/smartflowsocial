@@ -6,15 +6,21 @@ FROM node:26.15.0-bookworm-slim AS base
 ENV NODE_ENV=production
 ENV HUSKY=0
 
-# openssl for Prisma. python/make/g++ build native modules such as sharp.
-RUN apt-get update && apt-get install -y openssl wget python3 make g++ \
+# OpenSSL is needed by Prisma and wget by container health checks.
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates openssl wget \
+  && rm -rf /var/lib/apt/lists/*
+
+FROM base AS toolchain
+
+# Keep compilers and package management out of the runtime image.
+RUN apt-get update && apt-get install -y --no-install-recommends python3 make g++ \
   && rm -rf /var/lib/apt/lists/*
 RUN npm install --global corepack@0.36.0 \
   && corepack enable \
   && corepack prepare pnpm@12.21.0 --activate
 
 # Install all node_modules, including dev dependencies
-FROM base AS deps
+FROM toolchain AS deps
 
 WORKDIR /myapp
 
@@ -24,10 +30,10 @@ COPY prisma ./prisma
 # prisma.config.ts imports this module, and postinstall runs prisma generate.
 COPY app/lib/prisma-command-url.ts ./app/lib/prisma-command-url.ts
 # HUSKY=0 skips the git hooks. The schema is here so postinstall can generate the client.
-RUN pnpm install --frozen-lockfile --prod=false
+RUN CYPRESS_INSTALL_BINARY=0 pnpm install --frozen-lockfile --prod=false
 
 # Setup production node_modules
-FROM base AS production-deps
+FROM toolchain AS production-deps
 
 WORKDIR /myapp
 
@@ -37,7 +43,7 @@ COPY patches ./patches
 RUN pnpm prune --prod --ignore-scripts
 
 # Build the app
-FROM base AS build
+FROM toolchain AS build
 
 WORKDIR /myapp
 

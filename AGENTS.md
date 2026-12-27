@@ -13,7 +13,9 @@
 
 - Use the latest qualified stable tag and its
   [production Compose guide](docs/getting-started/installation.md). Inspect the host, existing
-  Compose project, ports, and volumes before making changes.
+  Compose project, ports, and volumes before making changes. Prefer the public GHCR image with the
+  exact release tag and OCI index digest when available. Use the same release's source-build
+  instructions when it predates image publication.
 - Keep PostgreSQL, Redis, and internal metrics private. Use HTTPS for public access. Generate server
   credentials securely and preserve existing secrets, volumes, media, schedules, and jobs. Back up
   before upgrades. On an existing installation, avoid `docker compose down -v` and other destructive
