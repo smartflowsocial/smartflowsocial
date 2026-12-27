@@ -60,13 +60,13 @@ import {
   getUserDefaultZapAmountSatsStored,
   getScheduleInterval,
 } from "~/features/user";
-import { isSelfHostedS3Available } from "~/lib/env.server";
 import { getHashTagPresetsCached } from "~/features/user/services/user-cache.server";
 import {
   getUserPolicy as getBlastrUserPolicy,
   resolvePubkeyHex as resolveBlastrPubkeyHex,
 } from "~/infra/blastr/blastr-admin.client.server";
 import { syncBlastrEntitlementForUser } from "~/infra/blastr/entitlement-sync.server";
+import { isSelfHostedS3Available } from "~/lib/env.server";
 import { logWarning } from "~/lib/error-logger.server";
 
 import { findLatestPublishRelayAcksByUserAndUrls } from "./repositories/settings-loader-data.server";
