@@ -11,16 +11,10 @@ The same code is the hosted service and a self-hosted install. There is no priva
 scheduler. A running deploy can lag this commit until the operator updates it. The license is the
 [Unlicense](LICENSE).
 
-**SmartFlowSocial v1 — Now Open Source.** The latest published prerelease is
-[`v1.0.0-rc.1`](https://github.com/smartflowsocial/smartflowsocial/releases/tag/v1.0.0-rc.1) at
-`7b9903532637525685dcb915081cb0824b2b43f6`. Its `package.json` is `1.0.0-rc.1`. It is not stable
-`v1.0.0`. Do not move the tag. `develop` and `main` can move past it. A tag must match
-`package.json`; `node scripts/check-release-version.mjs --tag v<version>` rejects a mismatch. Notes
-are in [docs/releases/v1.0.0-rc.1.md](./docs/releases/v1.0.0-rc.1.md).
-[`v1.0.0-beta.2`](https://github.com/smartflowsocial/smartflowsocial/releases/tag/v1.0.0-beta.2)
-stays at `5be28add1a8ef1d078e8ba9c885ca68249d0a54f`. That tag's `package.json` says `1.0.0-beta.1`,
-and its README still describes that older tree. `v0.1.0-alpha.0` and a withdrawn `v1.0.0` were
-published from an earlier repository. Neither is a supported version of this repository.
+Install a published release candidate using the
+[production self-hosting guide](./docs/getting-started/installation.md). The
+[release notes](https://github.com/smartflowsocial/smartflowsocial/releases) identify each published
+snapshot.
 
 ![SmartFlowSocial hero banner](./docs/readme-hero.svg)
 
@@ -67,63 +61,22 @@ Next: [Hosted setup](./docs/getting-started/hosted.md) ·
 
 ## Run it yourself
 
-You need Node.js 26.13.1 or newer, pnpm 12.21.0 (Corepack), PostgreSQL, and Redis. A fresh install
-is self-hosted, including a production build. Signed events are published from this process, and
-Nostr reads stay in this process with Redis as the cache. That does not need a Cloudflare Worker, a
-publisher URL, or a cache URL. Uploads need S3-compatible storage when you use them. First-time
-setup is about 30–60 minutes. [Self-host smoke](./docs/getting-started/self-host-smoke.md) is the
-short path. `pnpm test:self-host-acceptance` boots the built server and worker and delivers a signed
-note to a loopback relay. `pnpm test:relay-publish` does the same through the publish job. Managed
-hosting sets `SFS_DEPLOYMENT_MODE=hosted`.
+Use [Docker Compose for production self-hosting](./docs/getting-started/installation.md). It builds
+the web application and worker from the selected release and starts them after PostgreSQL
+migrations. Redis handles jobs and caches Nostr reads. Publishing and read processing run inside the
+application. Configured reads can query external relays and indexers.
 
-Install the published prerelease with `git checkout v1.0.0-rc.1`, then follow the README in that
-commit. `example.env` there sets `SFS_DEPLOYMENT_MODE=self_hosted`. Do not set `SELF_HOSTED`. The
-commands below match this source tree. `develop` and `main` can be newer than the tag. Do not mix
-this README with the beta.2 checkout. That tag still documents `SELF_HOSTED=true`.
+The core scheduler runs without a SmartFlowSocial subscription or credentials. Self-hosted campaign
+commission is 0%. File uploads can use your own object storage. Managed Blossom and Blastr remain
+part of the eligible hosted plans.
 
-```bash
-git clone https://github.com/smartflowsocial/smartflowsocial.git
-cd smartflowsocial
-git checkout v1.0.0-rc.1
-pnpm install
-cp example.env .env
-pnpm docker
-pnpm exec prisma generate
-pnpm exec prisma migrate deploy
-pnpm db:seed
-pnpm dev
-```
+For work on the source, use the
+[local development quickstart](./docs/getting-started/quickstart.md).
 
-Open `http://localhost:3000`.
-
-`pnpm docker` starts only Postgres and Redis from [`docker-compose.yml`](./docker-compose.yml).
-Postgres is published on **127.0.0.1:5433** (container port `5432`). Redis is on **127.0.0.1:6379**.
-Those ports are not bound on every interface. The database name in that compose file is `postgres`,
-and the password there is for local development. Point `DATABASE_URL` and `REDIS_URL` at `127.0.0.1`
-before `prisma migrate deploy` or `pnpm dev`. `example.env` sets `SFS_DEPLOYMENT_MODE=self_hosted`.
-An empty mode is also self-hosted, including a production build, so this install is not limited by
-hosted plan caps and the platform commission is 0%. `app.smartflow.social` and
-`staging.smartflow.social` refuse to start unless the mode is `hosted`. Publishing and reads run in
-this process. This install does not include hosted Blossom or hosted Blastr. `pnpm db:seed` replaces
-plan rows. A database that already has subscriptions should not be seeded.
-
-`pnpm dev` starts the web server and the worker, and restarts the worker when its files change.
-`pnpm worker:local` runs the worker without the web server. Running it next to `pnpm dev` starts a
-second worker.
-
-After `pnpm build`, `pnpm start` runs the web server and one worker, and exits if either stops.
-`pnpm start:server` and `pnpm start:worker` run them as separate processes. These commands load
-`.env` from the working directory when that file exists, and they leave variables that are already
-set in the environment alone.
-
-Copy [`example.env`](./example.env) and fill the storage, session, and Nostr variables for the paths
-you use. Optional services are listed in [Configuration](./docs/reference/configuration.md).
-
-| Check          | Address                                                                            |
-| -------------- | ---------------------------------------------------------------------------------- |
-| Web            | `http://localhost:3000`                                                            |
-| Web metrics    | `http://localhost:3010/metrics` (`METRICS_PORT`)                                   |
-| Worker metrics | `http://localhost:3011/metrics` (`WORKER_METRICS_PORT`), while a worker is running |
+-------------- | ----------------------------------------------------------------------------------
+| | Web | `http://localhost:3000` | | Web metrics | `http://localhost:3010/metrics` (`METRICS_PORT`)
+| | Worker metrics | `http://localhost:3011/metrics` (`WORKER_METRICS_PORT`), while a worker is
+running |
 
 On a healthy `pnpm dev`:
 
@@ -148,15 +101,15 @@ Next: [Quickstart](./docs/getting-started/quickstart.md) ·
 
 ## Where to go next
 
-| If you are…               | Start here                                             | Then                                                   |
-| ------------------------- | ------------------------------------------------------ | ------------------------------------------------------ |
-| Using the hosted service  | [Hosted quick start](./docs/getting-started/hosted.md) | [Posting guide](./docs/guides/user-guides/posting.md)  |
-| Self-hosting              | [Local setup](./docs/getting-started/quickstart.md)    | [Installation](./docs/getting-started/installation.md) |
-| Deploying                 | [Deployment guide](./docs/guides/deployment.md)        | [Operations](./docs/guides/operations.md)              |
-| Calling the API           | [API reference](./docs/reference/api.md)               | [API development](./docs/guides/api-development.md)    |
-| Contributing              | [CONTRIBUTING.md](./CONTRIBUTING.md)                   | [Testing guide](./docs/guides/testing.md)              |
-| Looking up a term         | [Glossary](./docs/meta/glossary.md)                    | [Core concepts](./docs/getting-started/concepts.md)    |
-| Reporting a vulnerability | [SECURITY.md](./SECURITY.md)                           | [Security guide](./docs/guides/security.md)            |
+| If you are…               | Start here                                                        | Then                                                  |
+| ------------------------- | ----------------------------------------------------------------- | ----------------------------------------------------- |
+| Using the hosted service  | [Hosted quick start](./docs/getting-started/hosted.md)            | [Posting guide](./docs/guides/user-guides/posting.md) |
+| Self-hosting              | [Production installation](./docs/getting-started/installation.md) | [Operations](./docs/guides/operations.md)             |
+| Deploying                 | [Deployment guide](./docs/guides/deployment.md)                   | [Operations](./docs/guides/operations.md)             |
+| Calling the API           | [API reference](./docs/reference/api.md)                          | [API development](./docs/guides/api-development.md)   |
+| Contributing              | [CONTRIBUTING.md](./CONTRIBUTING.md)                              | [Testing guide](./docs/guides/testing.md)             |
+| Looking up a term         | [Glossary](./docs/meta/glossary.md)                               | [Core concepts](./docs/getting-started/concepts.md)   |
+| Reporting a vulnerability | [SECURITY.md](./SECURITY.md)                                      | [Security guide](./docs/guides/security.md)           |
 
 Full index: [docs/README.md](./docs/README.md)
 

@@ -32,6 +32,9 @@ overrides:
   "body-parser@<1.20.9": 1.20.9
   "body-parser@>=2.0.0 <2.4.0": 2.4.0
   "follow-redirects@<1.16.2": 1.16.2
+  # Patched in the existing domutils 4.x and axios 1.x dependency lines.
+  "htmlparser2>domutils@>=4.0.0 <4.1.0": 4.1.0
+  "wait-on>axios@>=1.0.0 <1.22.0": 1.22.0
   "joi@<18.3.1": 18.3.1
   toml: 5.0.1
   estree-util-value-to-estree: 3.5.0

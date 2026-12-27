@@ -1,10 +1,10 @@
 /**
- * Checks that this working tree records the published v1.0.0-rc.1 tag and that
+ * Checks the historical v1.0.0-rc.1 release record and confirms that
  * the published v1.0.0-beta.2 record still points at its immutable tag.
  *
  *   node scripts/check-candidate-version.mjs
  *
- * It does not create a tag and it does not deploy.
+ * Current tags are checked against package.json by check-release-version.mjs.
  */
 
 import { readFileSync } from "node:fs";

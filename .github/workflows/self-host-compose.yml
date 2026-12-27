@@ -26,6 +26,9 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v7
 
+      - name: Set a disposable database password
+        run: echo "POSTGRES_PASSWORD=\$(openssl rand -hex 32)" >> "\$GITHUB_ENV"
+
       - name: Start the self-host stack
         run: |
           set -euo pipefail
@@ -38,7 +41,9 @@ jobs:
             if curl --silent --show-error --fail --max-time 5 \
               --header 'accept: application/json' \
               --output /tmp/health.json \
-              http://127.0.0.1:3080/healthcheck; then
+              http://127.0.0.1:3080/healthcheck &&
+              docker compose -p sfs-self-host-ci -f docker-compose.self-host.yml exec -T worker \
+                wget -q -O /dev/null http://127.0.0.1:3011/metrics; then
               node -e 'const body=require("/tmp/health.json"); const expected=process.env.SOURCE_COMMIT||""; if (body.status!=="ok" || body.deploymentMode!=="self-hosted" || body.publisherBackend!=="internal" || body.nostrReadBackend!=="internal" || !expected || body.sourceCommit!==expected) { console.error({expected, body}); process.exit(1); } console.log(JSON.stringify({deploymentMode:body.deploymentMode,publisherBackend:body.publisherBackend,nostrReadBackend:body.nostrReadBackend,sourceCommit:body.sourceCommit}));'
               exit 0
             fi
