@@ -25,7 +25,9 @@ Use the [production installation guide](../getting-started/installation.md) and 
 [Compose file](../../docker-compose.self-host.yml) from the same release. The project's `.env`
 provides `POSTGRES_PASSWORD`, `SESSION_SECRET`, `CRON_SECRET`, and the public `APP_URL`. Compose
 builds the database URL from the hexadecimal password, supplies the Redis URL, and selects
-`self_hosted` mode.
+`self_hosted` mode. Set `SFS_IMAGE` to the release's public GHCR tag and OCI index digest (or the
+tag of a local build). This selects the shared migration, web, and worker image. Changing the image
+pin does not replace the database, Redis volumes, or optional settings.
 
 Optional variables passed through by this file cover object storage, operator limits, Blastr, public
 stats, and Nostr read and analytics providers. The bundled Compose file is the authoritative list.

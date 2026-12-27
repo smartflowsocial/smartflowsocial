@@ -22,6 +22,7 @@ jobs:
       SESSION_SECRET: test-session-secret-very-long-and-secure-32-chars-minimum
       CRON_SECRET: test-cron-secret-very-long-and-secure-32-chars
       SOURCE_COMMIT: ${{ github.sha }}
+      COMPOSE_PROJECT_NAME: sfs-self-host-ci
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
@@ -32,37 +33,18 @@ jobs:
           echo "::add-mask::$password"
           echo "POSTGRES_PASSWORD=$password" >> "$GITHUB_ENV"
 
-      - name: Start the self-host stack
-        run: |
-          set -euo pipefail
-          docker compose -p sfs-self-host-ci -f docker-compose.self-host.yml up --build -d
+      - name: Build the source image
+        run: docker compose -f docker-compose.self-host.yml -f docker-compose.self-host.build.yml build migrate
 
-      - name: Wait for the web and worker health checks
-        run: |
-          set -euo pipefail
-          for _ in $(seq 1 90); do
-            if curl --silent --show-error --fail --max-time 5 \
-              --header 'accept: application/json' \
-              --output /tmp/health.json \
-              http://127.0.0.1:3080/healthcheck &&
-              docker compose -p sfs-self-host-ci -f docker-compose.self-host.yml exec -T worker \
-                wget -q -O /dev/null http://127.0.0.1:3011/metrics; then
-              node -e 'const body=require("/tmp/health.json"); const expected=process.env.SOURCE_COMMIT||""; if (body.status!=="ok" || body.deploymentMode!=="self-hosted" || body.publisherBackend!=="internal" || body.nostrReadBackend!=="internal" || !expected || body.sourceCommit!==expected) { console.error({expected, body}); process.exit(1); } console.log(JSON.stringify({deploymentMode:body.deploymentMode,publisherBackend:body.publisherBackend,nostrReadBackend:body.nostrReadBackend,sourceCommit:body.sourceCommit}));'
-              exit 0
-            fi
-            sleep 5
-          done
-          echo "self-host compose did not become healthy"
-          docker compose -p sfs-self-host-ci -f docker-compose.self-host.yml ps
-          docker compose -p sfs-self-host-ci -f docker-compose.self-host.yml logs --no-color
-          exit 1
+      - name: Start the stack and verify web, worker, migrations, and Sharp
+        run: bash scripts/smoke-self-host-compose.sh
 
       - name: Show diagnostics when startup fails
         if: failure()
         run: |
-          docker compose -p sfs-self-host-ci -f docker-compose.self-host.yml ps || true
-          docker compose -p sfs-self-host-ci -f docker-compose.self-host.yml logs --no-color || true
+          docker compose -f docker-compose.self-host.yml ps || true
+          docker compose -f docker-compose.self-host.yml logs --no-color || true
 
       - name: Remove this compose project
         if: always()
-        run: docker compose -p sfs-self-host-ci -f docker-compose.self-host.yml down -v
+        run: docker compose -f docker-compose.self-host.yml down -v

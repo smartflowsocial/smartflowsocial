@@ -1,0 +1,8 @@
+# Optional source build. Build migrate once, then use that image for all app services.
+services:
+  migrate:
+    build:
+      context: .
+      args:
+        SOURCE_COMMIT: ${SOURCE_COMMIT:-}
+        BUILD_TIME: ${BUILD_TIME:-}

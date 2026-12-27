@@ -41,3 +41,23 @@ validation and replay protection.
 
 For an incident pause or rollback see the
 [deployment guide](../guides/deployment.md#hosted-staging-and-production-rollback).
+
+## Publish production container images
+
+The same **Deploy published release** workflow reads the immutable stable release and checks the
+exact commit and its CI. It builds the production Dockerfile on native Linux AMD64 and ARM64
+runners. Each architecture must pass the production Compose smoke with its pushed image digest,
+including Prisma migrations, web and worker startup, and a Sharp transform. Release candidates skip
+image publication. Hosted deployment still follows its existing Coolify verification.
+
+The workflow publishes `ghcr.io/smartflowsocial/smartflowsocial:vMAJOR.MINOR.PATCH` as an OCI index
+after both architecture jobs pass. It never replaces an existing version. Copy the index and
+architecture digests from the **Publish stable OCI index** summary. On the first publication, a
+GitHub package admin must set the
+[GHCR package visibility](https://github.com/orgs/smartflowsocial/packages/container/smartflowsocial/settings)
+to Public. Then rerun the failed verification job and confirm an anonymous pull. The immutable
+application release and tag stay in place.
+
+Use the version and index digest for each native wrapper, then run its platform qualification
+procedure. Publish the Umbrel store update or signed StartOS artifact only after that platform has
+passed qualification.

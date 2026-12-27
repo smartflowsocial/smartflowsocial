@@ -95,7 +95,7 @@ function readCurrentRelease(releaseId) {
   return release;
 }
 
-async function resolveRelease(releaseId) {
+export async function resolveRelease(releaseId) {
   const release = readCurrentRelease(releaseId);
 
   const ref = github(`/git/ref/tags/${release.tag_name}`);
