@@ -81,6 +81,7 @@ services:
 
   web:
     image: ${SFS_IMAGE:-smartflowsocial-self-host}
+    init: true
     environment:
       <<: *app-env
     command: ["node", "./build/server.js"]
