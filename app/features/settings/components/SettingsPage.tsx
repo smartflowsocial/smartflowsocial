@@ -109,6 +109,7 @@ function renderSettingsPanel(
     replyTemplates: Array<{ id: string; slug: string; body: string }>;
     uploadProviderValue: string;
     uploadProviderStoredValue: string;
+    selfHostedS3AvailableValue: boolean;
     isSubscriptionActiveForGatingValue: boolean;
     customBlossomUrlValue: string | null;
     enableMirrorBlossomValue: boolean;
@@ -168,6 +169,7 @@ function renderSettingsPanel(
     replyTemplates,
     uploadProviderValue,
     uploadProviderStoredValue,
+    selfHostedS3AvailableValue,
     isSubscriptionActiveForGatingValue,
     customBlossomUrlValue,
     enableMirrorBlossomValue,
@@ -350,6 +352,7 @@ function renderSettingsPanel(
             key={`${uploadProviderValue}-${customBlossomUrlValue ?? ""}`}
             uploadProvider={uploadProviderValue}
             uploadProviderStored={uploadProviderStoredValue}
+            selfHostedS3Available={selfHostedS3AvailableValue}
             customBlossomUrl={customBlossomUrlValue}
             isSubscriptionActiveForGating={isSubscriptionActiveForGatingValue}
           />
@@ -435,6 +438,7 @@ export default function SettingsPage() {
     globalScheduleIntervalHours?: unknown;
     uploadProvider?: unknown;
     uploadProviderStored?: unknown;
+    selfHostedS3Available?: unknown;
     isSubscriptionActiveForGating?: unknown;
     customBlossomUrl?: unknown;
     enableMirrorBlossom?: unknown;
@@ -494,6 +498,7 @@ export default function SettingsPage() {
     globalScheduleIntervalHours: globalScheduleIntervalHoursRaw,
     uploadProvider,
     uploadProviderStored,
+    selfHostedS3Available,
     isSubscriptionActiveForGating: isSubscriptionActiveForGatingRaw,
     customBlossomUrl,
     enableMirrorBlossom,
@@ -706,6 +711,7 @@ export default function SettingsPage() {
         replyTemplates,
         uploadProviderValue,
         uploadProviderStoredValue,
+        selfHostedS3AvailableValue: asBoolean(selfHostedS3Available, false),
         isSubscriptionActiveForGatingValue,
         customBlossomUrlValue,
         enableMirrorBlossomValue,

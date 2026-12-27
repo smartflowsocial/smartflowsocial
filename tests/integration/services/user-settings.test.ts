@@ -396,6 +396,23 @@ describe("User Settings", () => {
       });
     });
 
+    it("uses configured self-hosted storage without overriding an explicit Blossom provider", () => {
+      expect(
+        resolveUploadProviderWithTierDefaults({
+          persistedProvider: "S3",
+          isPaidActive: false,
+          selfHostedS3Available: true,
+        })
+      ).toBe("S3");
+      expect(
+        resolveUploadProviderWithTierDefaults({
+          persistedProvider: "BLOSSOM_CUSTOM",
+          isPaidActive: false,
+          selfHostedS3Available: true,
+        })
+      ).toBe("BLOSSOM_CUSTOM");
+    });
+
     it("should resolve provider by tier defaults helper", () => {
       expect(
         resolveUploadProviderWithTierDefaults({

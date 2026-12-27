@@ -131,7 +131,7 @@ REDIS_URL=rediss://default:password@xxx.upstash.io:6379
 
 ### Storage Variables
 
-S3-compatible storage configuration for image uploads.
+Optional AWS S3 storage for image uploads.
 
 #### STORAGE_ACCESS_KEY
 
@@ -154,13 +154,6 @@ STORAGE_SECRET=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY
 Storage service region.
 
 ```env
-# AWS S3
-STORAGE_REGION=us-east-1
-
-# Cloudflare R2
-STORAGE_REGION=auto
-
-# MinIO
 STORAGE_REGION=us-east-1
 ```
 
@@ -187,7 +180,7 @@ Notes:
 - This domain must publicly serve the same bucket/object keys.
 - Use HTTPS for Nostr/media client compatibility.
 
-**See [Storage Configuration](#storage-configuration) for provider-specific setup.**
+See [Storage Configuration](#storage-configuration) for bucket setup.
 
 ---
 
@@ -893,77 +886,13 @@ BTCPAY_WEBHOOK_SECRET=your-webhook-secret
 
 ## Storage Configuration
 
-### AWS S3
+Create an S3 bucket and give the application credentials scoped to operations on that bucket.
+Configure `STORAGE_ACCESS_KEY`, `STORAGE_SECRET`, `STORAGE_REGION`, and `STORAGE_BUCKET`. For public
+media URLs, configure `STORAGE_CDN_URL` to an HTTPS base that can serve the private bucket objects
+under their generated object keys. See the
+[production guide](../getting-started/installation.md#optional-media-and-integrations).
 
-```env
-STORAGE_ACCESS_KEY=AKIAIOSFODNN7EXAMPLE
-STORAGE_SECRET=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY
-STORAGE_REGION=us-east-1
-STORAGE_BUCKET=my-smartflow-bucket
-STORAGE_CDN_URL=https://cdn.smartflow.social
-```
-
-**Setup:**
-
-1. Create S3 bucket in AWS Console
-2. Create IAM user with S3 access
-3. Generate access keys
-4. Configure bucket CORS if needed
-
-**CORS Configuration:**
-
-```json
-[
-  {
-    "AllowedHeaders": ["*"],
-    "AllowedMethods": ["GET", "PUT", "POST", "DELETE"],
-    "AllowedOrigins": ["*"],
-    "ExposeHeaders": []
-  }
-]
-```
-
----
-
-### Cloudflare R2
-
-```env
-STORAGE_ACCESS_KEY=your-r2-access-key
-STORAGE_SECRET=your-r2-secret-key
-STORAGE_REGION=auto
-STORAGE_BUCKET=your-bucket-name
-```
-
-**Setup:**
-
-1. Create R2 bucket in Cloudflare Dashboard
-2. Create API token
-3. Use `auto` for region
-
----
-
-### MinIO (Self-Hosted)
-
-```env
-STORAGE_ACCESS_KEY=minioadmin
-STORAGE_SECRET=minioadmin
-STORAGE_REGION=us-east-1
-STORAGE_BUCKET=smartflow
-```
-
-**Docker Setup:**
-
-```bash
-docker run -d \
-  --name minio \
-  -p 9000:9000 \
-  -p 9001:9001 \
-  -e MINIO_ROOT_USER=minioadmin \
-  -e MINIO_ROOT_PASSWORD=minioadmin \
-  minio/minio server /data --console-address ":9001"
-```
-
----
+Hosted Blossom is a separate media gateway with its own R2 configuration and entitlement checks.
 
 ## Companion services
 
@@ -1094,12 +1023,6 @@ SESSION_SECRET=dev-secret-change-in-production
 # Redis
 REDIS_URL=redis://localhost:6379
 
-# Storage (MinIO for local dev)
-STORAGE_ACCESS_KEY=minioadmin
-STORAGE_SECRET=minioadmin
-STORAGE_REGION=us-east-1
-STORAGE_BUCKET=smartflow
-
 # Environment
 NODE_ENV=development
 ```
@@ -1108,7 +1031,9 @@ NODE_ENV=development
 
 ## Production Settings
 
-### Recommended Production Configuration
+### Advanced production configuration
+
+For the standard stack, follow [production self-hosting](../getting-started/installation.md).
 
 ```env
 # Database (managed service)
@@ -1117,7 +1042,7 @@ DATABASE_URL=postgresql://user:password@host:5432/db?sslmode=require
 # Session (strong secret)
 SESSION_SECRET=<generated-with-openssl-rand-base64-32>
 
-# Commercial mode. Omit this line on an independent install. Managed hosting sets hosted.
+# Commercial mode. Managed hosting sets hosted.
 SFS_DEPLOYMENT_MODE=self_hosted
 
 # Redis (managed service)

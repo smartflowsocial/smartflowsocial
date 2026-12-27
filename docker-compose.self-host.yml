@@ -1,28 +1,14 @@
-# Production-shaped stack for an operator who wants containers.
-# Self-hosted mode, the internal publisher, and the internal read cache are
-# selected here. The stack does not call Cloudflare and does not set a
-# publisher URL or a cache worker URL. Postgres, Redis, the web process, and
-# the worker are the whole stack.
-#
-#   export SESSION_SECRET="$(openssl rand -base64 32)"
-#   export CRON_SECRET="$(openssl rand -base64 32)"
-#   export SOURCE_COMMIT="$(git rev-parse HEAD)"
-#   docker compose -f docker-compose.self-host.yml up --build
-#
-# The site listens on 127.0.0.1:3080. Change the published port if that is taken.
-# Credentials below are for this local stack. Replace them before exposing it.
-# Postgres lives in the selfhost-postgres volume. Dump it with pg_dump before
-# an upgrade. Removing that volume deletes the database.
+# Production self-hosting. See docs/getting-started/installation.md.
+# PostgreSQL and Redis are available only on the Compose network.
+# The web app listens on 127.0.0.1:3080 for a host-local HTTPS reverse proxy.
 
 services:
   postgres:
     image: postgres:17
     environment:
       POSTGRES_USER: smartflow
-      POSTGRES_PASSWORD: smartflow
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set a hexadecimal POSTGRES_PASSWORD}
       POSTGRES_DB: smartflow
-    ports:
-      - "127.0.0.1:5435:5432"
     volumes:
       - selfhost-postgres:/var/lib/postgresql/data
     healthcheck:
@@ -34,8 +20,7 @@ services:
 
   redis:
     image: redis:7-alpine
-    ports:
-      - "127.0.0.1:6381:6379"
+    command: ["redis-server", "--appendonly", "yes"]
     volumes:
       - selfhost-redis:/data
     healthcheck:
@@ -55,8 +40,14 @@ services:
     environment: &app-env
       NODE_ENV: production
       SFS_DEPLOYMENT_MODE: self_hosted
-      DATABASE_URL: postgresql://smartflow:smartflow@postgres:5432/smartflow
+      DATABASE_URL: postgresql://smartflow:${POSTGRES_PASSWORD:?set a hexadecimal POSTGRES_PASSWORD}@postgres:5432/smartflow
       REDIS_URL: redis://redis:6379
+      APP_URL: ${APP_URL:-http://localhost:3080}
+      STORAGE_ACCESS_KEY: ${STORAGE_ACCESS_KEY:-}
+      STORAGE_SECRET: ${STORAGE_SECRET:-}
+      STORAGE_REGION: ${STORAGE_REGION:-}
+      STORAGE_BUCKET: ${STORAGE_BUCKET:-}
+      STORAGE_CDN_URL: ${STORAGE_CDN_URL:-}
       SESSION_SECRET: ${SESSION_SECRET:?set SESSION_SECRET to at least 32 characters}
       CRON_SECRET: ${CRON_SECRET:?set CRON_SECRET to at least 32 characters}
       REFERRAL_PAYOUTS_ENABLED: "false"

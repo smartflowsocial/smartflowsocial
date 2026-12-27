@@ -1,5 +1,12 @@
 # Dependency advisories
 
+## v1.0.0-rc.3 qualification
+
+The production lockfile contained vulnerable versions of `domutils` through the HTML parser and
+`axios` through the exchange-rate client. This release takes the upstream fixes within their
+existing major versions. The Axios call uses a fixed absolute URL. The two moderate findings in the
+React Router route scanner described below are still build-time-only.
+
 ## December 20, 2026 review
 
 The production and full locked graph audits retain registry results, severity, installed versions,

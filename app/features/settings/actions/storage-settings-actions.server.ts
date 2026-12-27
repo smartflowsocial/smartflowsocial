@@ -12,6 +12,7 @@ import {
   updateUserMirrorUploadUrls,
 } from "~/features/user";
 import { BRAND_BLOSSOM_LABEL } from "~/lib/brand";
+import { isSelfHostedS3Available } from "~/lib/env.server";
 import {
   updateUploadProviderSchema,
   updateBlossomMirrorsSchema,
@@ -44,6 +45,7 @@ export async function handleStorageSettingsAction(
     const resolvedProvider = resolveUploadProviderWithTierDefaults({
       persistedProvider: result.data.uploadProvider,
       isPaidActive,
+      selfHostedS3Available: isSelfHostedS3Available(),
     });
     await updateUserUploadProviderSettings(
       userId,

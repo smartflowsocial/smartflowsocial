@@ -10,7 +10,7 @@ affected paths. Keep restricted feature activation settings within their existin
 
 1. Set the next version in `package.json` before the release PR. Production accepts stable `vX.Y.Z`
    releases and `vX.Y.Z-rc.N` prereleases. Set the GitHub prerelease flag for a release candidate.
-   The existing `v1.0.0-rc.1` and beta tags are historical.
+   Published tags are immutable. Pick an unused version.
 2. Open the usual `develop` to `main` PR. Use a merge commit and wait for CI. After merge, check the
    full release commit on `main` and confirm that the required checks pass on that commit. For a
    standard promotion, the merge tree should match the staged candidate.
@@ -18,8 +18,9 @@ affected paths. Keep restricted feature activation settings within their existin
    commit, with a release candidate package version and prepared release notes:
 
    ```sh
-   node scripts/prepare-release-tag.mjs --tag v1.0.0-rc.2
-   gh release create v1.0.0-rc.2 --target "$(git rev-parse HEAD)" --prerelease --notes-file release-notes.md
+   tag="v$(node -p 'require("./package.json").version')"
+   node scripts/prepare-release-tag.mjs --tag "$tag"
+   gh release create "$tag" --target "$(git rev-parse HEAD)" --prerelease --notes-file release-notes.md
    ```
 
 4. Follow **Deploy published release** in Actions. Check the exact running revision, deployment

@@ -188,7 +188,7 @@ describe("env.server validation branches", () => {
     process.env["SENTRY_DSN"] = "https://sentry.example/1";
     delete process.env["PORT"];
 
-    const { env } = await loadEnv();
+    const { env, isSelfHostedS3Available } = await loadEnv();
 
     expect(env.DATABASE_URL).toBe("postgres://user:pass@localhost:5432/app");
     expect(env.NODE_ENV).toBe("test");
@@ -196,6 +196,7 @@ describe("env.server validation branches", () => {
     expect(env.POST_ANALYTICS_INTERVAL_MINUTES).toBe("0");
     expect(env.PORT).toBeUndefined();
     expect(env.STORAGE_BUCKET).toBeUndefined();
+    expect(isSelfHostedS3Available()).toBe(false);
     expect(consoleLog.mock.calls.map((call) => call[0])).toEqual([
       "Deployment mode: self-hosted (default)",
       "Nostr publisher: internal",
@@ -220,9 +221,13 @@ describe("env.server validation branches", () => {
     );
   });
 
-  it("copies storage only when every storage variable is set", async () => {
+  it.each([
+    ["self_hosted", true],
+    ["hosted", false],
+  ])("exposes operator S3 availability in %s mode", async (mode, available) => {
     applyEnv(
       baseline({
+        SFS_DEPLOYMENT_MODE: mode,
         STORAGE_ACCESS_KEY: "key",
         STORAGE_BUCKET: "bucket",
         STORAGE_REGION: "us-east-1",
@@ -230,12 +235,13 @@ describe("env.server validation branches", () => {
         STORAGE_CDN_URL: "https://cdn.example",
       })
     );
-    const { env } = await loadEnv();
+    const { env, isSelfHostedS3Available } = await loadEnv();
     expect(env.STORAGE_ACCESS_KEY).toBe("key");
     expect(env.STORAGE_SECRET).toBe("secret");
     expect(env.STORAGE_REGION).toBe("us-east-1");
     expect(env.STORAGE_BUCKET).toBe("bucket");
     expect(env.STORAGE_CDN_URL).toBe("https://cdn.example");
+    expect(isSelfHostedS3Available()).toBe(available);
   });
 
   it("fills E2E database defaults and leaves publishing internal", async () => {

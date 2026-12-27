@@ -565,5 +565,17 @@ function validateAndGetEnv(): EnvConfig {
 // This runs at module load time, so validation happens before app starts
 export const env = validateAndGetEnv();
 
+export function isSelfHostedS3Available(): boolean {
+  const deployment = resolveDeploymentMode(process.env);
+  return Boolean(
+    deployment.ok &&
+    deployment.mode === "self-hosted" &&
+    env.STORAGE_REGION?.trim() &&
+    env.STORAGE_BUCKET?.trim() &&
+    env.STORAGE_ACCESS_KEY?.trim() &&
+    env.STORAGE_SECRET?.trim()
+  );
+}
+
 // Export type for use in other modules
 export type { EnvConfig };

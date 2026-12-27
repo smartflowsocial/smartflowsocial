@@ -21,7 +21,6 @@ interface PutParams {
   Body: Buffer;
   ContentType: string;
   ServerSideEncryption: string;
-  ACL: string;
   CacheControl: string;
 }
 
@@ -218,7 +217,6 @@ describe("s3 uploads", () => {
       Body: body,
       ContentType: "image/png",
       ServerSideEncryption: "AES256",
-      ACL: "private",
       CacheControl: CACHE_CONTROL,
     });
     expect(validation.validateUpload).toHaveBeenCalledWith(
@@ -409,7 +407,6 @@ describe("s3 uploads", () => {
       Body: body,
       ContentType: "image/png",
       ServerSideEncryption: "AES256",
-      ACL: "private",
       CacheControl: CACHE_CONTROL,
     });
     expect(validation.validateUpload).toHaveBeenCalledWith(body, "Scan.JPEG");
