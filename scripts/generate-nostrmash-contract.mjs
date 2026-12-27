@@ -46,11 +46,39 @@ if (process.argv.includes("--check")) {
   await writeFile(destination, generated);
 }
 
+function retryableDownloadStatus(status) {
+  return status === 408 || status === 429 || status >= 500;
+}
+
 async function downloadOpenApi() {
-  const response = await fetch(source, { signal: AbortSignal.timeout(15_000) });
-  if (!response.ok)
-    throw new Error(
-      `NostrMash OpenAPI download failed: HTTP ${response.status}`
-    );
-  return Buffer.from(await response.arrayBuffer());
+  let lastError = new Error("NostrMash OpenAPI download failed");
+  for (let attempt = 1; attempt <= 4; attempt += 1) {
+    try {
+      const response = await fetch(source, {
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (response.ok) return Buffer.from(await response.arrayBuffer());
+      lastError = new Error(
+        `NostrMash OpenAPI download failed: HTTP ${response.status}`
+      );
+      if (!retryableDownloadStatus(response.status)) throw lastError;
+    } catch (error) {
+      lastError =
+        error instanceof Error
+          ? error
+          : new Error("NostrMash OpenAPI download failed");
+      const httpFailure = lastError.message.match(
+        /^NostrMash OpenAPI download failed: HTTP (\d+)$/
+      );
+      if (httpFailure && !retryableDownloadStatus(Number(httpFailure[1]))) {
+        throw lastError;
+      }
+    }
+    if (attempt < 4) {
+      await new Promise((resolve) => {
+        setTimeout(resolve, 1000 * 2 ** (attempt - 1));
+      });
+    }
+  }
+  throw lastError;
 }
