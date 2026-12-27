@@ -26,6 +26,15 @@ SmartFlowSocial credentials, a hosted subscription, Cloudflare resources, and se
 read gateways are unnecessary for this setup. The development file `docker-compose.yml` and the
 [local development quickstart](./quickstart.md) are for source development.
 
+### Measured runtime footprint
+
+An idle, freshly migrated ARM64 Compose stack on an ARM64 Docker Desktop Linux VM used about
+560 MiB of container memory across the web, worker, PostgreSQL, and Redis. The application image
+reported about 279 MB through `docker image inspect`. These measurements exclude the Docker VM,
+image unpacking overhead, build cache, and growing data volumes. Small devices, sustained publishing
+load, and NAS configurations need separate sizing. The source-build allowances above cover the
+build toolchain and cache.
+
 ## Install a published release
 
 Choose an immutable, stable `vMAJOR.MINOR.PATCH` tag from the

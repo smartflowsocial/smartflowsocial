@@ -20,7 +20,7 @@ the actual platform and package release.
 - **Umbrel:** On Umbrel 2.x, add the candidate community store in the App Store and install the
   package. Confirm that the Umbrel login protects the launch URL and that Umbrel opens the HTTPS app
   port. Install and trust the Umbrel CA through the device UI where required.
-- **StartOS:** On StartOS 0.4.3, use **System → Sideload Service** with the candidate signed
+- **StartOS:** On StartOS 0.4.3, use **Sideload** in the top navigation with the candidate signed
   `.s9pk`. Verify its signing identity before installation. Start the service and open the exported
   web interface using trusted HTTPS. Inspect the PostgreSQL, Redis, web, and worker checks.
 
