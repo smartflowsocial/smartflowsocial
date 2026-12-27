@@ -8,8 +8,8 @@ SmartFlowSocial credentials, a hosted subscription, Cloudflare, or private repos
 ## Install a published release
 
 Use [v1.0.0](https://github.com/smartflowsocial/smartflowsocial/releases/tag/v1.0.0), the current
-stable release. Follow the instructions in the checked-out release. For another version, select
-its tag from the [release list](https://github.com/smartflowsocial/smartflowsocial/releases).
+stable release. Follow the instructions in the checked-out release. For another version, select its
+tag from the [release list](https://github.com/smartflowsocial/smartflowsocial/releases).
 
 ```sh
 git clone --branch v1.0.0 --single-branch https://github.com/smartflowsocial/smartflowsocial.git
