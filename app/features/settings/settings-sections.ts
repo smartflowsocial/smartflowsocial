@@ -128,8 +128,15 @@ export function billingSegmentForNormalizedTab(
 
 export function getVisibleSettingsSections(input: {
   isChild: boolean;
+  selfHosted?: boolean;
 }): SettingsSectionDef[] {
-  return SECTIONS_ORDERED.filter((s) => !(s.id === "billing" && input.isChild));
+  return SECTIONS_ORDERED.filter(
+    (s) => !(s.id === "billing" && input.isChild)
+  ).map((s) =>
+    s.id === "billing" && input.selfHosted
+      ? { ...s, label: "Payments", groupLabel: "Payments" }
+      : s
+  );
 }
 
 /**

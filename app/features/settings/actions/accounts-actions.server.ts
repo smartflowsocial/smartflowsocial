@@ -8,7 +8,10 @@ import {
   updateUserSubscription,
   getUserSubscription,
 } from "~/features/payments/data";
-import { multiAccountAccess } from "~/features/payments/entitlements/deployment-mode.server";
+import {
+  currentDeployment,
+  multiAccountAccess,
+} from "~/features/payments/entitlements/deployment-mode.server";
 import { parseCommercialPlanType } from "~/features/payments/plan-mapping";
 import { getCanonicalPlanPolicy } from "~/features/payments/plan-policy";
 import {
@@ -118,6 +121,7 @@ async function handleUnlinkParent(
   if (!res.ok) {
     return data({ error: res.reason }, { status: 400 });
   }
+  if (currentDeployment().mode === "self-hosted") return { success: true };
   // Demote child back to free plan
   try {
     await updateUserSubscription(
@@ -152,6 +156,7 @@ async function handleUnlinkChild(
   if (!res.ok) {
     return data({ error: res.reason }, { status: 400 });
   }
+  if (currentDeployment().mode === "self-hosted") return { success: true };
   // Demote child to free plan
   try {
     const childId = await getUserIdByNpub(result.data.childNpub);

@@ -110,6 +110,11 @@ const db = vi.hoisted(() => {
         ),
       },
       user: {
+        findMany: vi.fn(
+          async (
+            _args: Record<string, unknown>
+          ): Promise<Array<{ id: string }>> => []
+        ),
         findUnique: vi.fn(
           async (_args: {
             where: { id: string };
@@ -254,6 +259,25 @@ describe("analytics directory", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     active.mockResolvedValue(false);
+  });
+
+  it("selects only recent Analytics viewers for self-hosted background work", async () => {
+    vi.stubEnv("SFS_DEPLOYMENT_MODE", "self_hosted");
+    try {
+      db.prisma.user.findMany.mockResolvedValueOnce([{ id: "local-viewer" }]);
+      await expect(directory.listCandidateUserIds()).resolves.toEqual([
+        "local-viewer",
+      ]);
+      const query = db.prisma.user.findMany.mock.calls[0]?.[0];
+      expect(query?.["where"]).toHaveProperty(
+        "analyticsRequestedAt.gte",
+        expect.any(Date)
+      );
+      expect(query?.["select"]).toEqual({ id: true });
+      expect(db.prisma.subscription.findMany).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("lists unique active subscription users and delegates collection checks", async () => {

@@ -4,6 +4,7 @@
 
 import { data } from "react-router";
 
+import { currentDeployment } from "~/features/payments/entitlements/deployment-mode.server";
 import { isSubscriptionActiveForGating } from "~/features/payments/subscriptions.server";
 import {
   resolveUploadProviderWithTierDefaults,
@@ -32,7 +33,18 @@ export async function handleStorageSettingsAction(
     if (!result.success) {
       return result.response;
     }
-    const isPaidActive = await isSubscriptionActiveForGating(userId);
+    const hosted = currentDeployment().mode === "hosted";
+    if (!hosted && result.data.uploadProvider === "BLOSSOM_SFS") {
+      return data(
+        {
+          success: false,
+          error: "Select a media provider configured for this installation.",
+        },
+        { status: 403 }
+      );
+    }
+    const isPaidActive =
+      hosted && (await isSubscriptionActiveForGating(userId));
     if (!isPaidActive && result.data.uploadProvider === "BLOSSOM_SFS") {
       return data(
         {

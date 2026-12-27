@@ -6,6 +6,7 @@
 import { data } from "react-router";
 
 import { updateUserSubscription } from "~/features/payments/data";
+import { currentDeployment } from "~/features/payments/entitlements/deployment-mode.server";
 import { getUsersByNpubs } from "~/features/user/queries/user-queries.server";
 import { logWarning } from "~/lib/error-logger.server";
 
@@ -51,7 +52,7 @@ export async function handleDashboardAction(
     }
 
     // Promote child's subscription to creator on accept
-    if (decision === "accept") {
+    if (decision === "accept" && currentDeployment().mode === "hosted") {
       try {
         await updateUserSubscription(
           userId,

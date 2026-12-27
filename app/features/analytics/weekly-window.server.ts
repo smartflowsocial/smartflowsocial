@@ -89,3 +89,7 @@ export function selectedAnalyticsWeek(
   if (!period || !/^\d{4}-\d{2}-\d{2}$/.test(period)) return;
   return analyticsWeeks(timezone, now).find((week) => week.from === period);
 }
+
+export function recentAnalyticsInterest(now: Date) {
+  return new Date(now.getTime() - 30 * 86_400_000);
+}

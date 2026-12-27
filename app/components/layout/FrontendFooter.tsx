@@ -1,6 +1,7 @@
 import { Link } from "react-router";
 
 import { Logo } from "~/components/ui/Logo";
+import { useDeployment } from "~/features/payments/types";
 import { BRAND_MARKETING_URL, BRAND_NAME } from "~/lib/brand";
 import { SMARTFLOW_PUBLIC_CONTACT_PROFILE_URL } from "~/lib/public-contact";
 import { cn } from "~/lib/utils";
@@ -15,6 +16,7 @@ export default function Footer({
   marketingHome = false,
   className,
 }: FrontendFooterProps) {
+  const hosted = useDeployment().mode === "hosted";
   return (
     <footer
       id="page-footer"
@@ -46,12 +48,14 @@ export default function Footer({
               Home
             </Link>
           )}
-          <Link
-            to="/plans"
-            className="text-text-secondary hover:text-text motion-fast"
-          >
-            Plans
-          </Link>
+          {hosted ? (
+            <Link
+              to="/plans"
+              className="text-text-secondary hover:text-text motion-fast"
+            >
+              Plans
+            </Link>
+          ) : null}
           <a
             href={SMARTFLOW_PUBLIC_CONTACT_PROFILE_URL}
             target="_blank"

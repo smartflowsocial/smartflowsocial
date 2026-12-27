@@ -18,6 +18,7 @@ import {
   ReplyTemplatesSettings,
 } from "~/features/engagement";
 import { GiveawayBlacklistSettings } from "~/features/giveaway";
+import { useDeployment } from "~/features/payments/types";
 import type { BillingContext } from "~/features/payments/types/subscription-billing.types";
 import type { HashTagPreset } from "~/features/posts/server";
 import {
@@ -579,6 +580,7 @@ export default function SettingsPage() {
   });
   const settingsSections = getVisibleSettingsSections({
     isChild: isChildBool,
+    selfHosted: useDeployment().mode === "self-hosted",
   });
 
   // Derive the destination tab during an in-flight tab navigation so the rail

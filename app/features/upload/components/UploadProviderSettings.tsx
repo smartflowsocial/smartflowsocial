@@ -7,6 +7,7 @@ import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { NativeRadio } from "~/components/ui/native-radio";
+import { useDeployment } from "~/features/payments/types";
 import { ProviderSelectionSection } from "~/features/settings/components/patterns";
 import { BRAND_BLOSSOM_LABEL, BRAND_NAME } from "~/lib/brand";
 import { clearUploadProviderCache } from "~/lib/query";
@@ -88,6 +89,7 @@ export function UploadProviderSettings({
   ]);
 
   const storedNorm = normalizeProviderId(uploadProviderStored);
+  const hosted = useDeployment().mode === "hosted";
   const isSfsLocked = !isSubscriptionActiveForGating;
   const isLegacyStoredSfs =
     isSfsLocked &&
@@ -216,7 +218,7 @@ export function UploadProviderSettings({
             </div>
           </div>
 
-          {isSfsLocked ? (
+          {!hosted ? null : isSfsLocked ? (
             <div
               className={cn(
                 optionRowBase,

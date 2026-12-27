@@ -2,7 +2,7 @@ import {
   NOTE_COUNT_BATCH_SIZE,
   readCanonicalIndexBatch,
 } from "~/features/nostrmash/api.server";
-import { isSubscriptionActiveForGating } from "~/features/payments/subscriptions.server";
+import { hasDetailedAnalyticsAccess } from "~/features/payments/subscriptions.server";
 import { prisma } from "~/lib/prisma.server";
 
 import {
@@ -81,7 +81,7 @@ async function readCollectionQuality(now: Date) {
   for (let offset = 0; offset < candidates.length; offset += 8) {
     const batch = await Promise.all(
       candidates.slice(offset, offset + 8).map(async ({ userId }) => {
-        if (await isSubscriptionActiveForGating(userId)) return userId;
+        if (await hasDetailedAnalyticsAccess(userId)) return userId;
         return null;
       })
     );

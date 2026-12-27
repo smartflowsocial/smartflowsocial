@@ -20,7 +20,7 @@ import {
   runPostAnalyticsSweep,
   type AnalyticsDirectory,
 } from "~/features/analytics/sweep";
-import { isSubscriptionActiveForGating } from "~/features/payments/subscriptions.server";
+import { hasDetailedAnalyticsAccess } from "~/features/payments/subscriptions.server";
 
 const fixtures = vi.hoisted(() => ({
   directory: { getSync: vi.fn<AnalyticsDirectory["getSync"]>() },
@@ -54,12 +54,12 @@ vi.mock("~/features/analytics/sweep", () => ({
   runPostAnalyticsSweep: vi.fn(),
 }));
 vi.mock("~/features/payments/subscriptions.server", () => ({
-  isSubscriptionActiveForGating: vi.fn(),
+  hasDetailedAnalyticsAccess: vi.fn(),
 }));
 vi.mock("~/lib/env.server", () => ({ env: fixtures.env }));
 vi.mock("~/lib/error-logger.server", () => ({ logWarning: vi.fn() }));
 
-const paid = vi.mocked(isSubscriptionActiveForGating);
+const paid = vi.mocked(hasDetailedAnalyticsAccess);
 const collect = vi.mocked(collectUserPostAnalytics);
 const now = new Date("2026-12-11T12:00:00Z");
 const cutoff = new Date("2026-12-11T11:45:00Z");
@@ -196,7 +196,7 @@ describe("post analytics entry points", () => {
 
     await expect(runPaidPostAnalyticsSweep()).resolves.toEqual(result);
     expect(createAnalyticsDirectory).toHaveBeenCalledWith(
-      isSubscriptionActiveForGating
+      hasDetailedAnalyticsAccess
     );
     const options = vi.mocked(runPostAnalyticsSweep).mock.lastCall?.[2];
     expect(options?.onCanonicalSnapshot).toBeTypeOf("function");

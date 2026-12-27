@@ -3,7 +3,8 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 
 import { nostrmashRequest } from "~/features/nostrmash/api.server";
-import { isSubscriptionActiveForGating } from "~/features/payments";
+import { currentDeployment } from "~/features/payments/entitlements/deployment-mode.server";
+import { hasDetailedAnalyticsAccess } from "~/features/payments/subscriptions.server";
 import { logInfo, logWarning } from "~/lib/error-logger.server";
 import { convertToHex } from "~/lib/nostr-conversion";
 
@@ -128,7 +129,7 @@ export async function getAnalyticsAccount(
 ): Promise<AnalyticsAccount | null> {
   const [user, paid] = await Promise.all([
     getAnalyticsUser(userId),
-    isSubscriptionActiveForGating(userId),
+    hasDetailedAnalyticsAccess(userId),
   ]);
   const pubkey = convertToHex(user?.npub);
   if (!user || !pubkey || !hex.safeParse(pubkey).success) return null;
@@ -156,7 +157,7 @@ export function scheduleWeeklyAnalytics(
   return requestWeeklyAnalytics(userId, reviewKey(window, account.paid), now);
 }
 
-async function capturePaidHistory(
+async function captureDetailedHistory(
   userId: string,
   account: AnalyticsAccount,
   window: ReviewWindow,
@@ -179,7 +180,7 @@ async function capturePaidHistory(
     ),
   ]);
   if (results.some((result) => result.status === "rejected")) {
-    logWarning("Paid Analytics history check failed", { userId });
+    logWarning("Detailed Analytics history check failed", { userId });
   }
 }
 
@@ -197,9 +198,10 @@ async function refreshWeeklyReview(
   let saved: ReturnType<typeof parseWeeklyEvidence> = null;
   let savedAt: number | null = null;
   let delayMinutes = 15;
-  const paidHistory =
-    account.paid && background
-      ? capturePaidHistory(userId, account, window, now)
+  const selfHosted = currentDeployment().mode === "self-hosted";
+  let detailedHistory =
+    account.paid && background && !selfHosted
+      ? captureDetailedHistory(userId, account, window, now)
       : null;
   const performanceCapture = (
     background
@@ -213,12 +215,15 @@ async function refreshWeeklyReview(
       background ? 6500 : 1800
     );
     if (!data) {
-      delayMinutes = 2;
+      delayMinutes = selfHosted ? 15 : 2;
       logWarning("Weekly analytics evidence unavailable", {
         userId,
         status,
       });
       return;
+    }
+    if (selfHosted && account.paid && background) {
+      detailedHistory = captureDetailedHistory(userId, account, window, now);
     }
     const recorded = await saveWeeklyReview(
       userId,
@@ -262,7 +267,7 @@ async function refreshWeeklyReview(
       error: error instanceof Error ? error.message : String(error),
     });
   } finally {
-    await Promise.all([paidHistory, performanceCapture]);
+    await Promise.all([detailedHistory, performanceCapture]);
     recordWeeklyRefresh(
       account.paid,
       saved,

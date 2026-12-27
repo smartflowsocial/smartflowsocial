@@ -8,6 +8,7 @@ import {
   updateUserSubscription,
 } from "~/features/payments/data";
 import { getUserSubscription } from "~/features/payments/data/payment.queries.server";
+import { currentDeployment } from "~/features/payments/entitlements/deployment-mode.server";
 import { buildSubscriptionDedupeKey } from "~/features/payments/repositories/subscription-notification.repository.server";
 import { deliverSubscriptionNotificationDm } from "~/features/payments/services/subscription-notification-delivery.server";
 import { runSubscriptionNotifications } from "~/features/payments/services/subscription-notification-runner.server";
@@ -517,7 +518,6 @@ export async function checkAndRenewSubscriptions(): Promise<
     timestamp: string;
   } & RenewalResults
 > {
-  ensureServerWebSocket();
   const results: RenewalResults = {
     checked: 0,
     expired: 0,
@@ -528,6 +528,10 @@ export async function checkAndRenewSubscriptions(): Promise<
     errors: [],
   };
 
+  if (currentDeployment().mode === "self-hosted") {
+    return { success: true, timestamp: new Date().toISOString(), ...results };
+  }
+  ensureServerWebSocket();
   try {
     const notif = await runSubscriptionNotifications();
     results.notificationSent = notif.sent;

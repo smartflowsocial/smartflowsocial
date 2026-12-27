@@ -97,6 +97,7 @@ import {
   WeeklyAnalyticsPage,
 } from "~/features/analytics/WeeklyAnalyticsPage";
 import { requireUserId } from "~/features/auth/auth.server";
+import { currentDeployment } from "~/features/payments/entitlements/deployment-mode.server";
 import { withCSRFProtection } from "~/lib/csrf.server";
 import { formatNpubShort } from "~/lib/nostr-conversion";
 import { buildSeoMeta, siteOriginFromMatches } from "~/lib/seo";
@@ -161,6 +162,14 @@ export async function loader({ request, url }: LoaderFunctionArgs) {
     };
   }
   const now = new Date();
+  const selfHosted = currentDeployment().mode === "self-hosted";
+  if (
+    selfHosted &&
+    (!account.requestedAt || +now - +account.requestedAt >= 86_400_000)
+  ) {
+    await scheduleWeeklyAnalytics(userId, account, now);
+  }
+
   const weeks = analyticsWeeks(account.timezone, now);
   const search = url.searchParams;
   const range = analyticsRange(account.timezone, search, now);
@@ -187,6 +196,7 @@ export async function loader({ request, url }: LoaderFunctionArgs) {
       topAccounts: {
         window,
         rankings: await loadTopAccounts(account.pubkey, window),
+        needsProviderConfiguration: selfHosted && !topAccountsEnabled(),
       },
     };
   }

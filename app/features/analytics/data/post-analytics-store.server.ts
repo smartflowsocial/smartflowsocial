@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 
 import type { AuthorStream, DiscoveredEvent } from "~/features/nostrmash/parse";
+import { currentDeployment } from "~/features/payments/entitlements/deployment-mode.server";
 import { convertToHex } from "~/lib/nostr-conversion";
 import { prisma } from "~/lib/prisma.server";
 
@@ -12,6 +13,7 @@ import {
 } from "../collection-metrics.server";
 import { publishedEventId, publishedNoteExcerpt } from "../published-events";
 import type { AnalyticsDirectory, ObservationInput, SyncState } from "../sweep";
+import { recentAnalyticsInterest } from "../weekly-window.server";
 
 import { canSaveAnalyticsHistory } from "./history-lock.server";
 
@@ -183,6 +185,17 @@ export async function listRecentUncollectedPublications(
   limit: number
 ) {
   const oldest = new Date(+now - 3 * 3600_000);
+  const eligibleAccount =
+    currentDeployment().mode === "self-hosted"
+      ? Prisma.sql`EXISTS (
+          SELECT 1 FROM "User" u WHERE u.id = p."userId"
+            AND u."analyticsRequestedAt" >= ${recentAnalyticsInterest(now)}
+        )`
+      : Prisma.sql`EXISTS (
+          SELECT 1 FROM "Subscription" s LEFT JOIN "Plan" plan ON plan.id = s."planId"
+          WHERE s."userId" = p."userId" AND s.status = 'ACTIVE'
+            AND (s."currentPeriodEnd" IS NULL OR s."currentPeriodEnd" >= ${now} OR plan."enableLifetimeAccess")
+        )`;
   return prisma.$queryRaw<RecentPublication[]>`
     WITH eligible AS (
       SELECT "userId", "nostrEventId", id AS "postId", 1 AS kind,
@@ -210,11 +223,7 @@ export async function listRecentUncollectedPublications(
         ON l."userId" = p."userId" AND l."nostrEventId" = p."nostrEventId"
       WHERE l."countSource" IS DISTINCT FROM 'NOSTRMASH'
         AND (t."lastSnapshotAttemptAt" IS NULL OR t."lastSnapshotAttemptAt" < ${retryBefore})
-        AND EXISTS (
-          SELECT 1 FROM "Subscription" s LEFT JOIN "Plan" plan ON plan.id = s."planId"
-          WHERE s."userId" = p."userId" AND s.status = 'ACTIVE'
-            AND (s."currentPeriodEnd" IS NULL OR s."currentPeriodEnd" >= ${now} OR plan."enableLifetimeAccess")
-        )
+        AND ${eligibleAccount}
     )
     SELECT "userId", "nostrEventId", "postId", kind, "eventCreatedAt", content, caption, media
     FROM waiting WHERE position <= 2
@@ -257,6 +266,15 @@ export function createAnalyticsDirectory(
   return {
     observeSnapshot: recordSnapshotCheck,
     async listCandidateUserIds() {
+      if (currentDeployment().mode === "self-hosted") {
+        const viewers = await prisma.user.findMany({
+          where: {
+            analyticsRequestedAt: { gte: recentAnalyticsInterest(new Date()) },
+          },
+          select: { id: true },
+        });
+        return viewers.map(({ id }) => id);
+      }
       const rows = await prisma.subscription.findMany({
         where: { status: "ACTIVE" },
         select: { userId: true },

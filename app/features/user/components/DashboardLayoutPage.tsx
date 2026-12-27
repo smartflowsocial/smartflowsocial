@@ -38,6 +38,7 @@ import {
   getUserPlanType,
   isSubscriptionExpiredForUi,
 } from "~/features/payments";
+import { useDeployment } from "~/features/payments/types";
 import type { BillingContext } from "~/features/payments/types/subscription-billing.types";
 import { CalendarPageSkeleton } from "~/features/posts/calendar/CalendarPageSkeleton";
 import { CalendarQueuePageSkeleton } from "~/features/posts/calendar/CalendarQueuePageSkeleton";
@@ -279,6 +280,7 @@ export function DashboardLayoutPage(): ReactNode {
     layoutData?.isOperatorAdmin ??
     (data as { isOperatorAdmin?: boolean }).isOperatorAdmin
   );
+  const hosted = useDeployment().mode === "hosted";
   const planType = getUserPlanType(currentSubscription ?? null);
   const isFreePlan = planType === "free";
   const isDashboardIndex = isDashboardIndexPath(location.pathname);
@@ -290,6 +292,7 @@ export function DashboardLayoutPage(): ReactNode {
     currentSubscription ?? null
   );
   const showBillingAlert =
+    hosted &&
     billingContext != null &&
     billingContext.bannerVariant !== "none" &&
     !isFreePlan;
@@ -315,7 +318,7 @@ export function DashboardLayoutPage(): ReactNode {
     dismiss: dismissSubscriptionExpiredBanner,
   } = useSessionDismissedBanner(SUBSCRIPTION_EXPIRED_BANNER_DISMISSED_KEY);
   const shouldShowSubscriptionExpiredBanner =
-    isSubscriptionExpired && !isSubscriptionExpiredBannerDismissed;
+    hosted && isSubscriptionExpired && !isSubscriptionExpiredBannerDismissed;
 
   const handleDesktopSidebarToggle = () => {
     setDesktopSidebarOpen((prev) => {
@@ -354,7 +357,7 @@ export function DashboardLayoutPage(): ReactNode {
           } ${isBroadcastsViewportLocked ? "overflow-y-auto overscroll-y-contain" : ""}`}
         >
           <LandingPictureNotice />
-          {referredBy != null ? (
+          {hosted && referredBy != null ? (
             <ReferredByBanner
               referrerNpub={referredBy.referrerNpub}
               referrerDisplayName={referredBy.referrerDisplayName ?? null}

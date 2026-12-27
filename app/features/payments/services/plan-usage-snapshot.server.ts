@@ -43,7 +43,10 @@ export async function loadPlanUsageSnapshot(
   const policy = getCanonicalPlanPolicy(commercial);
   const accountsLimit = accountLimitForDisplay(policy.accountsIncluded);
 
-  const storageLimitBytesRaw = getBlossomStorageLimitBytes(effectivePlanType);
+  const storageLimitBytesRaw =
+    deployment.mode === "hosted"
+      ? getBlossomStorageLimitBytes(effectivePlanType)
+      : 0;
   const storageLimitBytes =
     storageLimitBytesRaw > 0 ? storageLimitBytesRaw : null;
 
@@ -79,6 +82,8 @@ export async function loadPlanUsageSnapshot(
     queuesLimit: entitlements.maxQueues,
     storageUsedBytes,
     storageLimitBytes,
-    subscriptionExpiredForUi: isSubscriptionExpiredForUi(currentSubscription),
+    subscriptionExpiredForUi:
+      deployment.mode === "hosted" &&
+      isSubscriptionExpiredForUi(currentSubscription),
   };
 }

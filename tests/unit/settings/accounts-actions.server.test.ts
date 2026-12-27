@@ -71,8 +71,8 @@ const logs = vi.hoisted(() => ({
 
 vi.mock("~/features/payments/data", () => payments);
 vi.mock(
-  "~/features/payments/entitlements/deployment-mode.server",
-  () => access
+  import("~/features/payments/entitlements/deployment-mode.server"),
+  async (original) => ({ ...(await original()), ...access })
 );
 vi.mock("~/features/user", () => users);
 vi.mock("~/features/user/services/dashboard.server", () => dashboard);

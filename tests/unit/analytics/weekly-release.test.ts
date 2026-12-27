@@ -40,7 +40,7 @@ import {
   weeklyWindow,
 } from "~/features/analytics/weekly-window.server";
 import { nostrmashRequest } from "~/features/nostrmash/api.server";
-import { isSubscriptionActiveForGating } from "~/features/payments";
+import { hasDetailedAnalyticsAccess } from "~/features/payments/subscriptions.server";
 
 vi.mock("~/features/analytics/audience-retention.server", () => ({
   pruneVersionedAudienceHistory: vi.fn(),
@@ -125,8 +125,8 @@ vi.mock("~/features/analytics/weekly-history.server", async () => {
 vi.mock("~/features/nostrmash/api.server", () => ({
   nostrmashRequest: vi.fn(),
 }));
-vi.mock("~/features/payments", () => ({
-  isSubscriptionActiveForGating: vi.fn(),
+vi.mock("~/features/payments/subscriptions.server", () => ({
+  hasDetailedAnalyticsAccess: vi.fn(),
 }));
 vi.mock("~/lib/error-logger.server", () => ({
   logInfo: vi.fn(),
@@ -181,7 +181,7 @@ beforeEach(() => {
     analyticsFocus: "highlights",
     analyticsRequestedAt: null,
   });
-  vi.mocked(isSubscriptionActiveForGating).mockResolvedValue(true);
+  vi.mocked(hasDetailedAnalyticsAccess).mockResolvedValue(true);
   vi.mocked(listDueWeeklyAnalytics).mockResolvedValue([{ id: "user" }]);
   vi.mocked(claimWeeklyAnalytics).mockResolvedValue(now);
   vi.mocked(finishWeeklyAnalytics).mockResolvedValue({ count: 1 });
