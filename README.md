@@ -11,10 +11,11 @@ The same code is the hosted service and a self-hosted install. There is no priva
 scheduler. A running deploy can lag this commit until the operator updates it. The license is the
 [Unlicense](LICENSE).
 
-Install the current stable release using the
-[production self-hosting guide](./docs/getting-started/installation.md). The
-[release notes](https://github.com/smartflowsocial/smartflowsocial/releases) identify each published
-snapshot.
+Start at [Self-host SmartFlowSocial](https://smartflow.social/self-host/) for an AI installation
+prompt or use the [production Docker Compose guide](./docs/getting-started/installation.md) for this
+checkout. The
+[latest stable release](https://github.com/smartflowsocial/smartflowsocial/releases/latest) links to
+the current published version.
 
 ![SmartFlowSocial hero banner](./docs/readme-hero.svg)
 
@@ -26,7 +27,7 @@ snapshot.
 [![Redis](https://img.shields.io/badge/redis-jobs-DC382D?logo=redis&logoColor=white)](https://redis.io/)
 [![License: Unlicense](https://img.shields.io/badge/license-Unlicense-blue)](LICENSE)
 
-[Use the hosted service](https://smartflow.social) · [Run it yourself](#run-it-yourself) ·
+[Use the hosted service](https://app.smartflow.social) · [Run it yourself](#run-it-yourself) ·
 [Documentation](./docs/README.md)
 
 ---
@@ -39,8 +40,11 @@ signed. If publishing fails, the worker retries that job.
 
 Drafts, templates, long-form articles (NIP-23), media, an engagement feed, signed DM broadcasts,
 giveaways, and contests are in the same app. Lightning payouts can use NWC or BTCPay when those are
-configured. Blastr, Blossom, and NostrMash are separate projects. Profile and thread reads run in
-this app and cache in Redis. Scheduling does not require them.
+configured. The optional
+[Blossom media gateway](https://github.com/smartflowsocial/smartflowsocial-blossom) and
+[Blastr broadcast relay](https://github.com/smartflowsocial/smartflowsocial-blastr) deploy
+separately. Profile and thread reads run in the app, cache in Redis, and can query public indexers
+and relays.
 
 The [feature coverage matrix](./docs/reference/feature-coverage-matrix.md) maps each area to its
 documentation. It is an index of the docs, not a guarantee that every path is finished.
@@ -49,7 +53,7 @@ documentation. It is an index of the docs, not a guarantee that every path is fi
 
 ## Use the hosted service
 
-1. Open [smartflow.social](https://smartflow.social).
+1. Open [app.smartflow.social](https://app.smartflow.social).
 2. Sign in with your signer.
 3. Write a post and send it now, or schedule it. A scheduled post has to be signed before it can go
    out.
@@ -73,25 +77,18 @@ part of the eligible hosted plans.
 For work on the source, use the
 [local development quickstart](./docs/getting-started/quickstart.md).
 
--------------- | ----------------------------------------------------------------------------------
-| | Web | `http://localhost:3000` | | Web metrics | `http://localhost:3010/metrics` (`METRICS_PORT`)
-| | Worker metrics | `http://localhost:3011/metrics` (`WORKER_METRICS_PORT`), while a worker is
-running |
+### Health endpoints
 
-On a healthy `pnpm dev`:
+| Process        | Endpoint       | Where to check                                                     |
+| -------------- | -------------- | ------------------------------------------------------------------ |
+| Web            | `/healthcheck` | Port 3080 on the production Compose host, port 3000 in development |
+| Web metrics    | `/metrics`     | Internal port 3010 (`METRICS_PORT`)                                |
+| Worker metrics | `/metrics`     | Internal port 3011 (`WORKER_METRICS_PORT`)                         |
 
-```bash
-curl -i http://localhost:3000/healthcheck
-curl -I http://localhost:3000
-curl http://localhost:3010/metrics
-curl http://localhost:3011/metrics
-```
-
-`/healthcheck` returns `200` and `OK`. `X-Source-Commit` is the commit baked into that build, or
-`unknown` when the image was built without one. A green CI run does not fill that header on a server
-that was not built from the same commit. `Accept: application/json` returns the same fields plus
-`publisherBackend` and `nostrReadBackend`. `/` returns success or a redirect. `/metrics` returns
-Prometheus text.
+Send `Accept: application/json` to `/healthcheck` for deployment mode, active Nostr backends, and
+the source commit. The
+[production checks](./docs/getting-started/installation.md#verify-the-installation-and-sign-in) also
+verify migrations and worker health.
 
 Next: [Quickstart](./docs/getting-started/quickstart.md) ·
 [Installation](./docs/getting-started/installation.md) · [Deployment](./docs/guides/deployment.md) ·
@@ -149,7 +146,7 @@ More suites: [Testing guide](./docs/guides/testing.md). Workflow:
 
 ## Community
 
-- Hosted service: [smartflow.social](https://smartflow.social)
+- Hosted service: [app.smartflow.social](https://app.smartflow.social)
 - Bugs and features: [Issues](https://github.com/smartflowsocial/smartflowsocial/issues)
 - Questions: [Discussions](https://github.com/smartflowsocial/smartflowsocial/discussions)
 - Changes: [CHANGELOG.md](./CHANGELOG.md)
