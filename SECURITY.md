@@ -54,22 +54,19 @@ When using SmartFlowSocial:
 4. **Review permissions**: Limit database user permissions
 5. **Monitor logs**: Regularly review application logs for suspicious activity
 
-## Known Security Features
-
-SmartFlowSocial includes the following security features:
-
-- ✅ CSRF protection
-- ✅ XSS protection
-- ✅ Content Security Policy (CSP)
-- ✅ Secure headers (HSTS, X-Frame-Options, etc.)
-- ✅ Rate limiting
-- ✅ Input validation and sanitization
-- ✅ SQL injection prevention (via Prisma)
-- ✅ Secure session management
-
-For more details, see [Security Guide](./docs/guides/security.md).
-
 ## Security Updates
+
+For the December 2026 sign-in issue, upgrade every application replica to v1.0.3 or a later
+qualified stable release. Use the existing installation's upgrade procedure and confirm that
+database migrations complete. The upgrade revokes active legacy sessions and rejects legacy sign-in
+challenges. Ask users to reload the sign-in page and authenticate again. Keep the existing
+`SESSION_SECRET`. SmartFlowSocial also uses it to decrypt stored integration credentials.
+
+Verify the running revision after the upgrade. A browser with a session from before the upgrade
+should be sent to sign-in when opening a protected page. Keep the previous application artifacts for
+incident records and avoid rolling back to an affected version with public access enabled.
+
+[Published security advisories](https://github.com/smartflowsocial/smartflowsocial/security/advisories).
 
 Operator checklist: [Production security checklist](./docs/guides/production-security-checklist.md).
 

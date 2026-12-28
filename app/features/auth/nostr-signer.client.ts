@@ -9,7 +9,7 @@ import {
 
 import { getSharedPool } from "~/features/nostr/shared-pool.client";
 import type { NostrEvent, SignedEvent } from "~/features/nostr/types";
-import { BRAND_NAME, brandLoginChallengeTitle } from "~/lib/brand";
+import { BRAND_NAME } from "~/lib/brand";
 
 export type NostrSignerType = "nip07" | "nip46";
 
@@ -665,19 +665,6 @@ export class Nip46Signer implements NostrSigner {
       }
     }
   }
-}
-
-export function canonicalLoginMessage(input: {
-  nonce: string;
-  expiresAtIso: string;
-}): string {
-  return [
-    brandLoginChallengeTitle,
-    "",
-    `Nonce: ${input.nonce}`,
-    "Purpose: login",
-    `Expires: ${input.expiresAtIso}`,
-  ].join("\n");
 }
 
 export { parseRelayList } from "./parse-relay-list";
