@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { publicOutboundLookup } from "~/lib/outbound-url.server";
+import {
+  isAllowedOutboundUrl,
+  publicOutboundLookup,
+} from "~/lib/outbound-url.server";
 
 const dns = vi.hoisted(() => ({ lookup: vi.fn() }));
 vi.mock("node:dns", () => dns);
@@ -45,5 +48,38 @@ describe("outbound HTTP socket DNS policy", () => {
     publicOutboundLookup("service.example.test", { all: true }, done);
 
     expect(done).toHaveBeenCalledWith(expect.any(Error), "");
+  });
+});
+
+describe("outbound URL checks", () => {
+  it("allows public https URLs", () => {
+    expect(isAllowedOutboundUrl("https://lnurl.example.com/pay")).toBe(true);
+  });
+
+  it("rejects private, loopback, metadata, and credentialed URLs", () => {
+    const blocked = [
+      "https://127.0.0.1/latest",
+      "https://localhost/pay",
+      "https://169.254.169.254/",
+      "https://10.1.2.3/pay",
+      "https://192.168.1.9/pay",
+      "https://2130706433/",
+      "https://0177.0.0.1/",
+      "https://[::1]/",
+      "https://user:pass@example.com/pay",
+      "https://metadata.google.internal/",
+    ];
+    for (const url of blocked) {
+      expect(isAllowedOutboundUrl(url)).toBe(false);
+    }
+  });
+
+  it("rejects plain http unless insecure http is explicitly allowed", () => {
+    expect(isAllowedOutboundUrl("http://lnurl.example.com/pay")).toBe(false);
+    expect(
+      isAllowedOutboundUrl("http://lnurl.example.com/pay", {
+        allowInsecureHttp: true,
+      })
+    ).toBe(true);
   });
 });
