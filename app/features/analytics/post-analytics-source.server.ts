@@ -80,6 +80,8 @@ export function createPostAnalyticsSource(
         summary.lookup.status === "error"
           ? await native.lookupEvent(eventId)
           : summary.lookup;
+      // A thread cache miss can call NostrMash again for this same event.
+      if (lookup.status === "unavailable") return { status: "unavailable" };
       const nativeCounts =
         lookup.status === "present" ? await native.readCounts(eventId) : null;
       if (nativeCounts) {
