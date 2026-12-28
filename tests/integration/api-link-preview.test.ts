@@ -31,11 +31,9 @@ describe("API: Link Preview", () => {
         </html>
       `;
 
-      (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValue({
-        ok: true,
-        status: 200,
-        text: async () => mockHtml,
-      });
+      (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValue(
+        new Response(mockHtml)
+      );
 
       const request = new Request(
         "http://localhost:3000/api/link-preview?url=https://example.com"
@@ -63,7 +61,7 @@ describe("API: Link Preview", () => {
           : {};
 
       expect(global.fetch).toHaveBeenCalledWith(
-        "https://example.com",
+        "https://example.com/",
         expect.objectContaining({
           // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment -- Jest expect matchers have complex types
           headers: expect.objectContaining({
@@ -86,11 +84,9 @@ describe("API: Link Preview", () => {
     it("should handle missing meta tags gracefully", async () => {
       const mockHtml = `<html><head><title>Title Only</title></head></html>`;
 
-      (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValue({
-        ok: true,
-        status: 200,
-        text: async () => mockHtml,
-      });
+      (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValue(
+        new Response(mockHtml)
+      );
 
       const request = new Request(
         "http://localhost:3000/api/link-preview?url=https://example.com"
@@ -138,11 +134,9 @@ describe("API: Link Preview", () => {
         </html>
       `;
 
-      (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValue({
-        ok: true,
-        status: 200,
-        text: async () => mockHtml,
-      });
+      (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValue(
+        new Response(mockHtml)
+      );
 
       const request = new Request(
         "http://localhost:3000/api/link-preview?url=https://example.com"
@@ -185,11 +179,9 @@ describe("API: Link Preview", () => {
         </html>
       `;
 
-      (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValue({
-        ok: true,
-        status: 200,
-        text: async () => mockHtml,
-      });
+      (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValue(
+        new Response(mockHtml)
+      );
 
       const request = new Request(
         "http://localhost:3000/api/link-preview?url=https://example.com"
@@ -239,11 +231,9 @@ describe("API: Link Preview", () => {
         </html>
       `;
 
-      (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValue({
-        ok: true,
-        status: 200,
-        text: async () => mockHtml,
-      });
+      (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValue(
+        new Response(mockHtml)
+      );
 
       const request = new Request(
         "http://localhost:3000/api/link-preview?url=https://example.com"
@@ -424,11 +414,9 @@ describe("API: Link Preview", () => {
     });
 
     it("should handle non-ok HTTP responses", async () => {
-      (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValue({
-        ok: false,
-        status: 404,
-        statusText: "Not Found",
-      });
+      (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValue(
+        new Response(null, { status: 404, statusText: "Not Found" })
+      );
 
       const request = new Request(
         "http://localhost:3000/api/link-preview?url=https://example.com/404"
@@ -457,11 +445,9 @@ describe("API: Link Preview", () => {
     });
 
     it("should handle 5xx errors as 502", async () => {
-      (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValue({
-        ok: false,
-        status: 500,
-        statusText: "Internal Server Error",
-      });
+      (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValue(
+        new Response(null, { status: 500, statusText: "Internal Server Error" })
+      );
 
       const request = new Request(
         "http://localhost:3000/api/link-preview?url=https://example.com"
@@ -501,13 +487,14 @@ describe("API: Link Preview", () => {
     });
 
     it("should handle response text read errors", async () => {
-      (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValue({
-        ok: true,
-        status: 200,
-        text: async () => {
-          throw new Error("Read error");
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.error(new Error("Read error"));
         },
       });
+      (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValue(
+        new Response(stream)
+      );
 
       const request = new Request(
         "http://localhost:3000/api/link-preview?url=https://example.com"

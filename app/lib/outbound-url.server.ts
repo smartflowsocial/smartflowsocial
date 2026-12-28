@@ -2,6 +2,7 @@ import { lookup } from "node:dns";
 import type { LookupFunction } from "node:net";
 
 import ipaddr from "ipaddr.js";
+import { Agent } from "undici";
 
 function isPublicAddress(address: string): boolean {
   return (
@@ -44,7 +45,7 @@ export const publicOutboundLookup: LookupFunction = (
 };
 
 function isBlockedHostname(hostname: string): boolean {
-  const host = hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  const host = hostname.toLowerCase().replace(/^\[|\]|\.$/g, "");
   if (
     !host ||
     host === "localhost" ||
@@ -80,4 +81,87 @@ export function isAllowedOutboundUrl(
   if (!https && !(http && options?.allowInsecureHttp)) return false;
   if (!options?.allowPrivate && isBlockedHostname(url.hostname)) return false;
   return true;
+}
+
+const publicWebDispatcher = new Agent({
+  connect: { lookup: publicOutboundLookup },
+});
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+const MAX_PUBLIC_REDIRECTS = 3;
+
+export function isAllowedPublicResourceUrl(
+  url: URL,
+  allowHttp = false
+): boolean {
+  return (
+    !url.port &&
+    isAllowedOutboundUrl(url.href, { allowInsecureHttp: allowHttp })
+  );
+}
+
+/** Enforce the destination policy on each hop and on the IP used by the socket. */
+export async function fetchPublicResource(
+  start: URL,
+  options: {
+    timeoutMs: number;
+    headers: HeadersInit;
+    allowHttp?: boolean;
+    allowsUrl?: (url: URL) => boolean;
+  }
+): Promise<Response | null> {
+  const signal = AbortSignal.timeout(options.timeoutMs);
+  let url = start;
+  for (let hop = 0; hop <= MAX_PUBLIC_REDIRECTS; hop += 1) {
+    if (
+      !isAllowedPublicResourceUrl(url, options.allowHttp) ||
+      options.allowsUrl?.(url) === false
+    )
+      return null;
+
+    const requestOptions = {
+      dispatcher: publicWebDispatcher,
+      redirect: "manual" as const,
+      headers: options.headers,
+      signal,
+    };
+    const response = await fetch(url.href, requestOptions);
+    if (!REDIRECT_STATUSES.has(response.status)) return response;
+
+    const location = response.headers.get("location");
+    await response.body?.cancel();
+    const next = location && URL.parse(location, url);
+    if (!next) return null;
+    url = next;
+  }
+  return null;
+}
+
+/** Bound the decoded bytes even when no response size was declared. */
+export async function readBoundedResource(
+  response: Response,
+  limit: number
+): Promise<Buffer | null> {
+  const body = response.body;
+  if (!body) return Buffer.alloc(0);
+  if (Number(response.headers.get("content-length")) > limit) {
+    await body.cancel();
+    return null;
+  }
+  const reader = body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return Buffer.concat(chunks, total);
+      total += value.byteLength;
+      if (total > limit) {
+        await reader.cancel();
+        return null;
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
 }

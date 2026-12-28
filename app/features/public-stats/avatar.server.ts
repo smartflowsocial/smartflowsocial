@@ -2,6 +2,10 @@ import sharp from "sharp";
 
 import { redis } from "~/infra/queue/queue-client.server";
 import { logWarning } from "~/lib/error-logger.server";
+import {
+  fetchPublicResource,
+  readBoundedResource,
+} from "~/lib/outbound-url.server";
 
 import { findAvatarSubject } from "./repositories/public-stats-data.server";
 import { profileBits, safeImageUrl } from "./stats-payload";
@@ -9,10 +13,9 @@ import { profileBits, safeImageUrl } from "./stats-payload";
 // Kind 0 photos are often full-size PNGs. The response is a 96px thumbnail.
 const MAX_BYTES = 8 * 1024 * 1024;
 const CACHE_TTL_SECONDS = 24 * 60 * 60;
-const MAX_REDIRECTS = 3;
 
 export function avatarCacheKey(npub: string): string {
-  return `smartflow:public-avatar:${npub}`;
+  return `smartflow:public-avatar:v2:${npub}`;
 }
 
 interface CachedAvatar {
@@ -20,48 +23,21 @@ interface CachedAvatar {
   body: string;
 }
 
-async function readLimited(response: Response): Promise<Buffer | null> {
-  const declared = Number(response.headers.get("content-length") ?? "0");
-  if (Number.isFinite(declared) && declared > MAX_BYTES) return null;
-  if (!response.body) return null;
-  const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.byteLength;
-    if (total > MAX_BYTES) {
-      await reader.cancel();
-      return null;
-    }
-    chunks.push(value);
-  }
-  return Buffer.concat(chunks);
-}
-
 async function fetchImage(start: URL): Promise<Buffer | null> {
-  let current = start;
-  for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
-    const response = await fetch(current, {
-      redirect: "manual",
-      signal: AbortSignal.timeout(5000),
-      headers: { accept: "image/*" },
-    });
-    if (response.status >= 300 && response.status < 400) {
-      const location = response.headers.get("location");
-      if (!location) return null;
-      const next = safeImageUrl(new URL(location, current).toString());
-      if (!next) return null;
-      current = next;
-      continue;
-    }
-    if (!response.ok) return null;
-    const type = response.headers.get("content-type") ?? "";
-    if (!type.startsWith("image/")) return null;
-    return readLimited(response);
+  const response = await fetchPublicResource(start, {
+    allowHttp: true,
+    timeoutMs: 5000,
+    headers: { accept: "image/*" },
+  });
+  if (!response) return null;
+  if (
+    !response.ok ||
+    !response.headers.get("content-type")?.startsWith("image/")
+  ) {
+    await response.body?.cancel();
+    return null;
   }
-  return null;
+  return readBoundedResource(response, MAX_BYTES);
 }
 
 function notFound(): Response {
