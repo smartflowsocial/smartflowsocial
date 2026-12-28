@@ -9,12 +9,14 @@ import { prisma } from "~/lib/prisma.server";
 
 export async function createLoginChallenge(input: {
   nonce: string;
+  pubkey: string;
   purpose: string;
   expiresAt: Date;
 }) {
   return prisma.loginChallenge.create({
     data: {
       nonce: input.nonce,
+      pubkey: input.pubkey,
       purpose: input.purpose,
       expiresAt: input.expiresAt,
     },
@@ -36,6 +38,8 @@ export async function findLoginChallengeForVerify(input: { id: string }) {
       purpose: true,
       expiresAt: true,
       consumedAt: true,
+      createdAt: true,
+      pubkey: true,
     },
   });
 }
@@ -49,13 +53,20 @@ export async function consumeChallengeAndCreateSession(input: {
   referralContext?: ReferralContext | null;
 }): Promise<string> {
   return prisma.$transaction(async (tx) => {
+    const now = new Date();
     const consume = await tx.loginChallenge.updateMany({
-      where: { id: input.challengeId, consumedAt: null },
-      data: { consumedAt: new Date(), pubkey: input.pubkey },
+      where: {
+        id: input.challengeId,
+        purpose: "login",
+        pubkey: input.pubkey,
+        consumedAt: null,
+        expiresAt: { gt: now },
+      },
+      data: { consumedAt: now },
     });
 
     if (consume.count !== 1) {
-      throw new ValidationError("Challenge already consumed");
+      throw new ValidationError("Invalid or expired login challenge");
     }
 
     // Upsert user + refresh profile at most every N hours

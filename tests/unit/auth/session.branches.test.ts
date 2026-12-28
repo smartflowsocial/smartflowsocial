@@ -2,9 +2,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 interface CookieSession {
-  get: (key: "sessionId") => unknown;
-  set: (key: "sessionId", value: string) => void;
-  unset: (key: "sessionId") => void;
+  get: (key: "verifiedSessionId") => unknown;
+  set: (key: "verifiedSessionId", value: string) => void;
+  unset: (key: "verifiedSessionId") => void;
 }
 
 interface RedirectInit {

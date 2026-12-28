@@ -7,10 +7,13 @@ import {
   getResumeDelayMs,
   normalizeError,
 } from "~/features/auth/login-flow.client";
+import {
+  canonicalLoginMessage,
+  LOGIN_EVENT_KIND,
+} from "~/features/auth/login-message";
 import { useNip07Login } from "~/features/auth/nip07-login.client";
 import { useNip46Login } from "~/features/auth/nip46-login.client";
 import {
-  canonicalLoginMessage,
   createNip46NostrConnectUri,
   getNostrConnectAppMetadata,
 } from "~/features/auth/nostr-signer.client";
@@ -45,8 +48,6 @@ import { LoginNip07ExtensionProgress } from "./LoginNip07ExtensionProgress";
 import { LoginNip46Form } from "./LoginNip46Form";
 import { LoginRequestingSignature } from "./LoginRequestingSignature";
 import { LoginSignerSelection } from "./LoginSignerSelection";
-
-const LOGIN_EVENT_KIND = 27235;
 
 export default function NostrLoginPanel() {
   const location = useLocation();
@@ -539,9 +540,10 @@ export default function NostrLoginPanel() {
         nonce: string;
         purpose: string;
         expiresAt: string;
-      }>("/auth/nostr/challenge");
+      }>("/auth/nostr/challenge", { pubkey });
 
       const content = canonicalLoginMessage({
+        origin: window.location.origin,
         nonce: challenge.nonce,
         expiresAtIso: challenge.expiresAt,
       });
@@ -577,12 +579,10 @@ export default function NostrLoginPanel() {
       setState("verifying_signature");
       const verifyBody: {
         challengeId: string;
-        pubkey: string;
         signedEvent: unknown;
         referral_context?: string;
       } = {
         challengeId: challenge.challengeId,
-        pubkey,
         signedEvent,
       };
       const referralContext = getStoredReferralContext();
@@ -592,7 +592,6 @@ export default function NostrLoginPanel() {
       const verify = await postJson<{
         success: true;
         redirectTo: string;
-        sessionId: string;
         pubkey: string;
       }>("/auth/nostr/verify", verifyBody);
 

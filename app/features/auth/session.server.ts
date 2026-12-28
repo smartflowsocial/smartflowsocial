@@ -19,7 +19,7 @@ import {
 invariant(env.SESSION_SECRET, "SESSION_SECRET must be set");
 
 interface CookieSessionData {
-  sessionId?: string;
+  verifiedSessionId?: string;
 }
 
 export const sessionStorage = createCookieSessionStorage<CookieSessionData>({
@@ -33,7 +33,17 @@ export const sessionStorage = createCookieSessionStorage<CookieSessionData>({
   },
 });
 
-const SESSION_ID_KEY: keyof CookieSessionData = "sessionId";
+// Legacy cookies contain sessionId and cannot authenticate after the security upgrade.
+const SESSION_ID_KEY: keyof CookieSessionData = "verifiedSessionId";
+
+export async function commitAuthenticatedSession(
+  sessionId: string,
+  maxAge?: number
+) {
+  const session = await sessionStorage.getSession();
+  session.set(SESSION_ID_KEY, sessionId);
+  return sessionStorage.commitSession(session, { maxAge });
+}
 
 export async function getSession(request: Request) {
   const cookie = request.headers.get("Cookie");
@@ -155,8 +165,6 @@ export async function createUserSession({
   remember: boolean;
   redirectTo: string;
 }) {
-  const session = await getSession(request);
-
   const user = await getUserById(userId);
   if (!user) {
     throw await logout(request);
@@ -172,15 +180,12 @@ export async function createUserSession({
     expiresAt,
   });
 
-  session.set(SESSION_ID_KEY, dbSession.id);
-
   return redirect(safeInternalPath(redirectTo), {
     headers: {
-      "Set-Cookie": await sessionStorage.commitSession(session, {
-        maxAge: remember
-          ? 60 * 60 * 24 * 7 // 7 days
-          : undefined,
-      }),
+      "Set-Cookie": await commitAuthenticatedSession(
+        dbSession.id,
+        remember ? 60 * 60 * 24 * 7 : undefined
+      ),
     },
   });
 }

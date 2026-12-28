@@ -45,7 +45,7 @@ describe("Authentication: Session Management", () => {
     const { getUserId, sessionStorage } =
       await import("~/features/auth/session.server");
     const session = await sessionStorage.getSession();
-    session.set("sessionId", "session-1");
+    session.set("verifiedSessionId", "session-1");
     const cookie = await sessionStorage.commitSession(session);
     mocks.findSessionByIdForUserId.mockResolvedValue({
       id: "session-1",
@@ -73,7 +73,7 @@ describe("Authentication: Session Management", () => {
     const { requireUserId, sessionStorage } =
       await import("~/features/auth/session.server");
     const session = await sessionStorage.getSession();
-    session.set("sessionId", "session-1");
+    session.set("verifiedSessionId", "session-1");
     const cookie = await sessionStorage.commitSession(session);
     mocks.findSessionByIdFull.mockResolvedValue({
       id: "session-1",
@@ -141,7 +141,7 @@ describe("Authorization: Access Control", () => {
     const { requireUserId, sessionStorage } =
       await import("~/features/auth/session.server");
     const session = await sessionStorage.getSession();
-    session.set("sessionId", "session-1");
+    session.set("verifiedSessionId", "session-1");
     const cookie = await sessionStorage.commitSession(session);
     mocks.findSessionByIdFull.mockResolvedValue({
       id: "session-1",
@@ -172,7 +172,7 @@ describe("Authorization: Access Control", () => {
 
     // With authentication, requireUserId succeeds.
     const session = await sessionStorage.getSession();
-    session.set("sessionId", "session-2");
+    session.set("verifiedSessionId", "session-2");
     const cookie = await sessionStorage.commitSession(session);
     mocks.findSessionByIdFull.mockResolvedValue({
       id: "session-2",
