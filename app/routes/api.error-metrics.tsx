@@ -1,6 +1,7 @@
 import type { LoaderFunctionArgs } from "react-router";
 
-import { requireUserId } from "~/features/auth/auth.server";
+import { requireSession } from "~/features/auth/auth.server";
+import { isReferralAdmin } from "~/features/referral/referral-admin.server";
 import {
   getErrorMetrics,
   getErrorRate,
@@ -13,21 +14,20 @@ import { jsonResponse } from "~/lib/http/json-response";
  * API endpoint to get error metrics
  * GET /api/error-metrics
  *
- * Requires authentication and should be restricted to admins in production
+ * Returns aggregate metrics to configured operators.
  */
 export async function loader({ request, url }: LoaderFunctionArgs) {
-  // Require authentication
-  await requireUserId(request);
-
-  // In production, you should add admin check here:
-  // await requireAdmin(request);
+  const { pubkey } = await requireSession(request);
+  if (!isReferralAdmin(pubkey)) {
+    return jsonResponse({ error: "Forbidden" }, { status: 403 });
+  }
 
   const summary = url.searchParams.get("summary") === "true";
   const topErrors = url.searchParams.get("top");
   const checkRate = url.searchParams.get("checkRate") === "true";
 
   if (summary) {
-    const metrics = getErrorMetrics();
+    const metrics = getErrorMetrics({ includeRecent: false });
     const errorRate = getErrorRate();
     const rateHigh = isErrorRateHigh(10); // 10 errors per minute threshold
 
@@ -60,7 +60,7 @@ export async function loader({ request, url }: LoaderFunctionArgs) {
 
   // Return full metrics by default
   return jsonResponse({
-    metrics: getErrorMetrics(),
+    metrics: getErrorMetrics({ includeRecent: false }),
     errorRate: getErrorRate(),
   });
 }

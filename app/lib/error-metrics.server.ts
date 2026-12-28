@@ -106,7 +106,7 @@ class ErrorMetricsStore {
   /**
    * Get metrics summary
    */
-  getSummary(): ErrorMetricsSummary {
+  getSummary(includeRecent = true): ErrorMetricsSummary {
     const errorsByCode: Record<string, ErrorMetric> = {};
     const errorsByStatusCode: Record<number, number> = {};
     let totalErrors = 0;
@@ -133,7 +133,7 @@ class ErrorMetricsStore {
       nonOperationalErrors,
       errorsByCode,
       errorsByStatusCode,
-      recentErrors: this.recentErrors.slice(0, 20),
+      recentErrors: includeRecent ? this.recentErrors.slice(0, 20) : [],
       timeRange: {
         start: this.startTime.toISOString(),
         end: new Date().toISOString(),
@@ -175,8 +175,10 @@ export function recordErrorMetric(error: AppError): void {
 /**
  * Get error metrics summary
  */
-export function getErrorMetrics(): ErrorMetricsSummary {
-  return metricsStore.getSummary();
+export function getErrorMetrics(options?: {
+  includeRecent?: boolean;
+}): ErrorMetricsSummary {
+  return metricsStore.getSummary(options?.includeRecent);
 }
 
 /**
