@@ -1,4 +1,9 @@
-import { isAllowedOutboundUrl } from "~/lib/outbound-url.server";
+import { Agent } from "undici";
+
+import {
+  isAllowedOutboundUrl,
+  publicOutboundLookup,
+} from "~/lib/outbound-url.server";
 
 import {
   assertBolt11MatchesAuthorizedAmount,
@@ -10,6 +15,11 @@ import {
  * Destinations and callbacks must be public HTTPS URLs. Redirects are not followed.
  * The returned invoice is decoded and must match `amountSats` exactly.
  */
+
+const publicLnurlDispatcher = new Agent({
+  connect: { lookup: publicOutboundLookup },
+});
+const LNURL_RESPONSE_LIMIT = 64 * 1024;
 
 export type LnurlPayInvoiceResult =
   | { ok: true; invoice: string }
@@ -53,13 +63,38 @@ function isLnurlError(value: object): boolean {
 
 async function readJson(url: string): Promise<unknown> {
   try {
-    const response = await fetch(url, {
-      redirect: "manual",
-      signal: AbortSignal.timeout(10000),
-    });
-    if (response.status >= 300 && response.status < 400) return null;
-    if (!response.ok) return null;
-    return (await response.json()) as unknown;
+    const options = {
+      redirect: "manual" as const,
+      signal: AbortSignal.timeout(10_000),
+      dispatcher:
+        process.env["REFERRAL_PAYOUT_ALLOW_PRIVATE_LNURL"] === "true"
+          ? undefined
+          : publicLnurlDispatcher,
+    };
+    const response = await fetch(url, options);
+    if (!response.ok || !response.body) {
+      await response.body?.cancel();
+      return null;
+    }
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let remaining = LNURL_RESPONSE_LIMIT;
+    let json = "";
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) return JSON.parse(json + decoder.decode()) as unknown;
+        remaining -= value.byteLength;
+        if (remaining < 0) {
+          await reader.cancel();
+          return null;
+        }
+        json += decoder.decode(value, { stream: true });
+      }
+    } finally {
+      reader.releaseLock();
+    }
   } catch {
     return null;
   }
