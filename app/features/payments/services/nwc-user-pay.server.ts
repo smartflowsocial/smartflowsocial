@@ -1,5 +1,6 @@
-import { NWCClient } from "@getalby/sdk";
+import type { NWCClient } from "@getalby/sdk";
 
+import { createUserNwcClient } from "~/features/payments/nwc-relay.server";
 import { verifiedPreimage } from "~/features/payments/payment-preimage";
 import { readBolt11ForPayout } from "~/features/referral/bolt11-invoice.server";
 import { ensureServerWebSocket } from "~/lib/websocket-polyfill.server";
@@ -92,7 +93,7 @@ export function classifyNwcPayError(error: unknown): NwcChargeFailureKind {
  */
 export async function assertUserNwcCanPay(nwcUrl: string): Promise<void> {
   ensureServerWebSocket();
-  const client = new NWCClient({ nostrWalletConnectUrl: nwcUrl });
+  const client = createUserNwcClient(nwcUrl);
   try {
     const info = await withNwcTimeout(
       client.getInfo(),
@@ -153,7 +154,7 @@ export async function payBolt11WithUserNwc(
   if (!decoded.ok) {
     throw new NwcChargeError("unconfirmed", decoded.error);
   }
-  const client = new NWCClient({ nostrWalletConnectUrl: nwcUrl });
+  const client = createUserNwcClient(nwcUrl);
   const payment = captureUserPayment(client, invoice);
   void (async () => {
     try {
