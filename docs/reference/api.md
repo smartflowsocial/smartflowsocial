@@ -941,7 +941,8 @@ errors.
 
 #### GET `/api/error-metrics`
 
-Get error metrics and statistics.
+Get aggregate error metrics and statistics. The route requires a signed-in operator listed in
+`ADMIN_NPUBS`.
 
 **Query Parameters:**
 

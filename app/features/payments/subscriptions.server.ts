@@ -7,7 +7,7 @@ import {
 import { currentDeployment } from "~/features/payments/entitlements/deployment-mode.server";
 import { parseCommercialPlanType } from "~/features/payments/plan-mapping";
 import { deriveBillingContext } from "~/features/payments/services/subscription-status.server";
-import { getUserById } from "~/features/user";
+import { getUserBillingProfile } from "~/features/user";
 import { logWarning } from "~/lib/error-logger.server";
 
 export { ensureUserHasFreePlan } from "~/features/payments/data";
@@ -74,7 +74,7 @@ export async function getSubscriptionData(
   userId: string
 ): Promise<SubscriptionData> {
   const [user, currentSubscription] = await Promise.all([
-    getUserById(userId),
+    getUserBillingProfile(userId),
     getUserSubscription(userId),
   ]);
 

@@ -286,7 +286,7 @@ Create a Grafana dashboard with key metrics:
 
 ### Error Metrics
 
-The application provides error metrics via API:
+Signed-in operators listed in `ADMIN_NPUBS` can read aggregate error metrics through the API.
 
 **Endpoint:** `GET /api/error-metrics`
 
