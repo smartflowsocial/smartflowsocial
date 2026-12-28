@@ -1,5 +1,6 @@
 import type { User } from "../data/user-prisma-types.server";
 import {
+  findUserBillingProfile,
   findUserByIdWithHashTagPresets,
   findUserByNpub,
   updateUserProfileByNpub,
@@ -34,6 +35,10 @@ export async function getUserById(
   id: string
 ): Promise<UserWithHashTagPresets | null> {
   return findUserByIdWithHashTagPresets(id);
+}
+
+export function getUserBillingProfile(id: string) {
+  return findUserBillingProfile(id);
 }
 
 /**

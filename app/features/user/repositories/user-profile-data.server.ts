@@ -22,7 +22,6 @@ const USER_SCALAR_SELECT = {
   nostrProfile: true,
   enableMirrorBlossom: true,
   mirrorUploadUrls: true,
-  encryptedNwc: true,
   nwcEnabled: true,
   nwcLastUsed: true,
   mutedList: true,
@@ -43,7 +42,6 @@ const USER_SCALAR_SELECT = {
   parentNpub: true,
   pendingParentRequests: true,
   localeDefaultsAppliedAt: true,
-  primarySignerProfile: true,
   engagementLastCheckedAt: true,
   defaultZapAmountSats: true,
   blastrRelayEnabled: true,
@@ -78,6 +76,19 @@ export async function findUserByIdWithHashTagPresets(
   return prisma.user.findUnique({
     where: { id },
     select: { ...USER_SCALAR_SELECT, hashTagPresets: true },
+  });
+}
+
+export function findUserBillingProfile(id: string) {
+  return prisma.user.findUnique({
+    where: { id },
+    select: {
+      id: true,
+      isEnabled: true,
+      npub: true,
+      nwcEnabled: true,
+      encryptedNwc: true,
+    },
   });
 }
 

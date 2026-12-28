@@ -2,7 +2,10 @@ import { generateSecretKey, getPublicKey } from "nostr-tools";
 import { RouterContextProvider } from "react-router";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { commitAuthenticatedSession } from "~/features/auth/session.server";
+import {
+  commitAuthenticatedSession,
+  getUser,
+} from "~/features/auth/session.server";
 import {
   createDraftGroup,
   findDraftGroupByIdAndUser,
@@ -32,6 +35,45 @@ describe.skipIf(process.env["SKIP_DATABASE_TESTS"] === "true")(
     afterEach(async () => {
       await prisma.user.deleteMany({
         where: { id: { in: userIds.splice(0) } },
+      });
+    });
+
+    it("keeps wallet ciphertext and signer fallback data out of the shared session user", async () => {
+      const fixture = await fixtureUser();
+      await prisma.user.update({
+        where: { id: fixture.id },
+        data: {
+          encryptedNwc: "fixture wallet ciphertext",
+          primarySignerProfile: {
+            type: "nip46",
+            method: "bunker_input",
+            bunkerInput: "fixture pairing value",
+          },
+        },
+      });
+      const session = await prisma.session.create({
+        data: {
+          userId: fixture.id,
+          pubkey: fixture.npub,
+          expiresAt: new Date(Date.now() + 60_000),
+        },
+      });
+      const cookie =
+        (await commitAuthenticatedSession(session.id)).split(";")[0] ?? "";
+      const profile = await getUser(
+        new Request("https://app.example.test/", {
+          headers: { Cookie: cookie },
+        })
+      );
+      expect(profile).toMatchObject({ id: fixture.id });
+      expect(profile).not.toHaveProperty("encryptedNwc");
+      expect(profile).not.toHaveProperty("primarySignerProfile");
+      const stored = await prisma.user.findUnique({
+        where: { id: fixture.id },
+      });
+      expect(stored?.encryptedNwc).toBe("fixture wallet ciphertext");
+      expect(stored?.primarySignerProfile).toMatchObject({
+        bunkerInput: "fixture pairing value",
       });
     });
 
