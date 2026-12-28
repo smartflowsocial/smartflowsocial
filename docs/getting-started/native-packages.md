@@ -4,6 +4,11 @@ Umbrel 2.x and StartOS 0.4.3 are separate qualification targets. A Docker Compos
 covers the shared application image. Native availability depends on completing the checks below with
 the actual platform and package release.
 
+- [Umbrel Community App Store and qualification results](https://github.com/smartflowsocial/smartflowsocial-umbrel)
+- [StartOS signed package downloads](https://github.com/smartflowsocial/smartflowsocial-startos/releases)
+  and
+  [sideloading instructions](https://github.com/smartflowsocial/smartflowsocial-startos#install-from-github-releases)
+
 ## Before testing
 
 - Record the upstream immutable application tag, commit, public OCI index digest, both platform
@@ -36,9 +41,10 @@ the actual platform and package release.
 3. Restart the app, then reboot the server. Verify durable state and sign-in continuity. Repeat with
    a newer version while a post is pending. Confirm successful migrations, one publishing worker,
    and one delivered event ID. Check the worker and relay for unexpected delivery attempts.
-4. Stop the service and take a platform backup. Restore on a disposable device using the platform's
-   restore flow. Review pending jobs with outbound relay and payment traffic still isolated, then
-   compare drafts, queues, session state, and Analytics. Record the platform and package versions.
+4. Stop the service and take a platform backup. Confirm that the completed report includes a
+   successful SmartFlowSocial backup. Restore on a disposable device using the platform's restore
+   flow. Review pending jobs with outbound relay and payment traffic still isolated, then compare
+   drafts, queues, session state, and Analytics. Record the platform and package versions.
 5. Exercise the core app with empty hosted credentials. Check configured NostrMash reads and a
    supported Primal fallback using test providers, then confirm that optional media, fan-out, and
    Lightning settings remain available without requiring setup.

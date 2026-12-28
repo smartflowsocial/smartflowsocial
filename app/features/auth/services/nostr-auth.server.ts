@@ -7,6 +7,7 @@ import type { ReferralContext } from "~/features/referral/referral-context.serve
 
 export async function issueLoginChallenge(input: {
   nonce: string;
+  pubkey: string;
   purpose: string;
   expiresAt: Date;
 }) {
