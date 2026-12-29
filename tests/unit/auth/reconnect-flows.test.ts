@@ -1,6 +1,6 @@
 /**
  * Unit tests for auth reconnect flows (Nostr Connect and Bunker).
- * Tests runExistingNostrConnectReconnect, runExistingBunkerReconnect, handleExistingReconnectFailure.
+ * Tests both existing-connection reconnect methods.
  * These modules are excluded from coverage (*.client.ts); tests run in CI to guard behavior.
  */
 
@@ -25,9 +25,6 @@ vi.mock("~/features/auth/signer", () => ({
     connection: { id: "conn-1" },
     currentSession: null,
   }),
-  attemptPrimarySignerFailover: vi
-    .fn()
-    .mockResolvedValue({ recovered: false, reason: "no_fallback" }),
 }));
 
 vi.mock("~/lib/nostr-conversion", () => ({
@@ -77,7 +74,6 @@ import {
   runExistingBunkerReconnect,
   type RunExistingBunkerReconnectOptions,
 } from "~/features/auth/reconnect/reconnect-existing-bunker.client";
-import { handleExistingReconnectFailure } from "~/features/auth/reconnect/reconnect-existing-failure.client";
 import {
   runExistingNostrConnectReconnect,
   type RunExistingNostrConnectReconnectOptions,
@@ -421,99 +417,6 @@ describe("reconnect flows", () => {
         expect.stringContaining("Connection could not be verified")
       );
       expect(setState).toHaveBeenCalledWith("idle");
-    });
-  });
-
-  describe("handleExistingReconnectFailure", () => {
-    it("calls setState idle and setError when primary failover does not recover", async () => {
-      const setState = vi.fn();
-      const setError = vi.fn();
-      const setExistingReconnectAttempt = vi.fn();
-
-      await handleExistingReconnectFailure({
-        error: new Error("Connection closed"),
-        runId: 1,
-        trigger: "manual_retry",
-        getCurrentRunId: () => 1,
-        getClosedByExternalReconnect: () => false,
-        getWasHiddenDuringExistingReconnect: () => false,
-        getForegroundResumeAttemptFailed: () => false,
-        setState,
-        setError,
-        setExistingReconnectAttempt,
-        setForegroundResumeAttemptFailed: vi.fn(),
-        expectedPubkeyHex: null,
-        onOpenChange: vi.fn(),
-        toastSuccess: vi.fn(),
-        debugTrace: vi.fn(),
-      });
-
-      expect(setState).toHaveBeenCalledWith("idle");
-      expect(setError).toHaveBeenCalled();
-      expect(setExistingReconnectAttempt).toHaveBeenCalledWith(0);
-    });
-
-    it("calls toastSuccess and onReconnectSuccess when primary failover recovers", async () => {
-      const { attemptPrimarySignerFailover } =
-        await import("~/features/auth/signer");
-      (
-        attemptPrimarySignerFailover as ReturnType<typeof vi.fn>
-      ).mockResolvedValueOnce({
-        recovered: true,
-      });
-
-      const setState = vi.fn();
-      const toastSuccess = vi.fn();
-      const onReconnectSuccess = vi.fn();
-      const onOpenChange = vi.fn();
-
-      await handleExistingReconnectFailure({
-        error: new Error("Connection closed"),
-        runId: 1,
-        trigger: "manual_retry",
-        getCurrentRunId: () => 1,
-        getClosedByExternalReconnect: () => false,
-        getWasHiddenDuringExistingReconnect: () => false,
-        getForegroundResumeAttemptFailed: () => false,
-        setState,
-        setError: vi.fn(),
-        setExistingReconnectAttempt: vi.fn(),
-        setForegroundResumeAttemptFailed: vi.fn(),
-        expectedPubkeyHex: null,
-        onReconnectSuccess,
-        onOpenChange,
-        toastSuccess,
-        debugTrace: vi.fn(),
-      });
-
-      expect(setState).toHaveBeenCalledWith("connected");
-      expect(toastSuccess).toHaveBeenCalled();
-      expect(onReconnectSuccess).toHaveBeenCalledWith("conn-1");
-      expect(onOpenChange).toHaveBeenCalledWith(false);
-    });
-
-    it("returns early when run is stale", async () => {
-      const setState = vi.fn();
-
-      await handleExistingReconnectFailure({
-        error: new Error("Connection closed"),
-        runId: 1,
-        trigger: "manual_retry",
-        getCurrentRunId: () => 2,
-        getClosedByExternalReconnect: () => false,
-        getWasHiddenDuringExistingReconnect: () => false,
-        getForegroundResumeAttemptFailed: () => false,
-        setState,
-        setError: vi.fn(),
-        setExistingReconnectAttempt: vi.fn(),
-        setForegroundResumeAttemptFailed: vi.fn(),
-        expectedPubkeyHex: null,
-        onOpenChange: vi.fn(),
-        toastSuccess: vi.fn(),
-        debugTrace: vi.fn(),
-      });
-
-      expect(setState).not.toHaveBeenCalled();
     });
   });
 });

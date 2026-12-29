@@ -1,7 +1,3 @@
-import {
-  isPrimarySignerProfile,
-  type PrimarySignerProfile,
-} from "~/features/auth/signer";
 import type { MutedListData } from "~/features/engagement/types";
 import type { User } from "~/features/user/data/user-prisma-types.server";
 import {
@@ -17,10 +13,7 @@ import {
   updateUserTimeFormatRow,
   findUserDefaultZapAmountSatsRow,
   updateUserDefaultZapAmountSatsRow,
-  findUserPrimarySignerProfileRow,
-  updateUserPrimarySignerProfileRow,
   findUserByIdRow,
-  clearUserPrimarySignerProfileRow,
   findUserDateFormatRow,
   updateUserDateFormatRow,
   findUserPreferredNostrClientRow,
@@ -267,81 +260,6 @@ export function updateUserDefaultZapAmountSats(
 
 export type DateFormatKey = "ddmmyyyy" | "mmddyyyy" | "yyyymmdd";
 const COLUMN_MISSING_ERROR_FRAGMENT = "does not exist";
-
-/**
- * Gets account-level primary NIP-46 signer profile metadata.
- * Returns null when no profile exists or when DB column is not migrated yet.
- */
-export async function getUserPrimarySignerProfile(
-  userId: string
-): Promise<PrimarySignerProfile | null> {
-  try {
-    const user = await findUserPrimarySignerProfileRow(userId);
-    const raw = user?.primarySignerProfile;
-    return isPrimarySignerProfile(raw) ? raw : null;
-  } catch (err) {
-    const code =
-      err && typeof err === "object" && "code" in err ? err.code : null;
-    if (
-      code === "P2022" ||
-      (err instanceof Error &&
-        err.message.includes(COLUMN_MISSING_ERROR_FRAGMENT))
-    ) {
-      return null;
-    }
-    throw err;
-  }
-}
-
-/**
- * Upserts account-level primary NIP-46 signer profile metadata.
- * No per-device secrets are stored server-side.
- */
-export async function updateUserPrimarySignerProfile(
-  userId: string,
-  profile: PrimarySignerProfile
-): Promise<User> {
-  try {
-    return await updateUserPrimarySignerProfileRow(userId, profile);
-  } catch (err) {
-    const code =
-      err && typeof err === "object" && "code" in err ? err.code : null;
-    if (
-      code === "P2022" ||
-      (err instanceof Error &&
-        err.message.includes(COLUMN_MISSING_ERROR_FRAGMENT))
-    ) {
-      const user = await findUserByIdRow(userId);
-      if (!user) throw err;
-      return user;
-    }
-    throw err;
-  }
-}
-
-/**
- * Clears account-level primary NIP-46 signer profile metadata.
- */
-export async function clearUserPrimarySignerProfile(
-  userId: string
-): Promise<User> {
-  try {
-    return await clearUserPrimarySignerProfileRow(userId);
-  } catch (err) {
-    const code =
-      err && typeof err === "object" && "code" in err ? err.code : null;
-    if (
-      code === "P2022" ||
-      (err instanceof Error &&
-        err.message.includes(COLUMN_MISSING_ERROR_FRAGMENT))
-    ) {
-      const user = await findUserByIdRow(userId);
-      if (!user) throw err;
-      return user;
-    }
-    throw err;
-  }
-}
 
 /**
  * Gets user's date format preference
@@ -596,7 +514,6 @@ export async function updateRunwaySettings(
       const result = {
         ...user,
         runwaySettings: null,
-        primarySignerProfile: null,
         pushNotifyRunwayLow: false,
         pushNotifyIncludePreview: true,
         runwayNotifyBelowDays: null,

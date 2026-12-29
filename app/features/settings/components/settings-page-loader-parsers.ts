@@ -1,7 +1,3 @@
-import {
-  isPrimarySignerProfile,
-  type PrimarySignerProfile,
-} from "~/features/auth/signer";
 import { getQueueAccentHex } from "~/features/posts/queue-colors";
 import {
   type HashTagPreset,
@@ -207,12 +203,6 @@ export interface RelayAck {
   status: string;
   createdAt: string;
   receivedAt: string | null;
-}
-
-export function parsePrimarySignerProfile(
-  value: unknown
-): PrimarySignerProfile | null {
-  return isPrimarySignerProfile(value) ? value : null;
 }
 
 export function asBoolean(value: unknown, fallback = false): boolean {

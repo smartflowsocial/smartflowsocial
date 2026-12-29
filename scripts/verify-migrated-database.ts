@@ -78,6 +78,16 @@ async function main(): Promise<number> {
       throw new Error("ContestFinalizationPayment was not created");
     }
 
+    const legacySignerColumn = await client.query(
+      `SELECT 1 FROM information_schema.columns
+       WHERE table_schema = current_schema()
+         AND table_name = 'User'
+         AND column_name = 'primarySignerProfile'`
+    );
+    if (legacySignerColumn.rowCount !== 0) {
+      throw new Error("The legacy signer profile column still exists");
+    }
+
     process.stdout.write(
       `Verified ${migrations.rowCount} migrations, plans ${REQUIRED_PLANS.join(", ")}, and PayoutItem_paymentHash_key.\n`
     );

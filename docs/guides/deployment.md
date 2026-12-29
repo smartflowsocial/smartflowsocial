@@ -14,9 +14,10 @@ that release's `.nvmrc` and the pnpm version in `package.json`. Provide PostgreS
 `APP_URL`. See the [configuration reference](../reference/configuration.md).
 
 After installing from the frozen lockfile and building, run `pnpm exec prisma migrate deploy` before
-starting the application. `pnpm start` supervises both web and worker. If your process manager
-supervises them independently, use `pnpm start:server` and `pnpm start:worker` instead. Keep metrics
-endpoints private and use the [production security checklist](./production-security-checklist.md).
+starting the application. The web server leaves migrations to the deployment command. `pnpm start`
+supervises both web and worker. If your process manager supervises them independently, use
+`pnpm start:server` and `pnpm start:worker` instead. Keep metrics endpoints private and use the
+[production security checklist](./production-security-checklist.md).
 
 ## Hosted staging and production rollback
 

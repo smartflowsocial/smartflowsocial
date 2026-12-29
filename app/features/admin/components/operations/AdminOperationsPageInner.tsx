@@ -219,10 +219,6 @@ export function AdminOperationsPageInner() {
               title="Users affected"
               value={d.signerConnect.distinctUsersWithFailureInRange}
             />
-            <MetricCard
-              title="NIP-46 profiles (all enabled)"
-              value={d.signerConnect.usersWithNip46Profile}
-            />
           </div>
           {d.signerConnect.failuresByBucket.length > 0 ? (
             <ul className="text-text-secondary mt-2 text-xs">

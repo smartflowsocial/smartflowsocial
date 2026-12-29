@@ -10,7 +10,6 @@ const prismaMock = vi.hoisted(() => ({
 
 const rows = vi.hoisted(() => ({
   applyLocaleDefaultsOnceRow: vi.fn(),
-  clearUserPrimarySignerProfileRow: vi.fn(),
   findEngagementLastCheckedAtRow: vi.fn(),
   findLocaleDefaultsAppliedAtRow: vi.fn(),
   findUserByIdRow: vi.fn(),
@@ -22,7 +21,6 @@ const rows = vi.hoisted(() => ({
   findUserHidePostsFromLowTrustUsersRow: vi.fn(),
   findUserMutedListRow: vi.fn(),
   findUserPreferredNostrClientRow: vi.fn(),
-  findUserPrimarySignerProfileRow: vi.fn(),
   findUserPushNotificationPreferencesRow: vi.fn(),
   findUserRunwaySettingsRow: vi.fn(),
   findUserThemePreferenceRow: vi.fn(),
@@ -35,7 +33,6 @@ const rows = vi.hoisted(() => ({
   updateUserHidePostsFromLowTrustUsersRow: vi.fn(),
   updateUserMutedListRow: vi.fn(),
   updateUserPreferredNostrClientRow: vi.fn(),
-  updateUserPrimarySignerProfileRow: vi.fn(),
   updateUserPushNotificationPreferencesRow: vi.fn(),
   updateUserThemePreferenceRow: vi.fn(),
   updateUserTimeFormatRow: vi.fn(),
@@ -51,20 +48,8 @@ vi.mock(
   "~/features/user/services/user-notifications.server",
   () => notifications
 );
-interface PrimarySignerModule {
-  isPrimarySignerProfile: (value: unknown) => boolean;
-}
-
-vi.mock("~/features/auth/signer", async () => {
-  const profile = await vi.importActual<PrimarySignerModule>(
-    "~/features/auth/signer/primary-signer-profile"
-  );
-  return { isPrimarySignerProfile: profile.isPrimarySignerProfile };
-});
-
 import {
   applyLocaleDefaultsOnce,
-  clearUserPrimarySignerProfile,
   DEFAULT_ZAP_AMOUNT_SATS_FALLBACK,
   getEngagementLastCheckedAt,
   getLocaleDefaultsAppliedAt,
@@ -78,7 +63,6 @@ import {
   getUserIdWithRunwayLowNotificationEnabled,
   getUserMutedList,
   getUserPreferredNostrClient,
-  getUserPrimarySignerProfile,
   getUserPushNotificationPreferences,
   getUserThemePreference,
   getUserTimeFormat,
@@ -92,7 +76,6 @@ import {
   updateUserHidePostsFromLowTrustUsers,
   updateUserMutedList,
   updateUserPreferredNostrClient,
-  updateUserPrimarySignerProfile,
   updateUserPushNotificationPreferences,
   updateUserThemePreference,
   updateUserTimeFormat,
@@ -100,14 +83,6 @@ import {
 
 const USER_ID = "user-1";
 const savedUser = { id: USER_ID, npub: "npub1saved" };
-const bunkerProfile = {
-  type: "nip46",
-  method: "bunker_input",
-  bunkerInput: "bunker://alice",
-  label: "Phone",
-  expectedPubkey: null,
-  updatedAt: "2026-01-02T00:00:00.000Z",
-} as const;
 const DEFAULT_RUNWAY = {
   queueNames: [],
   mode: "last-post",
@@ -475,128 +450,6 @@ describe("user settings preferences", () => {
     );
   });
 
-  it("reads a signer profile, ignores invalid rows, and handles a missing column", async () => {
-    rows.findUserPrimarySignerProfileRow.mockResolvedValueOnce({
-      primarySignerProfile: bunkerProfile,
-    });
-    await expect(getUserPrimarySignerProfile(USER_ID)).resolves.toBe(
-      bunkerProfile
-    );
-
-    rows.findUserPrimarySignerProfileRow.mockResolvedValueOnce(null);
-    await expect(getUserPrimarySignerProfile(USER_ID)).resolves.toBeNull();
-    rows.findUserPrimarySignerProfileRow.mockResolvedValueOnce({
-      primarySignerProfile: { type: "extension" },
-    });
-    await expect(getUserPrimarySignerProfile(USER_ID)).resolves.toBeNull();
-    rows.findUserPrimarySignerProfileRow.mockResolvedValueOnce({
-      primarySignerProfile: [],
-    });
-    await expect(getUserPrimarySignerProfile(USER_ID)).resolves.toBeNull();
-    rows.findUserPrimarySignerProfileRow.mockResolvedValueOnce({
-      primarySignerProfile: {
-        type: "nip46",
-        method: "bunker_input",
-        bunkerInput: "",
-        label: null,
-        expectedPubkey: null,
-        updatedAt: "2026-01-02T00:00:00.000Z",
-      },
-    });
-    await expect(getUserPrimarySignerProfile(USER_ID)).resolves.toBeNull();
-
-    rows.findUserPrimarySignerProfileRow.mockRejectedValueOnce({
-      code: "P2022",
-    });
-    await expect(getUserPrimarySignerProfile(USER_ID)).resolves.toBeNull();
-    rows.findUserPrimarySignerProfileRow.mockRejectedValueOnce(
-      new Error("primarySignerProfile does not exist")
-    );
-    await expect(getUserPrimarySignerProfile(USER_ID)).resolves.toBeNull();
-    rows.findUserPrimarySignerProfileRow.mockRejectedValueOnce(
-      new Error("timeout")
-    );
-    await expect(getUserPrimarySignerProfile(USER_ID)).rejects.toThrow(
-      "timeout"
-    );
-  });
-
-  it("saves and clears a signer profile, including a missing column", async () => {
-    rows.updateUserPrimarySignerProfileRow.mockResolvedValueOnce(savedUser);
-    await expect(
-      updateUserPrimarySignerProfile(USER_ID, bunkerProfile)
-    ).resolves.toBe(savedUser);
-    expect(rows.updateUserPrimarySignerProfileRow).toHaveBeenCalledWith(
-      USER_ID,
-      bunkerProfile
-    );
-
-    const missingCode = { code: "P2022" };
-    rows.updateUserPrimarySignerProfileRow.mockRejectedValueOnce(missingCode);
-    rows.findUserByIdRow.mockResolvedValueOnce(savedUser);
-    await expect(
-      updateUserPrimarySignerProfile(USER_ID, bunkerProfile)
-    ).resolves.toBe(savedUser);
-
-    rows.updateUserPrimarySignerProfileRow.mockRejectedValueOnce(missingCode);
-    rows.findUserByIdRow.mockResolvedValueOnce(null);
-    await expect(
-      updateUserPrimarySignerProfile(USER_ID, bunkerProfile)
-    ).rejects.toBe(missingCode);
-
-    const missingColumn = new Error("primarySignerProfile does not exist");
-    rows.updateUserPrimarySignerProfileRow.mockRejectedValueOnce(missingColumn);
-    rows.findUserByIdRow.mockResolvedValueOnce(savedUser);
-    await expect(
-      updateUserPrimarySignerProfile(USER_ID, bunkerProfile)
-    ).resolves.toBe(savedUser);
-
-    rows.updateUserPrimarySignerProfileRow.mockRejectedValueOnce(missingCode);
-    rows.findUserByIdRow.mockRejectedValueOnce(new Error("lookup failed"));
-    await expect(
-      updateUserPrimarySignerProfile(USER_ID, bunkerProfile)
-    ).rejects.toThrow("lookup failed");
-
-    const timeout = new Error("timeout");
-    rows.updateUserPrimarySignerProfileRow.mockRejectedValueOnce(timeout);
-    await expect(
-      updateUserPrimarySignerProfile(USER_ID, bunkerProfile)
-    ).rejects.toBe(timeout);
-
-    rows.clearUserPrimarySignerProfileRow.mockResolvedValueOnce(savedUser);
-    await expect(clearUserPrimarySignerProfile(USER_ID)).resolves.toBe(
-      savedUser
-    );
-    expect(rows.clearUserPrimarySignerProfileRow).toHaveBeenCalledWith(USER_ID);
-
-    rows.clearUserPrimarySignerProfileRow.mockRejectedValueOnce(missingCode);
-    rows.findUserByIdRow.mockResolvedValueOnce(savedUser);
-    await expect(clearUserPrimarySignerProfile(USER_ID)).resolves.toBe(
-      savedUser
-    );
-
-    rows.clearUserPrimarySignerProfileRow.mockRejectedValueOnce(missingCode);
-    rows.findUserByIdRow.mockResolvedValueOnce(null);
-    await expect(clearUserPrimarySignerProfile(USER_ID)).rejects.toBe(
-      missingCode
-    );
-
-    rows.clearUserPrimarySignerProfileRow.mockRejectedValueOnce(missingColumn);
-    rows.findUserByIdRow.mockResolvedValueOnce(savedUser);
-    await expect(clearUserPrimarySignerProfile(USER_ID)).resolves.toBe(
-      savedUser
-    );
-
-    rows.clearUserPrimarySignerProfileRow.mockRejectedValueOnce(missingCode);
-    rows.findUserByIdRow.mockRejectedValueOnce(new Error("lookup failed"));
-    await expect(clearUserPrimarySignerProfile(USER_ID)).rejects.toThrow(
-      "lookup failed"
-    );
-
-    rows.clearUserPrimarySignerProfileRow.mockRejectedValueOnce(timeout);
-    await expect(clearUserPrimarySignerProfile(USER_ID)).rejects.toBe(timeout);
-  });
-
   it("reads and updates the date format", async () => {
     rows.findUserDateFormatRow.mockResolvedValueOnce(null);
     await expect(getUserDateFormat(USER_ID)).resolves.toBe("ddmmyyyy");
@@ -902,7 +755,6 @@ describe("user settings preferences", () => {
     const fallbackUser = {
       ...fallbackRow,
       runwaySettings: null,
-      primarySignerProfile: null,
       pushNotifyRunwayLow: false,
       pushNotifyIncludePreview: true,
       runwayNotifyBelowDays: null,
@@ -990,7 +842,6 @@ describe("user settings preferences", () => {
     await expect(updateScheduleOverviewTarget(USER_ID, 2)).resolves.toEqual({
       ...fallbackRow,
       runwaySettings: null,
-      primarySignerProfile: null,
       pushNotifyRunwayLow: false,
       pushNotifyIncludePreview: true,
       runwayNotifyBelowDays: null,

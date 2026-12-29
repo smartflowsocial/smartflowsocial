@@ -115,7 +115,6 @@ export const action = withCSRFProtection(
         path: request.url,
         method: request.method,
         action: formData.get("_action"),
-        formDataEntries: Object.fromEntries(formData.entries()),
       });
 
       return handleActionError(error);

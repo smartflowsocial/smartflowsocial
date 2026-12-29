@@ -1,5 +1,4 @@
 // @ts-nocheck -- mocked collaborators are narrower than the production types.
-import { Prisma } from "@prisma/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 interface UpdateArgs {
@@ -22,7 +21,6 @@ vi.mock("~/lib/prisma.server", () => ({
 
 import {
   applyLocaleDefaultsOnceRow,
-  clearUserPrimarySignerProfileRow,
   findEngagementLastCheckedAtRow,
   findGiveawayBlacklistRow,
   findLocaleDefaultsAppliedAtRow,
@@ -40,7 +38,6 @@ import {
   findUserMirrorUploadUrlsRow,
   findUserMutedListRow,
   findUserPreferredNostrClientRow,
-  findUserPrimarySignerProfileRow,
   findUserPushNotificationPreferencesRow,
   findUserRelaysRow,
   findUserRunwaySettingsRow,
@@ -62,7 +59,6 @@ import {
   updateUserMirrorUploadUrlsRow,
   updateUserMutedListRow,
   updateUserPreferredNostrClientRow,
-  updateUserPrimarySignerProfileRow,
   updateUserPushNotificationPreferencesRow,
   updateUserRelayPublishingPreferencesRow,
   updateUserRelaysRow,
@@ -158,8 +154,6 @@ describe("user settings rows", () => {
     });
     await findUserForRunwayFallbackRow("user-1");
     await findUserByIdRow("user-1");
-    await findUserPrimarySignerProfileRow("user-1");
-    await updateUserPrimarySignerProfileRow("user-1", { kind: "nip07" });
 
     const selects = db.findUnique.mock.calls.map((call) => call[0].select);
     expect(selects.some((select) => select.timezone === true)).toBe(true);
@@ -205,10 +199,5 @@ describe("user settings rows", () => {
       pushNotifyIncludePreview: false,
       runwayNotifyBelowDays: null,
     });
-  });
-
-  it("clears the primary signer profile", async () => {
-    await clearUserPrimarySignerProfileRow("user-1");
-    expect(lastUpdate().data.primarySignerProfile).toBe(Prisma.JsonNull);
   });
 });
