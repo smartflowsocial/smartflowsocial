@@ -648,6 +648,31 @@ describe("blossom v2 tokens", () => {
     ).toHaveBeenCalledTimes(1);
   });
 
+  it("does not commit gateway metadata pointing to another origin", async () => {
+    const result = await commitBlossomBatch("batch-1", [
+      {
+        jti: "blocked",
+        pubkey: "ab",
+        sha256: SHA,
+        size: 10,
+        url: `https://elsewhere.invalid/${SHA}.jpg`,
+      },
+    ]);
+    expect(result).toEqual({
+      processed: 0,
+      duplicate: 0,
+      failed: 1,
+      statuses: [
+        {
+          jti: "blocked",
+          status: "failed",
+          reason: "invalid_media_destination",
+        },
+      ],
+    });
+    expect(blossomRepo.commitBlossomBatch).not.toHaveBeenCalled();
+  });
+
   it("delegates commit, expiry, drift, and usage to the repository", async () => {
     const items = [
       {

@@ -8,7 +8,10 @@ import { RouterContextProvider } from "react-router";
 import { describe, expect, it } from "vitest";
 
 import { createUserSession } from "~/features/auth/session.server";
-import { removeHostedMediaFromLibrary } from "~/features/upload/services/media.server";
+import {
+  listMediaForUser,
+  removeHostedMediaFromLibrary,
+} from "~/features/upload/services/media.server";
 import { env } from "~/lib/env.server";
 import { prisma } from "~/lib/prisma.server";
 import { explicitTestDatabaseUrl } from "~/lib/test-database-target";
@@ -88,6 +91,26 @@ describe.runIf(
     const safeUrl = `https://media.example.test/library/${sha256}.png`;
     const route = new URL("https://app.example.test");
     try {
+      await prisma.media.createMany({
+        data: [
+          { userId: owner.id, provider: "BLOSSOM_SFS", url: safeUrl, sha256 },
+          {
+            userId: owner.id,
+            provider: "BLOSSOM_SFS",
+            url: `https://other.invalid/${sha256}.png`,
+            sha256,
+          },
+          { userId: other.id, provider: "BLOSSOM_SFS", url: safeUrl, sha256 },
+        ],
+      });
+      const library = await listMediaForUser(owner.id, {
+        skip: 0,
+        take: 10,
+        provider: "BLOSSOM_SFS",
+      });
+      expect(
+        library.map((entry) => ({ userId: entry.userId, url: entry.url }))
+      ).toEqual([{ userId: owner.id, url: safeUrl }]);
       const asset = await prisma.mediaAsset.create({
         data: {
           userId: owner.id,
