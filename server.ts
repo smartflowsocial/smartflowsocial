@@ -23,10 +23,6 @@ import { logInfo, logWarning } from "./app/lib/error-logger.server";
 import { metricsDenialStatus } from "./app/lib/metrics/access.server";
 import { updateRelayMetrics } from "./app/lib/metrics/relay-metrics.server";
 import {
-  prismaMigrateDeployCommand,
-  reportableMigrationStderr,
-} from "./app/lib/prisma-migrate-cli";
-import {
   apiLimiter,
   strictLimiter,
   authLimiter,
@@ -404,42 +400,10 @@ async function run() {
   const port = parseInt(env.PORT ?? "3000", 10);
   const host = env.HOST ?? "0.0.0.0"; // Listen on all interfaces for Docker
 
-  // Run database migrations on startup. Plan rows come from migrations.
-  async function initializeDatabase() {
+  // The deploy command owns migrations so that a rolling replacement can
+  // finish draining older processes before applying an incompatible change.
+  async function checkPlanCatalog() {
     try {
-      const { exec } = await import("node:child_process");
-      const { promisify } = await import("node:util");
-      const execAsync = promisify(exec);
-      logInfo("Running database migrations...");
-      try {
-        const { stdout, stderr } = await execAsync(
-          prismaMigrateDeployCommand(),
-          {
-            env: {
-              ...process.env,
-              PRISMA_HIDE_UPDATE_MESSAGE: "1",
-            },
-          }
-        );
-        if (stdout) {
-          logInfo("Database migrations output", { stdout });
-        }
-        const reportableStderr = reportableMigrationStderr(stderr);
-        if (reportableStderr) {
-          logWarning("Database migrations stderr output", {
-            stderr: reportableStderr,
-          });
-        }
-        logInfo("Migrations applied successfully");
-      } catch (migrationErr) {
-        logWarning("Migration failed (may already be applied)", {
-          error:
-            migrationErr instanceof Error
-              ? migrationErr.message
-              : String(migrationErr),
-        });
-      }
-
       const { prisma } = await import("./app/lib/prisma.server");
       const existingPlans = await prisma.plan.count();
       const legacyPlans = await prisma.plan.count({
@@ -447,7 +411,7 @@ async function run() {
       });
       if (existingPlans === 0) {
         logWarning(
-          "No plan rows after migrations. Refusing to insert legacy plan ids."
+          "No plan rows found. Verify that database migrations have been applied."
         );
       } else if (legacyPlans > 0) {
         logWarning("Legacy plan ids are still present", {
@@ -458,7 +422,7 @@ async function run() {
         logInfo("Plan catalog present", { existingPlans });
       }
     } catch (err) {
-      logWarning("Failed to initialize database (non-fatal)", {
+      logWarning("Failed to check the plan catalog", {
         error: err instanceof Error ? err.message : String(err),
       });
     }
@@ -476,8 +440,7 @@ async function run() {
     });
   }
 
-  // Initialize database migrations before starting the server
-  void initializeDatabase();
+  void checkPlanCatalog();
 
   app.listen(port, host, () => {
     logInfo("App ready", { host, port });
