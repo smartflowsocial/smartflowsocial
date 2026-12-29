@@ -169,6 +169,7 @@ describe("Queue Worker Edge Cases", () => {
         id: TEST_POST_ID,
         currentState: "SCHEDULED",
         nostrEventId: null,
+        user: { npub: TEST_SIGNED_EVENT.pubkey },
       });
 
       // updatePostStatus was removed - state transitions now use PostStateMachine
@@ -198,6 +199,7 @@ describe("Queue Worker Edge Cases", () => {
         id: TEST_POST_ID,
         currentState: "SCHEDULED",
         nostrEventId: null,
+        user: { npub: TEST_SIGNED_EVENT.pubkey },
       });
 
       // updatePostStatus was removed - state transitions now use PostStateMachine
@@ -225,6 +227,7 @@ describe("Queue Worker Edge Cases", () => {
         id: TEST_POST_ID,
         currentState: "SCHEDULED",
         nostrEventId: null,
+        user: { npub: TEST_SIGNED_EVENT.pubkey },
       });
 
       // Relay resolution uses prisma.user.findUnique (getRelayIntentFromDb), not getUserById
@@ -262,6 +265,7 @@ describe("Queue Worker Edge Cases", () => {
         id: TEST_POST_ID,
         currentState: "SCHEDULED",
         nostrEventId: null,
+        user: { npub: TEST_SIGNED_EVENT.pubkey },
       });
 
       (prisma.user.findUnique as ReturnType<typeof vi.fn>).mockResolvedValue({
@@ -327,6 +331,7 @@ describe("Queue Worker Edge Cases", () => {
           id: TEST_POST_ID,
           currentState: "SCHEDULED",
           nostrEventId: null,
+          user: { npub: TEST_SIGNED_EVENT.pubkey },
         })
         .mockResolvedValueOnce({
           id: TEST_POST_ID,
@@ -369,6 +374,7 @@ describe("Queue Worker Edge Cases", () => {
             id: TEST_POST_ID,
             currentState: state,
             nostrEventId: null,
+            user: { npub: TEST_SIGNED_EVENT.pubkey },
             scheduledAtUtc: null,
             scheduledFor: null,
             publishAttemptId: null,
@@ -524,6 +530,7 @@ describe("Queue Worker Edge Cases", () => {
         id: "post-123",
         currentState: "SCHEDULED",
         nostrEventId: null,
+        user: { npub: TEST_SIGNED_EVENT.pubkey },
       });
 
       // The worker will fail when trying to publish without signedEvent (undefined in JSON.stringify)

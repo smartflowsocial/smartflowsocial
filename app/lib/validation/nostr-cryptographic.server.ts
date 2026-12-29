@@ -47,10 +47,7 @@ export function validateSignedEventCryptographically(
     parsedEvent = signedEventSchema.parse(event);
   } catch (error) {
     if (error instanceof Error) {
-      logError(error, {
-        message: "Invalid SignedEvent structure",
-        context: { event: JSON.stringify(event) },
-      });
+      logError(error, { message: "Invalid SignedEvent structure" });
     }
     throw new ValidationError("Invalid SignedEvent structure", {
       error: error instanceof Error ? error.message : String(error),

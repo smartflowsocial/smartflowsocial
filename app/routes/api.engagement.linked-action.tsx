@@ -2,6 +2,7 @@ import type { ActionFunctionArgs } from "react-router";
 
 import { requireUserId } from "~/features/auth/auth.server";
 import { upsertLinkedActionForEngagementItem } from "~/features/engagement/repositories/engagement-item-state.server";
+import { withCSRFProtection } from "~/lib/csrf.server";
 import { jsonResponse } from "~/lib/http/json-response";
 
 function parseBody(value: unknown): {
@@ -64,37 +65,39 @@ function parseBody(value: unknown): {
   };
 }
 
-export async function action({ request }: ActionFunctionArgs) {
-  if (request.method !== "POST") {
-    return jsonResponse(
-      { success: false, error: "Method not allowed" },
-      { status: 405 }
-    );
-  }
-  try {
-    const userId = await requireUserId(request);
-    const body = parseBody(await request.json());
-    if (!body) {
+export const action = withCSRFProtection(
+  async ({ request }: ActionFunctionArgs) => {
+    if (request.method !== "POST") {
       return jsonResponse(
-        { success: false, error: "eventId and kind are required" },
-        { status: 400 }
+        { success: false, error: "Method not allowed" },
+        { status: 405 }
       );
     }
-    await upsertLinkedActionForEngagementItem({
-      userId,
-      eventId: body.eventId,
-      kind: body.kind,
-      state: body.state,
-      postId: body.postId,
-      draftId: body.draftId,
-      queueTypeId: body.queueTypeId,
-      label: body.label,
-      scheduledFor: body.scheduledFor ? new Date(body.scheduledFor) : null,
-    });
-    return jsonResponse({ success: true });
-  } catch (error) {
-    if (error instanceof Response) return error;
-    const { handleActionError } = await import("~/lib/error-handler.server");
-    return handleActionError(error);
+    try {
+      const userId = await requireUserId(request);
+      const body = parseBody(await request.json());
+      if (!body) {
+        return jsonResponse(
+          { success: false, error: "eventId and kind are required" },
+          { status: 400 }
+        );
+      }
+      await upsertLinkedActionForEngagementItem({
+        userId,
+        eventId: body.eventId,
+        kind: body.kind,
+        state: body.state,
+        postId: body.postId,
+        draftId: body.draftId,
+        queueTypeId: body.queueTypeId,
+        label: body.label,
+        scheduledFor: body.scheduledFor ? new Date(body.scheduledFor) : null,
+      });
+      return jsonResponse({ success: true });
+    } catch (error) {
+      if (error instanceof Response) return error;
+      const { handleActionError } = await import("~/lib/error-handler.server");
+      return handleActionError(error);
+    }
   }
-}
+);

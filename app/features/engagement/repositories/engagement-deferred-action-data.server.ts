@@ -32,7 +32,7 @@ export async function createDeferredActionPost(params: {
         : "REPOST";
   return db.post.create({
     data: {
-      userId,
+      user: { connect: { id: userId } },
       content,
       caption: content || null,
       fileUrl: [],
@@ -40,7 +40,9 @@ export async function createDeferredActionPost(params: {
       scheduledAtUtc: scheduledAt,
       postKind,
       replyToEventId: actionType === "reply" ? eventId : null,
-      queueTypeId,
+      ...(queueTypeId
+        ? { queueType: { connect: { id: queueTypeId, userId } } }
+        : {}),
     },
     select: { id: true, queueTypeId: true },
   });
