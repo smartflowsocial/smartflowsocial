@@ -70,3 +70,13 @@ it("keeps desktop reports out of the durable mobile sample", async () => {
   vi.mocked(recordMobileVital).mockRejectedValueOnce(new Error("unavailable"));
   expect((await send(report)).status).toBe(204);
 });
+
+it("validates and limits the public telemetry payload", async () => {
+  expect(
+    (await send({ name: "CLS", value: 0.1, rating: "good" }, null)).status
+  ).toBe(200);
+  expect((await send({ name: "unregistered", value: 5 })).status).toBe(400);
+  expect(
+    (await send({ name: "LCP", value: 1, path: "/".repeat(2200) })).status
+  ).toBe(413);
+});

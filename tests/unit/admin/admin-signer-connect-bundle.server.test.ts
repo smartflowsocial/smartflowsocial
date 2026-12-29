@@ -1,13 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const prismaMock = vi.hoisted(() => ({
-  $queryRaw: vi.fn(),
   signerReconnectEvent: {
     findMany: vi.fn(),
     groupBy: vi.fn(),
-  },
-  user: {
-    count: vi.fn(),
   },
 }));
 
@@ -24,23 +20,16 @@ const BOUNDS = {
 
 describe("getSignerConnectHealthBundle", () => {
   beforeEach(() => {
-    prismaMock.$queryRaw.mockReset();
     prismaMock.signerReconnectEvent.findMany.mockReset();
     prismaMock.signerReconnectEvent.groupBy.mockReset();
-    prismaMock.user.count.mockReset();
-    prismaMock.$queryRaw.mockResolvedValue([]);
     prismaMock.signerReconnectEvent.findMany.mockResolvedValue([]);
     prismaMock.signerReconnectEvent.groupBy.mockResolvedValue([]);
-    prismaMock.user.count.mockResolvedValue(0);
   });
 
   it("returns an empty reconnect sample", async () => {
     const bundle = await getSignerConnectHealthBundle(BOUNDS);
 
     expect(bundle).toEqual({
-      enabledUsers: 0,
-      usersWithNip46Profile: 0,
-      usersExtensionOrUnset: 0,
       reconnectAttemptsInRange: 0,
       reconnectFailuresInRange: 0,
       reconnectFailureRatePct: null,
@@ -51,10 +40,6 @@ describe("getSignerConnectHealthBundle", () => {
         note: "No samples in this range.",
       },
     });
-    expect(prismaMock.user.count).toHaveBeenCalledWith({
-      where: { isEnabled: true },
-    });
-    expect(prismaMock.$queryRaw).toHaveBeenCalled();
     expect(prismaMock.signerReconnectEvent.groupBy).toHaveBeenCalledTimes(2);
     expect(prismaMock.signerReconnectEvent.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -64,9 +49,7 @@ describe("getSignerConnectHealthBundle", () => {
     );
   });
 
-  it("rolls up a confident sample and clamps nip46 counts above enabled users", async () => {
-    prismaMock.user.count.mockResolvedValue(2);
-    prismaMock.$queryRaw.mockResolvedValue([{ c: 5n }]);
+  it("rolls up a confident sample with failure buckets", async () => {
     prismaMock.signerReconnectEvent.groupBy.mockImplementation(
       (args: { by: string[] }) => {
         if (args.by.includes("success")) {
@@ -89,8 +72,6 @@ describe("getSignerConnectHealthBundle", () => {
 
     const bundle = await getSignerConnectHealthBundle(BOUNDS);
 
-    expect(bundle.usersWithNip46Profile).toBe(5);
-    expect(bundle.usersExtensionOrUnset).toBe(0);
     expect(bundle.reconnectAttemptsInRange).toBe(25);
     expect(bundle.reconnectFailuresInRange).toBe(5);
     expect(bundle.reconnectFailureRatePct).toBe(20);
@@ -103,7 +84,6 @@ describe("getSignerConnectHealthBundle", () => {
   });
 
   it("treats a tiny all-failure sample as insufficient and drops null buckets", async () => {
-    prismaMock.user.count.mockResolvedValue(10);
     prismaMock.signerReconnectEvent.groupBy.mockImplementation(
       (args: { by: string[] }) => {
         if (args.by.includes("success")) {
@@ -115,7 +95,6 @@ describe("getSignerConnectHealthBundle", () => {
 
     const bundle = await getSignerConnectHealthBundle(BOUNDS);
 
-    expect(bundle.usersExtensionOrUnset).toBe(10);
     expect(bundle.reconnectAttemptsInRange).toBe(3);
     expect(bundle.reconnectFailuresInRange).toBe(3);
     expect(bundle.reconnectFailureRatePct).toBe(100);
@@ -145,6 +124,5 @@ describe("getSignerConnectHealthBundle", () => {
       confidence: "directional",
       note: "Low sample  -  trend direction only.",
     });
-    expect(prismaMock.$queryRaw).toHaveBeenCalled();
   });
 });

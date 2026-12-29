@@ -152,7 +152,10 @@ describe.skipIf(SHOULD_SKIP)("internal publisher application paths", () => {
   async function publishApi(event: unknown) {
     const request = new Request("http://127.0.0.1:3000/api/publish", {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: {
+        "content-type": "application/json",
+        Origin: "http://127.0.0.1:3000",
+      },
       body: JSON.stringify({ event, relays: ["wss://ignored.example"] }),
     });
     return action({

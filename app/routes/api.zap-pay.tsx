@@ -1,13 +1,16 @@
 import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
 
 import { getUserId } from "~/features/auth/auth.server";
+import { withCSRFProtection } from "~/lib/csrf.server";
 import { jsonResponse } from "~/lib/http/json-response";
 
 export function loader(_args: LoaderFunctionArgs) {
   return jsonResponse({ error: "Use POST" }, { status: 405 });
 }
 
-export async function action({ request }: ActionFunctionArgs) {
+export const action = withCSRFProtection(handleAction);
+
+async function handleAction({ request }: ActionFunctionArgs) {
   if (request.method !== "POST") {
     return jsonResponse({ error: "Method not allowed" }, { status: 405 });
   }

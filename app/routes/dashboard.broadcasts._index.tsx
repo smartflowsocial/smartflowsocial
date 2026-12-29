@@ -40,6 +40,7 @@ import {
 import { requireAnySubscription } from "~/features/payments";
 import { PublishingPageHeader } from "~/features/posts/ui";
 import { appUrlFromRequest } from "~/lib/app-url";
+import { withCSRFProtection } from "~/lib/csrf.server";
 import {
   DeferredRouteLoaderProvider,
   useDeferredRouteLoaderData,
@@ -141,7 +142,9 @@ export async function loader({ request }: LoaderFunctionArgs) {
   };
 }
 
-export async function action({ request }: ActionFunctionArgs) {
+export const action = withCSRFProtection(handleAction);
+
+async function handleAction({ request }: ActionFunctionArgs) {
   const userId = await requireUserId(request);
   await requireAnySubscription(userId);
 

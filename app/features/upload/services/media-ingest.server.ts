@@ -1,11 +1,13 @@
 import { randomUUID } from "node:crypto";
 
 import { loadUploadProviderSettings } from "~/features/user";
+import { ValidationError } from "~/lib/errors";
 
 import {
   createMediaAsset,
   createMediaVariant,
   findMediaAssetByUserAndSha256,
+  findMediaByUserAndUrl,
   findMediaVariantByAssetKindProviderUrl,
   updateMediaAssetStatus,
 } from "../repositories/media-data.server";
@@ -13,10 +15,11 @@ import {
   createMediaUploadIntent,
   findMediaUploadIntentByIntentId,
 } from "../repositories/media-intent-data.server";
+import { ownedS3MediaUrl } from "../s3.server";
 
 import { evaluateMediaPolicy } from "./media-policy.server";
 import { enqueueMediaProcessing } from "./media-processing.server";
-import { createMediaIfMissing } from "./media.server";
+import { blossomMediaUrl } from "./media-url.server";
 
 type UploadProviderName =
   | "S3"
@@ -137,35 +140,66 @@ export async function createMediaIngestIntent(
 export async function commitMediaIngest(
   userId: string,
   items: MediaCommitItem[],
-  options?: { intentId?: string }
+  options: { intentId: string }
 ): Promise<MediaCommitResponse> {
   const committed: MediaCommitResponse["committed"] = [];
-  if (options?.intentId) {
-    const intent = await findMediaUploadIntentByIntentId(options.intentId);
-    if (intent?.userId !== userId) {
-      throw new Error("invalid_media_intent");
-    }
-    if (intent.expiresAt.getTime() < Date.now()) {
-      throw new Error("media_intent_expired");
-    }
-    const providerMismatch = items.some(
-      (item) => item.provider !== intent.provider
-    );
-    if (providerMismatch) {
-      throw new Error("MEDIA_PROVIDER_MISMATCH");
-    }
+  const intent = await findMediaUploadIntentByIntentId(options.intentId);
+  if (intent?.userId !== userId) throw new Error("invalid_media_intent");
+  if (intent.expiresAt.getTime() <= Date.now()) {
+    throw new Error("media_intent_expired");
+  }
+  if (
+    items.length > intent.fileCount ||
+    items.some((item) => item.provider !== intent.provider)
+  ) {
+    throw new Error("MEDIA_PROVIDER_MISMATCH");
   }
 
-  for (const item of items) {
-    const mediaResult = await createMediaIfMissing({
-      userId,
-      url: item.url,
-      sha256: item.sha256 ?? null,
-      size: item.size,
-      mimeType: item.mimeType,
-      provider: item.provider,
-    });
+  const settings = await loadUploadProviderSettings(userId);
+  if (settings.provider !== intent.provider) {
+    throw new Error("MEDIA_PROVIDER_MISMATCH");
+  }
 
+  // Verify the whole request before storing assets or scheduling processing.
+  const authorized = [];
+  for (const item of items) {
+    const sha256 = item.sha256 ?? null;
+    const target =
+      item.provider === "S3"
+        ? ownedS3MediaUrl(item.url, userId)
+        : blossomMediaUrl(item.url, sha256, item.provider, settings);
+    if (!target) throw new ValidationError("Invalid media destination");
+
+    // Blossom metadata comes from the authenticated gateway or a previously
+    // validated compatibility callback for this user, never the commit request.
+    const existing = await findMediaByUserAndUrl(userId, target.href);
+    const metadata =
+      existing?.provider === item.provider &&
+      (item.provider === "S3" || existing.sha256 === sha256)
+        ? existing
+        : null;
+    if (
+      !metadata?.size ||
+      !metadata.mimeType ||
+      !evaluateMediaPolicy({
+        mimeType: metadata.mimeType,
+        sizeBytes: metadata.size,
+      }).allowed
+    ) {
+      throw new ValidationError("No matching verified media upload");
+    }
+
+    authorized.push({
+      ...item,
+      url: target.href,
+      size: metadata.size,
+      mimeType: metadata.mimeType,
+      sha256: item.provider === "S3" ? undefined : (sha256 ?? undefined),
+      mediaId: metadata.id,
+    });
+  }
+
+  for (const item of authorized) {
     const existingAsset = item.sha256
       ? await findMediaAssetByUserAndSha256(userId, item.sha256)
       : null;
@@ -205,7 +239,7 @@ export async function commitMediaIngest(
     enqueueMediaProcessing(asset.id);
 
     committed.push({
-      mediaId: mediaResult.id,
+      mediaId: item.mediaId,
       assetId: asset.id,
       status: "processing",
       fileName: item.fileName,

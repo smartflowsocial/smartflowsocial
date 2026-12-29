@@ -50,8 +50,6 @@ model User {
   localeDefaultsAppliedAt    DateTime?
   // Runway KPI: which queues count and mode (last-post vs first-queue-empty)
   runwaySettings             Json?
-  // Account-level preferred NIP-46 signer profile (non-secret metadata only)
-  primarySignerProfile       Json?
   // When the user last opened the Engagement Feed (for time-based "unread")
   engagementLastCheckedAt    DateTime?
   /// Default zap amount (sats) for engagement surfaces; null = use app default (21)

@@ -261,14 +261,13 @@ function AdminUsersPageLoaded({
                 <th className="p-2 text-right">Scheduled</th>
                 <th className="p-2 text-right">Media</th>
                 <th className="p-2 text-right">Refs</th>
-                <th className="p-2 text-left">Signer</th>
                 <th className="p-2 text-right">Sess 30d</th>
                 <th className="p-2 text-right">Reconn fail</th>
               </tr>
             </AdminDataTableHead>
             <tbody>
               {visibleUsers.length === 0 ? (
-                <AdminDataTableEmpty colSpan={13}>
+                <AdminDataTableEmpty colSpan={12}>
                   No users match this view.
                 </AdminDataTableEmpty>
               ) : (
@@ -342,11 +341,6 @@ function AdminUsersPageLoaded({
                           (in)
                         </span>
                       ) : null}
-                    </td>
-                    <td className="text-text-secondary p-2 text-xs">
-                      {u.signerModality === "nip46"
-                        ? "Remote (NIP-46)"
-                        : "Ext / unset"}
                     </td>
                     <td className="p-2 text-right tabular-nums">
                       {u.sessionsIn30d}
@@ -463,16 +457,6 @@ function AdminUsersPageLoaded({
                         7d publishes
                       </dt>
                       <dd>{sheetUser.recent7dPublishes}</dd>
-                    </div>
-                    <div>
-                      <dt className="text-text-secondary text-xs">
-                        Signer modality
-                      </dt>
-                      <dd>
-                        {sheetUser.signerModality === "nip46"
-                          ? "NIP-46 profile saved"
-                          : "Extension or unset"}
-                      </dd>
                     </div>
                     <div>
                       <dt className="text-text-secondary text-xs">

@@ -14,6 +14,7 @@ import {
 } from "~/features/payments";
 import { getEffectiveGiveawayPlanLimits } from "~/features/payments/entitlements/deployment-mode.server";
 import { getUserPlanType } from "~/features/payments/types";
+import { withCSRFProtection } from "~/lib/csrf.server";
 import { featureFlags } from "~/lib/feature-flags.server";
 
 export async function loader({ request }: LoaderFunctionArgs) {
@@ -42,7 +43,9 @@ export async function loader({ request }: LoaderFunctionArgs) {
   };
 }
 
-export async function action({ request }: ActionFunctionArgs) {
+export const action = withCSRFProtection(handleAction);
+
+async function handleAction({ request }: ActionFunctionArgs) {
   if (!featureFlags.contestsV1Enabled) {
     throw new Response("Not found", { status: 404 });
   }

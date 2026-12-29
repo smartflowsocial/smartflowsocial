@@ -11,7 +11,7 @@ import { RateLimiterRedis } from "rate-limiter-flexible";
 
 import { redis } from "~/infra/queue/queue-client.server";
 import { env } from "~/lib/env.server";
-import { logError, logWarning } from "~/lib/error-logger.server";
+import { logError } from "~/lib/error-logger.server";
 
 /**
  * Check if we're in a test environment
@@ -344,17 +344,14 @@ export async function checkUserPostCreationLimit(
     };
   }
 
+  const unavailable = {
+    allowed: false,
+    remaining: 0,
+    resetTime: Date.now() + 60_000,
+    error: "Post creation is temporarily unavailable. Please try again.",
+  };
   if (!isRedisAvailable()) {
-    // If Redis is not available, allow the request but log a warning
-    // In production, you might want to be more strict here
-    logWarning(
-      "Redis not available for post creation rate limiting, allowing request"
-    );
-    return {
-      allowed: true,
-      remaining: maxPosts,
-      resetTime: Date.now() + windowMinutes * 60 * 1000,
-    };
+    return unavailable;
   }
 
   try {
@@ -422,7 +419,7 @@ export async function checkUserPostCreationLimit(
       };
     }
 
-    // Unexpected error - log and allow the request (fail open)
+    // Unexpected errors cannot authorize another bulk operation.
     logError(error instanceof Error ? error : new Error(String(error)), {
       message: "Error checking post creation limit",
       userId,
@@ -430,11 +427,7 @@ export async function checkUserPostCreationLimit(
       windowMinutes,
       maxPosts,
     });
-    return {
-      allowed: true,
-      remaining: maxPosts,
-      resetTime: Date.now() + windowMinutes * 60 * 1000,
-    };
+    return unavailable;
   }
 }
 
@@ -452,11 +445,12 @@ export async function checkProductFeedbackRateLimit(userId: string): Promise<{
     return { allowed: true };
   }
 
+  const unavailable = {
+    allowed: false,
+    error: "Feedback submission is temporarily unavailable. Please try again.",
+  };
   if (!isRedisAvailable()) {
-    logWarning(
-      "Redis not available for product feedback rate limit, allowing request"
-    );
-    return { allowed: true };
+    return unavailable;
   }
 
   try {
@@ -482,6 +476,6 @@ export async function checkProductFeedbackRateLimit(userId: string): Promise<{
       message: "Product feedback rate limit check failed",
       userId,
     });
-    return { allowed: true };
+    return unavailable;
   }
 }

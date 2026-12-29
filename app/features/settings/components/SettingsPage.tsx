@@ -12,7 +12,6 @@ import { RegionalDisplaySettings } from "~/components/settings/RegionalDisplaySe
 import { RelaysSettings } from "~/components/settings/RelaysSettings";
 import { ThemePreferenceSettings } from "~/components/settings/ThemePreferenceSettings";
 import { RemoteSignerSettings } from "~/features/auth/components/RemoteSignerSettings";
-import type { PrimarySignerProfile } from "~/features/auth/signer";
 import {
   MutedListSettings,
   ReplyTemplatesSettings,
@@ -62,7 +61,6 @@ import {
   parseHashTagPresets,
   parseManagedRelays,
   parseMutedList,
-  parsePrimarySignerProfile,
   parseProfileRelayEntries,
   parseGlobalScheduleIntervalHours,
   parseQueueTypes,
@@ -89,7 +87,6 @@ function renderSettingsPanel(
     pushNotifyRunwayLow: unknown;
     pushNotifyIncludePreview: unknown;
     runwayNotifyBelowDays: unknown;
-    primarySignerProfile: PrimarySignerProfile | null;
     queueTypes: QueueTypeSettings[];
     globalScheduleIntervalHours: number[];
     hashTagPresets: HashTagPreset[];
@@ -149,7 +146,6 @@ function renderSettingsPanel(
     pushNotifyRunwayLow,
     pushNotifyIncludePreview,
     runwayNotifyBelowDays,
-    primarySignerProfile,
     queueTypes,
     globalScheduleIntervalHours,
     hashTagPresets,
@@ -379,7 +375,7 @@ function renderSettingsPanel(
     case "signers":
       return (
         <div className="flex min-w-0 flex-col gap-6">
-          <RemoteSignerSettings primarySignerProfile={primarySignerProfile} />
+          <RemoteSignerSettings />
         </div>
       );
     case "billing":
@@ -468,7 +464,6 @@ export default function SettingsPage() {
     preferredNostrClient?: unknown;
     customNostrClientBaseUrl?: unknown;
     themePreference?: unknown;
-    primarySignerProfile?: unknown;
     blastrRelayEnabled?: unknown;
     canToggleBlastr?: unknown;
     blastrPolicy?: unknown;
@@ -528,7 +523,6 @@ export default function SettingsPage() {
     preferredNostrClient: preferredNostrClientRaw,
     customNostrClientBaseUrl: customNostrClientBaseUrlRaw,
     themePreference: themePreferenceRaw,
-    primarySignerProfile: primarySignerProfileRaw,
     blastrRelayEnabled,
     canToggleBlastr,
     blastrPolicy: blastrPolicyRaw,
@@ -665,10 +659,6 @@ export default function SettingsPage() {
   const nwcLastUsedValue = toIsoStringOrNull(nwcLastUsed);
   const filterMutedValue = asBoolean(filterMuted);
   const hidePostsFromLowTrustUsersValue = asBoolean(hidePostsFromLowTrustUsers);
-  const primarySignerProfile = parsePrimarySignerProfile(
-    primarySignerProfileRaw
-  );
-
   const defaultZapAmountSats =
     typeof defaultZapAmountSatsRaw === "number" &&
     Number.isInteger(defaultZapAmountSatsRaw) &&
@@ -692,7 +682,6 @@ export default function SettingsPage() {
         pushNotifyRunwayLow,
         pushNotifyIncludePreview,
         runwayNotifyBelowDays,
-        primarySignerProfile,
         queueTypes,
         globalScheduleIntervalHours,
         hashTagPresets,

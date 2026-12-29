@@ -6,6 +6,7 @@ import { recordMobileVital } from "~/features/analytics/data/analytics-quality.s
 import { getUserId } from "~/features/auth/session.server";
 import { logInfo, logWarning } from "~/lib/error-logger.server";
 import { jsonResponse } from "~/lib/http/json-response";
+import { readBoundedResource } from "~/lib/outbound-url.server";
 import { validateOrigin } from "~/lib/security.server";
 
 const analyticsReport = z.strictObject({
@@ -43,33 +44,11 @@ async function ingestAnalyticsReport(request: Request, raw: unknown) {
   return new Response(null, { status: 204 });
 }
 
-interface WebVitalMetric {
-  name: string;
-  value: number;
-  id?: string;
-  path?: string;
-  rating?: string;
-}
-
-function toWebVitalMetric(value: unknown): WebVitalMetric | null {
-  if (!value || typeof value !== "object") return null;
-  const candidate = value as Record<string, unknown>;
-  if (
-    typeof candidate["name"] !== "string" ||
-    typeof candidate["value"] !== "number"
-  ) {
-    return null;
-  }
-
-  return {
-    name: candidate["name"],
-    value: candidate["value"],
-    id: typeof candidate["id"] === "string" ? candidate["id"] : undefined,
-    path: typeof candidate["path"] === "string" ? candidate["path"] : undefined,
-    rating:
-      typeof candidate["rating"] === "string" ? candidate["rating"] : undefined,
-  };
-}
+const webVitalReport = z.object({
+  name: z.enum(["CLS", "LCP", "INP", "FCP", "TTFB"]),
+  value: z.number().nonnegative().max(120_000),
+  rating: z.enum(["good", "needs-improvement", "poor"]).optional(),
+});
 
 export async function action({ request }: ActionFunctionArgs) {
   if (request.method !== "POST") {
@@ -77,27 +56,24 @@ export async function action({ request }: ActionFunctionArgs) {
   }
 
   try {
-    const rawBody: unknown = await request.json();
+    const body = await readBoundedResource(request, 2048);
+    if (!body)
+      return jsonResponse({ error: "Report too large" }, { status: 413 });
+    const rawBody: unknown = JSON.parse(body.toString("utf8"));
     if (rawBody && typeof rawBody === "object" && "scope" in rawBody)
       return await ingestAnalyticsReport(request, rawBody);
-    const metric = toWebVitalMetric(rawBody);
-    if (!metric) {
+    const metric = webVitalReport.safeParse(rawBody);
+    if (!metric.success) {
       return jsonResponse({ error: "Invalid metric payload" }, { status: 400 });
     }
 
-    logInfo("web-vital", {
-      metric: metric.name,
-      value: metric.value,
-      rating: metric.rating,
-      id: metric.id,
-      path: metric.path,
-      userAgent: request.headers.get("user-agent") ?? undefined,
-    });
+    const { name, value, rating } = metric.data;
+    logInfo("web-vital", { metric: name, value, rating });
 
     return jsonResponse({ ok: true });
   } catch (error) {
     logWarning("web-vital-ingest-failed", {
-      error: error instanceof Error ? error.message : String(error),
+      error: error instanceof Error ? error.name : "UnknownError",
     });
     return jsonResponse({ error: "Invalid JSON payload" }, { status: 400 });
   }

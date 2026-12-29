@@ -69,32 +69,6 @@ export const METRIC_DEFINITIONS = {
     domain: "publishing",
     rangeSemantics: "range_sensitive",
   },
-  users_nip46_profile: {
-    key: "users_nip46_profile",
-    label: "Users with remote signer profile",
-    description:
-      "Users whose stored primarySignerProfile is a valid NIP-46 config (proxy for remote signer).",
-    formula: "COUNT(User) WHERE primarySignerProfile matches nip46 shape",
-    allowedRangePresets: ALL_PRESETS,
-    supportsPriorDelta: false,
-    minSampleForRate: 1,
-    format: "count",
-    domain: "signer",
-    rangeSemantics: "range_sensitive",
-  },
-  users_extension_proxy: {
-    key: "users_extension_proxy",
-    label: "Users without NIP-46 profile (extension / other)",
-    description:
-      "Enabled users without a persisted NIP-46 primary profile (includes extension users and unset).",
-    formula: "enabled users − nip46 profile users",
-    allowedRangePresets: ALL_PRESETS,
-    supportsPriorDelta: false,
-    minSampleForRate: 1,
-    format: "count",
-    domain: "signer",
-    rangeSemantics: "range_sensitive",
-  },
   signer_reconnect_failures: {
     key: "signer_reconnect_failures",
     label: "Signer reconnect failures",

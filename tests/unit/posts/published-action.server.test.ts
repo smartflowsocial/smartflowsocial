@@ -96,6 +96,7 @@ function postRequest(fields: Record<string, string>): Request {
   }
   return new Request("https://example.test/dashboard/published", {
     method: "POST",
+    headers: { Origin: "https://example.test" },
     body: formData,
   });
 }

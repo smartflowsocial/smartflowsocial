@@ -48,9 +48,8 @@ vi.mock("~/lib/prisma.server", () => ({
   prisma: mockPrisma,
 }));
 
-// Mock dependencies (longform.server: createLongFormEvent, generateArticleIdentifier only)
+// Mock dependencies (longform.server: generateArticleIdentifier only)
 vi.mock("~/features/posts/longform.server", () => ({
-  createLongFormEvent: vi.fn(),
   generateArticleIdentifier: vi.fn((t: string) =>
     t.toLowerCase().replace(/\s+/g, "-").substring(0, 64)
   ),

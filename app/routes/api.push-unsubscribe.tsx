@@ -5,12 +5,15 @@ import {
   deletePushSubscription,
   getUserPushSubscriptions,
 } from "~/features/notifications";
+import { withCSRFProtection } from "~/lib/csrf.server";
 import { jsonResponse } from "~/lib/http/json-response";
 
 /**
  * POST /api/push-unsubscribe - Unsubscribe from push notifications
  */
-export async function action({ request }: ActionFunctionArgs) {
+export const action = withCSRFProtection(handleAction);
+
+async function handleAction({ request }: ActionFunctionArgs) {
   if (request.method !== "POST") {
     return jsonResponse({ error: "Method not allowed" }, { status: 405 });
   }

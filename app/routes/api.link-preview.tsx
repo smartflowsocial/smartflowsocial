@@ -1,5 +1,6 @@
 import type { LoaderFunctionArgs } from "react-router";
 
+import { getUserId } from "~/features/auth/session.server";
 import { ExternalServiceError, ValidationError } from "~/lib/errors";
 import { jsonResponse } from "~/lib/http/json-response";
 import {
@@ -62,8 +63,14 @@ async function fetchPreview(target: URL) {
   return parsePreview(bytes.toString("utf8"));
 }
 
-export async function loader({ url }: LoaderFunctionArgs) {
+export async function loader({ request, url }: LoaderFunctionArgs) {
   try {
+    if (!(await getUserId(request))) {
+      return jsonResponse(
+        { error: "Authentication required" },
+        { status: 401 }
+      );
+    }
     const raw = url.searchParams.get("url");
     const target = raw && URL.parse(raw);
     if (!target || !isAllowedPublicResourceUrl(target, true)) {

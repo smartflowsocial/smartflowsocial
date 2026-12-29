@@ -4,8 +4,10 @@
  * Tests that the application properly protects against CSRF attacks
  */
 
+import { RouterContextProvider } from "react-router";
 import { describe, it, expect, beforeEach, vi } from "vitest";
 
+import type * as envModule from "~/lib/env.server";
 import {
   CSRFValidationError,
   validateOrigin,
@@ -13,25 +15,29 @@ import {
 } from "~/lib/security.server";
 
 // Mock environment variables
-vi.mock("~/lib/env.server", () => ({
-  env: {
-    APP_URL: "https://example.com",
-    ALLOWED_ORIGINS: "https://app.example.com,https://admin.example.com",
-    NODE_ENV: "test",
-  },
-}));
+vi.mock("~/lib/env.server", async (original) => {
+  const { env } = await original<typeof envModule>();
+  return {
+    env: {
+      ...env,
+      APP_URL: "https://example.com",
+      ALLOWED_ORIGINS: "https://app.example.com,https://admin.example.com",
+      NODE_ENV: "test",
+    },
+  };
+});
 
 describe("CSRF Protection: Origin Validation", () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  it("should allow requests with no Origin or Referer (same-origin)", () => {
+  it("rejects mutations without Origin or Referer", () => {
     const request = new Request("https://example.com/api/posts", {
       method: "POST",
     });
 
-    expect(() => validateOrigin(request)).not.toThrow();
+    expect(() => validateOrigin(request)).toThrow("Origin or Referer required");
   });
 
   it("should allow requests from configured APP_URL", () => {
@@ -192,4 +198,28 @@ describe("CSRF Protection: Development Mode", () => {
     // better suited for integration tests
     expect(true).toBe(true);
   });
+});
+
+it("checks cookie-authenticated route methods before reaching account code", async () => {
+  const { action: markEngagement } =
+    await import("~/routes/api.engagement.mark-state");
+  const { action: removePush } = await import("~/routes/api.push-unsubscribe");
+  const { publishedPostsAction } =
+    await import("~/features/posts/published.action.server");
+
+  const url = new URL("https://example.com/dashboard/published");
+  for (const action of [markEngagement, removePush, publishedPostsAction]) {
+    const request = new Request(url, {
+      method: "POST",
+      headers: { Origin: "https://foreign.invalid", Cookie: "session=fixture" },
+    });
+    const result = await action({
+      request,
+      url,
+      params: {},
+      pattern: url.pathname,
+      context: new RouterContextProvider(),
+    });
+    expect(result).toMatchObject({ status: 403 });
+  }
 });

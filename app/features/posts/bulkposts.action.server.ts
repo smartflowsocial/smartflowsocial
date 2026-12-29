@@ -31,6 +31,7 @@ import {
 } from "~/features/posts/server/drafts";
 import { appUrlFromRequest } from "~/lib/app-url";
 import { getCorrelationId } from "~/lib/correlation-context.server";
+import { withCSRFProtection } from "~/lib/csrf.server";
 import { logInfo } from "~/lib/error-logger.server";
 import { RateLimitError } from "~/lib/errors";
 import { recordPostScheduled } from "~/lib/metrics/business-metrics.server";
@@ -836,7 +837,9 @@ async function markOriginalPostsAsNonRecyclable(
 /**
  * Main action handler for bulk posts
  */
-export async function bulkPostsAction({
+export const bulkPostsAction = withCSRFProtection(handleBulkPostsAction);
+
+async function handleBulkPostsAction({
   request,
   url = appUrlFromRequest(request),
 }: {

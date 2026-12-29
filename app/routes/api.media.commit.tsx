@@ -28,7 +28,8 @@ function isCommitItemPayload(value: unknown): value is CommitItemPayload {
     typeof payload["url"] === "string" &&
     typeof payload["size"] === "number" &&
     typeof payload["mimeType"] === "string" &&
-    typeof payload["provider"] === "string"
+    typeof payload["provider"] === "string" &&
+    (payload["sha256"] === undefined || typeof payload["sha256"] === "string")
   );
 }
 
@@ -49,12 +50,15 @@ export const action = withCSRFProtection(
       }
       const intentId =
         typeof payload.intentId === "string" ? payload.intentId : undefined;
+      if (!intentId) {
+        return jsonResponse({ error: "invalid_media_intent" }, { status: 400 });
+      }
       const result = await commitMediaIngest(userId, items, { intentId });
       logInfo("media_commit_completed", {
         userId,
         itemCount: items.length,
         committedCount: result.committed.length,
-        intentId: intentId ?? null,
+        intentId,
       });
       return jsonResponse(result);
     } catch (error) {

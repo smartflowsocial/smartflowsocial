@@ -8,6 +8,13 @@ import { fetchPublicResource } from "~/lib/outbound-url.server";
 import { loader as linkPreview } from "~/routes/api.link-preview";
 import { loader as notificationAsset } from "~/routes/api.notification-asset";
 
+const { getUserId } = vi.hoisted(() => ({
+  getUserId: vi.fn(
+    async (_request: Request): Promise<string | null> => "preview-user"
+  ),
+}));
+vi.mock("~/features/auth/session.server", () => ({ getUserId }));
+
 const { dnsLookup } = vi.hoisted(() => ({ dnsLookup: vi.fn() }));
 
 vi.mock("node:dns", async (original) => ({
@@ -34,6 +41,17 @@ afterEach(() => {
 });
 
 describe("public resource connections", () => {
+  it("rejects an anonymous preview before any upstream fetch", async () => {
+    getUserId.mockResolvedValueOnce(null);
+    const fetchPreview = vi.fn();
+    vi.stubGlobal("fetch", fetchPreview);
+    const response = await linkPreview(
+      routeArgs("/api/link-preview", "https://preview.invalid")
+    );
+    expect(response).toMatchObject({ status: 401 });
+    expect(fetchPreview).not.toHaveBeenCalled();
+  });
+
   it("rejects private DNS answers at actual connection time", async () => {
     dnsLookup.mockImplementationOnce(
       (

@@ -48,6 +48,9 @@ describe("Core: Draft + Template lifecycle", () => {
     seedDraftPost(caption).then((draftId) => {
       cy.request({
         method: "POST",
+        headers: {
+          Origin: Cypress.config("baseUrl") ?? "http://localhost:3000",
+        },
         url: "/dashboard/drafts",
         form: true,
         body: {
@@ -70,6 +73,9 @@ describe("Core: Draft + Template lifecycle", () => {
     seedDraftPost(caption).then((draftId) => {
       cy.request({
         method: "POST",
+        headers: {
+          Origin: Cypress.config("baseUrl") ?? "http://localhost:3000",
+        },
         url: "/dashboard/drafts",
         form: true,
         body: {

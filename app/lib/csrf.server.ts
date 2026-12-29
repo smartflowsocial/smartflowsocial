@@ -14,10 +14,11 @@ import { isStateChangingMethod, validateOrigin } from "~/lib/security.server";
  * Validates the Origin/Referer header for state-changing requests
  * (POST, PUT, PATCH, DELETE).
  */
-export function withCSRFProtection<T>(
-  actionFn: (args: ActionFunctionArgs) => Promise<T>
-): (args: ActionFunctionArgs) => Promise<T | Response> {
-  return async (args: ActionFunctionArgs) => {
+export function withCSRFProtection<
+  T,
+  Args extends Pick<ActionFunctionArgs, "request">,
+>(actionFn: (args: Args) => Promise<T>): (args: Args) => Promise<T | Response> {
+  return async (args: Args) => {
     if (typeof window !== "undefined") {
       throw new Error(
         "withCSRFProtection should never be called on the client"

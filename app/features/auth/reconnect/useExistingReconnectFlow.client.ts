@@ -43,11 +43,6 @@ export interface UseExistingReconnectFlowResult {
   tryReconnectWithExistingBunkerConnection: (
     trigger?: ExistingReconnectTrigger
   ) => Promise<void>;
-  handleExistingReconnectFailure: (input: {
-    error: unknown;
-    runId: number;
-    trigger: ExistingReconnectTrigger;
-  }) => Promise<void>;
   wasHiddenDuringExistingReconnectRef: React.MutableRefObject<boolean>;
   existingReconnectForegroundAttemptFailedRef: React.MutableRefObject<boolean>;
   existingReconnectRunIdRef: React.MutableRefObject<number>;
@@ -70,12 +65,12 @@ export function useExistingReconnectFlow({
   const existingReconnectForegroundAttemptFailedRef = useRef(false);
 
   const handleExistingReconnectFailure = useCallback(
-    async (input: {
+    (input: {
       error: unknown;
       runId: number;
       trigger: ExistingReconnectTrigger;
     }) => {
-      await handleExistingReconnectFailureImpl({
+      handleExistingReconnectFailureImpl({
         ...input,
         getCurrentRunId: () => existingReconnectRunIdRef.current,
         getClosedByExternalReconnect,
@@ -89,17 +84,10 @@ export function useExistingReconnectFlow({
         setForegroundResumeAttemptFailed: (v) => {
           existingReconnectForegroundAttemptFailedRef.current = v;
         },
-        expectedPubkeyHex,
-        onReconnectSuccess,
-        onOpenChange,
-        toastSuccess: toast.success,
         debugTrace: debugReconnectTrace,
       });
     },
     [
-      expectedPubkeyHex,
-      onOpenChange,
-      onReconnectSuccess,
       setState,
       setError,
       setExistingReconnectAttempt,
@@ -155,7 +143,7 @@ export function useExistingReconnectFlow({
           },
         });
       } catch (err) {
-        await handleExistingReconnectFailure({ error: err, runId, trigger });
+        handleExistingReconnectFailure({ error: err, runId, trigger });
       } finally {
         if (existingReconnectRunIdRef.current === runId) {
           inFlightExistingReconnectRef.current = false;
@@ -224,7 +212,7 @@ export function useExistingReconnectFlow({
           },
         });
       } catch (err) {
-        await handleExistingReconnectFailure({ error: err, runId, trigger });
+        handleExistingReconnectFailure({ error: err, runId, trigger });
       } finally {
         if (existingReconnectRunIdRef.current === runId) {
           inFlightExistingReconnectRef.current = false;
@@ -248,7 +236,6 @@ export function useExistingReconnectFlow({
   return {
     tryReconnectWithExistingConnection,
     tryReconnectWithExistingBunkerConnection,
-    handleExistingReconnectFailure,
     wasHiddenDuringExistingReconnectRef,
     existingReconnectForegroundAttemptFailedRef,
     existingReconnectRunIdRef,

@@ -4,8 +4,7 @@
  * Probe error taxonomy: REMOTE_SIGNER_TIMEOUT_EVENT / RemoteSignerTimeoutError means "signer
  * offline or timeout". Do not auto-open the reconnect dialog on this event alone (e.g. when
  * Primal is closed and probe fails). The reconnect dialog is opened only via
- * emitOpenRemoteSignerReconnectDialogEvent()  -  e.g. explicit "Reconnect" in composer/Settings,
- * primary signer failover having run and failed, or future unauthorized/malformed bunker handling.
+ * emitOpenRemoteSignerReconnectDialogEvent(), such as an explicit "Reconnect" in the composer or Settings.
  */
 export const REMOTE_SIGNER_TIMEOUT_EVENT = "smartflow:remote-signer-timeout";
 export const OPEN_REMOTE_SIGNER_RECONNECT_DIALOG_EVENT =

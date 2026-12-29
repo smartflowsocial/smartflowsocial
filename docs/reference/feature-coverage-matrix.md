@@ -38,7 +38,7 @@
 | Search APIs (`/api/global-search`, `/api/search/thread-replies`)                                                    | `docs/reference/api.md` | ✅ Covered | Event and nested thread search                 |
 | Engagement APIs (`/api/engagement/*`)                                                                               | `docs/reference/api.md` | ✅ Covered | State, templates, and actions                  |
 | Broadcast APIs (`/api/broadcast-*`)                                                                                 | `docs/reference/api.md` | ✅ Covered | Audience resolution and finalize               |
-| User/account APIs (`/api/children`, `/api/parent`, `/api/primary-signer-profile`)                                   | `docs/reference/api.md` | ✅ Covered | Account linkage and signer profile             |
+| User/account APIs (`/api/children`, `/api/parent`)                                                                  | `docs/reference/api.md` | ✅ Covered | Account linkage                                |
 | External/helper APIs (`/api/thread-view`, `/api/zap-profile`, `/api/profile-display-name`, `/api/link-preview`)     | `docs/reference/api.md` | ✅ Covered | Read-side helpers                              |
 | Feedback API (`/api/feedback-dm`)                                                                                   | `docs/reference/api.md` | ✅ Covered | Signed feedback DM flow                        |
 | Payment APIs (`/api/payment-status`, `/api/zap-pay`, `/api/btcpay/webhook`)                                         | `docs/reference/api.md` | ✅ Covered | Wallet and webhook paths                       |

@@ -38,7 +38,10 @@ describe("API: Media Intents", () => {
   it("returns intent payload for valid request", async () => {
     const request = new Request("http://localhost:3000/api/media/intents", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        Origin: "http://localhost:3000",
+        "Content-Type": "application/json",
+      },
       body: JSON.stringify({
         files: [{ fileName: "photo.jpg", size: 1234, mimeType: "image/jpeg" }],
       }),
@@ -65,7 +68,10 @@ describe("API: Media Intents", () => {
   it("returns 400 for invalid payload", async () => {
     const request = new Request("http://localhost:3000/api/media/intents", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        Origin: "http://localhost:3000",
+        "Content-Type": "application/json",
+      },
       body: JSON.stringify({ files: [{ fileName: "photo.jpg" }] }),
     });
 

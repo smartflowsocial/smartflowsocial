@@ -17,6 +17,7 @@ import { env } from "~/lib/env.server";
 import { logInfo } from "~/lib/error-logger.server";
 import { jsonResponse } from "~/lib/http/json-response";
 import { nostrAdapter } from "~/lib/nostr-adapter.server";
+import { secretsMatch } from "~/lib/secret-match.server";
 import { buildSeoMeta, siteOriginFromMatches } from "~/lib/seo";
 
 const BLOSSOM_INTERNAL_SECRET = env.BLOSSOM_INTERNAL_SECRET?.trim() ?? "";
@@ -29,7 +30,7 @@ export const meta: MetaFunction = ({ matches }) =>
 
 export async function loader({ request, url }: LoaderFunctionArgs) {
   const secret = request.headers.get("x-internal-secret") ?? "";
-  if (!BLOSSOM_INTERNAL_SECRET || secret !== BLOSSOM_INTERNAL_SECRET) {
+  if (!secretsMatch(secret, BLOSSOM_INTERNAL_SECRET)) {
     return new Response(JSON.stringify({ error: "Unauthorized" }), {
       status: 401,
       headers: { "Content-Type": "application/json" },
