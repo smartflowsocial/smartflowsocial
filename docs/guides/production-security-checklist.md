@@ -50,6 +50,10 @@ not prove the running process has the variable set.
 
 ## NWC wallet
 
+- User-supplied wallet connections require public secure WebSocket relays. A trusted self-hosted
+  installation can explicitly set `NWC_ALLOW_PRIVATE_RELAYS=true` to use a private or plain
+  WebSocket relay. Leave it disabled when account holders should be unable to initiate connections
+  to the installation's private network.
 - `OWNER_NWC` is a connection string for a wallet whose permissions are pay-invoice only, with a
   budget at or below the referral caps.
 - `REFERRAL_PAYOUT_MAX_SATS` and `REFERRAL_PAYOUT_DAILY_CAP_SATS` are set to amounts you can afford

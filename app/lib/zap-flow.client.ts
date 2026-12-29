@@ -159,45 +159,12 @@ function npubToHex(npub: string): string {
 }
 
 export interface ZapRecipientResult {
-  /** True if payment completed (NWC or WebLN); false if fallback (e.g. opened in new tab). */
+  /** True if payment completed via WebLN; false if fallback (e.g. opened in new tab). */
   paid: boolean;
   /** BOLT11 invoice (when generated) for external/manual payment fallback. */
   invoice?: string;
   /** True when WebLN did not complete before the timeout (see {@link WEBLN_SEND_PAYMENT_TIMEOUT_MS}). */
   weblnTimedOut?: boolean;
-}
-
-/**
- * Pay zap invoice with server-side NWC when the user is signed in and has NWC enabled.
- * Returns true if paid; false if unauthenticated or no NWC (caller should try WebLN).
- */
-async function payZapInvoiceWithNwcIfAvailable(
-  bolt11: string
-): Promise<boolean> {
-  const res = await fetch("/api/zap-pay", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    credentials: "same-origin",
-    body: JSON.stringify({ invoice: bolt11 }),
-    signal: AbortSignal.timeout(120_000),
-  });
-
-  const data = (await res.json().catch(() => ({}))) as {
-    code?: string;
-    error?: string;
-    ok?: boolean;
-  };
-
-  if (res.status === 401) {
-    return false;
-  }
-  if (res.status === 400 && data.code === "NO_NWC") {
-    return false;
-  }
-  if (!res.ok) {
-    throw new Error(data.error ?? ZAP_FLOW_ERROR_PAYMENT);
-  }
-  return data.ok === true;
 }
 
 /** Build kind 9734 tags for LNURL zap request (NIP-57). */
@@ -220,7 +187,7 @@ export function buildZapRequestKind9734Tags(params: {
 
 /**
  * Run the full NIP-57 zap flow: get lud16 -> LNURL metadata -> build and sign zap request -> callback -> invoice ->
- * pay via NWC (if configured) or WebLN.
+ * pay through WebLN or return the invoice for manual payment.
  * Resolves with { paid: true } when payment succeeds; { paid: false } when fallback (e.g. opened in new tab); rejects on failure.
  */
 export async function zapRecipient(
@@ -278,7 +245,7 @@ export async function zapRecipient(
   //
   // Scope of the recoverable boundary: sign + LNURL callback fetch
   // only. Once we have an invoice (`pr`), the signing concern is
-  // settled; the payment step (NWC / WebLN) has its own error handling
+  // settled; the payment step has its own error handling
   // and is not subject to signer recovery.
   const idempotencyKey = `zap:${recipientHex}:${eventIdHex ?? "none"}:${created_at}`;
 
@@ -351,12 +318,7 @@ export async function zapRecipient(
     throw new Error(ZAP_FLOW_ERROR_NO_WEBLN);
   }
 
-  const paidViaNwc = await payZapInvoiceWithNwcIfAvailable(pr);
-  if (paidViaNwc) {
-    return { paid: true };
-  }
-
-  if (!window.webln?.sendPayment) {
+  if (!window.webln) {
     if (returnInvoiceOnNoWallet) {
       return { paid: false, invoice: pr };
     }

@@ -17,6 +17,7 @@ import {
   type PostData,
   toSignedEvent,
   computeScheduledForUnix,
+  requireScheduledEventOwner,
 } from "~/features/posts/queue-payload.server";
 import { isHeldByQueue, isQueuePaused } from "~/features/posts/queue-status";
 import { persistPublishRelayAcks } from "~/features/relays/publish-relay-acks.server";
@@ -343,6 +344,7 @@ export async function runScheduledLongFormPostJob(input: {
         scheduledAtUtc: true,
         currentState: true,
         queueHoldStatus: true,
+        user: { select: { npub: true } },
         queueType: { select: { name: true, status: true, isEnabled: true } },
       },
     }
@@ -351,6 +353,7 @@ export async function runScheduledLongFormPostJob(input: {
     scheduledAtUtc: Date | null;
     currentState: string | null;
     queueHoldStatus: string | null;
+    user: { npub: string };
     queueType: {
       name?: string | null;
       status?: string | null;
@@ -474,6 +477,7 @@ export async function runScheduledLongFormPostJob(input: {
     "Publishing longform post from queue"
   );
 
+  requireScheduledEventOwner(validatedSignedEvent, existingPost.user.npub);
   const sanitizedRelays = await getSanitizedUserRelays(userId);
 
   const { publishResult } = await publishWithQueueSpan({

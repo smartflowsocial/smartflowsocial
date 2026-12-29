@@ -68,33 +68,7 @@ export function sanitizeMarkdown(
     const html =
       typeof htmlResult === "string" ? htmlResult : String(htmlResult);
 
-    const codeBlockPlaceholders: Array<{
-      placeholder: string;
-      content: string;
-    }> = [];
-    let placeholderIndex = 0;
-
-    const htmlWithPlaceholders = html.replace(
-      /<pre><code(?: class="language-([^"]*)")?>([\s\S]*?)<\/code><\/pre>/gi,
-      (match, lang, code) => {
-        const placeholder = `__CODE_BLOCK_PLACEHOLDER_${placeholderIndex}__`;
-        const codeStr = typeof code === "string" ? code : String(code ?? "");
-        const langStr = typeof lang === "string" ? lang : String(lang ?? "");
-
-        const sanitizedLang = langStr.replace(/[^a-zA-Z0-9-_]/g, "");
-
-        codeBlockPlaceholders.push({
-          placeholder,
-          content: sanitizedLang
-            ? `<pre><code class="language-${sanitizedLang}">${codeStr}</code></pre>`
-            : `<pre><code>${codeStr}</code></pre>`,
-        });
-        placeholderIndex++;
-        return placeholder;
-      }
-    );
-
-    const sanitized = sanitizeHtml(htmlWithPlaceholders, {
+    return sanitizeHtml(html, {
       allowedTags: ALLOWED_TAGS,
       allowedAttributes: ALLOWED_ATTRIBUTES,
       allowedSchemes: ["http", "https"],
@@ -124,13 +98,6 @@ export function sanitizeMarkdown(
         },
       },
     });
-
-    let finalHtml = sanitized;
-    codeBlockPlaceholders.forEach(({ placeholder, content }) => {
-      finalHtml = finalHtml.replace(placeholder, content);
-    });
-
-    return finalHtml;
   } catch (error) {
     options?.onError?.(error);
     return "";

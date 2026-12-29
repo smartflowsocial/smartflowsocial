@@ -179,7 +179,11 @@ vi.mock("~/lib/prisma.server", () => ({
   prisma: mockPrisma,
 }));
 
-import { TEST_USER_ID, createValidSignedEvent } from "../utils/test-helpers";
+import {
+  TEST_USER_ID,
+  createValidSignedEvent,
+  getTestPublicKey,
+} from "../utils/test-helpers";
 
 import { getCronDueScheduledLongFormPosts } from "~/features/posts/server";
 import { getCronDueScheduledPosts } from "~/features/posts/server";
@@ -246,6 +250,7 @@ describe("Queue Workers", () => {
           scheduledAtUtc: new Date(),
           scheduledFor: "1234567890",
           userId: TEST_USER_ID,
+          user: { npub: getTestPublicKey() },
           postType: "IMAGE",
         };
       }
@@ -290,6 +295,7 @@ describe("Queue Workers", () => {
           scheduledAtUtc: new Date(),
           scheduledFor: "1234567890",
           userId: TEST_USER_ID,
+          user: { npub: getTestPublicKey() },
         };
       }
     );

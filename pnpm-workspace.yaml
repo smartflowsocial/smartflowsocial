@@ -3,7 +3,7 @@
 minimumReleaseAge: 0
 
 catalog:
-  vite: ^8.4.4
+  vite: ^8.4.6
 
 allowBuilds:
   "@prisma/client": true
@@ -53,4 +53,6 @@ peerDependencyRules:
     - nostr-tools
 
 patchedDependencies:
+  # Lets per-client NWC policy apply to actual sockets and SDK reconnects.
+  "@getalby/sdk@9.0.0": patches/@getalby__sdk@9.0.0.patch
   "nostr-tools@2.26.1": patches/nostr-tools@2.26.1.patch

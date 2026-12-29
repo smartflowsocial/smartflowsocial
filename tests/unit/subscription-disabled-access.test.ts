@@ -6,7 +6,7 @@ vi.mock("~/features/payments/data", () => ({
 }));
 
 vi.mock("~/features/user", () => ({
-  getUserById: vi.fn(),
+  getUserBillingProfile: vi.fn(),
 }));
 
 import {
@@ -19,7 +19,7 @@ import {
   requireAnySubscription,
   requireDashboardSubscriptionContext,
 } from "~/features/payments/subscriptions.server";
-import { getUserById } from "~/features/user";
+import { getUserBillingProfile } from "~/features/user";
 
 describe("disabled accounts can open the dashboard", () => {
   beforeEach(() => {
@@ -27,14 +27,14 @@ describe("disabled accounts can open the dashboard", () => {
     vi.mocked(ensureUserHasFreePlan).mockResolvedValue(undefined);
     vi.mocked(getUserSubscription).mockReset();
     vi.mocked(getUserSubscription).mockResolvedValue(null);
-    vi.mocked(getUserById).mockReset();
-    vi.mocked(getUserById).mockResolvedValue({
+    vi.mocked(getUserBillingProfile).mockReset();
+    vi.mocked(getUserBillingProfile).mockResolvedValue({
       id: "user-1",
       isEnabled: false,
       npub: "npub1example",
       nwcEnabled: false,
       encryptedNwc: null,
-    } as unknown as Awaited<ReturnType<typeof getUserById>>);
+    });
   });
 
   it("does not redirect a disabled user away from the dashboard", async () => {

@@ -1,0 +1,74 @@
+diff --git a/dist/cjs/index.cjs b/dist/cjs/index.cjs
+index 429ae943a7a3bd8662ea5330d38d3497a3924da9..11471d230cb099bc5894c882373937b68c3f153a 100644
+--- a/dist/cjs/index.cjs
++++ b/dist/cjs/index.cjs
+@@ -7616,7 +7616,8 @@ class ReconnectingPool {
+     get closed() {
+         return this._closed;
+     }
+-    constructor() {
++    constructor(websocketImplementation) {
++        this.websocketImplementation = websocketImplementation;
+         this.relays = new Map();
+         // set by close()/destroy(); a closed pool is not usable anymore
+         this._closed = false;
+@@ -7638,6 +7639,7 @@ class ReconnectingPool {
+             relay = new Relay(url, {
+                 enablePing: this.enablePing,
+                 enableReconnect: false,
++                websocketImplementation: this.websocketImplementation,
+             });
+             relay.publishTimeout = this.publishTimeout + RELAY_PUBLISH_TIMEOUT_MARGIN;
+             const created = relay;
+@@ -7879,7 +7881,7 @@ class NWCClient {
+         };
+         this.relayUrls = this.options.relayUrls;
+         this.logger = options?.logger || noopLogger;
+-        this.pool = new ReconnectingPool();
++        this.pool = new ReconnectingPool(options?.websocketImplementation);
+         if (this.options.secret) {
+             this.secret = (this.options.secret.toLowerCase().startsWith("nsec")
+                 ? nip19_exports.decode(this.options.secret).data
+diff --git a/dist/esm/index.js b/dist/esm/index.js
+index 18b38355381cb43ad0b1535dac0862d637dee605..9131f6e0cc59eae99dfbb709ae5208c3405155ac 100644
+--- a/dist/esm/index.js
++++ b/dist/esm/index.js
+@@ -7614,7 +7614,8 @@ class ReconnectingPool {
+     get closed() {
+         return this._closed;
+     }
+-    constructor() {
++    constructor(websocketImplementation) {
++        this.websocketImplementation = websocketImplementation;
+         this.relays = new Map();
+         // set by close()/destroy(); a closed pool is not usable anymore
+         this._closed = false;
+@@ -7636,6 +7637,7 @@ class ReconnectingPool {
+             relay = new Relay(url, {
+                 enablePing: this.enablePing,
+                 enableReconnect: false,
++                websocketImplementation: this.websocketImplementation,
+             });
+             relay.publishTimeout = this.publishTimeout + RELAY_PUBLISH_TIMEOUT_MARGIN;
+             const created = relay;
+@@ -7877,7 +7879,7 @@ class NWCClient {
+         };
+         this.relayUrls = this.options.relayUrls;
+         this.logger = options?.logger || noopLogger;
+-        this.pool = new ReconnectingPool();
++        this.pool = new ReconnectingPool(options?.websocketImplementation);
+         if (this.options.secret) {
+             this.secret = (this.options.secret.toLowerCase().startsWith("nsec")
+                 ? nip19_exports.decode(this.options.secret).data
+diff --git a/dist/types/index.d.ts b/dist/types/index.d.ts
+index 2e9a6658587d97ff4b743bd44b55a49761a62256..6f2d45fec154ebc9a591f3829501ebbe976b0ccf 100644
+--- a/dist/types/index.d.ts
++++ b/dist/types/index.d.ts
+@@ -586,6 +586,7 @@ type NewNWCClientOptions = {
+     lud16?: string;
+     logger?: Logger;
+     requireSecret?: boolean;
++    websocketImplementation?: typeof WebSocket;
+ };
+ declare class NWCClient {
+     pool: ReconnectingPool;

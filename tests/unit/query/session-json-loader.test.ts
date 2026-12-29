@@ -9,7 +9,7 @@ import { jsonLoader } from "~/lib/remix/json-response.server";
 
 async function requestWithSession(sessionId: string, scope?: string) {
   const session = await sessionStorage.getSession();
-  session.set("sessionId", sessionId);
+  session.set("verifiedSessionId", sessionId);
   const request = new Request("https://example.test/api/dashboard/calendar");
   request.headers.set("Cookie", await sessionStorage.commitSession(session));
   if (scope) request.headers.set("X-SFS-Query-Session", scope);

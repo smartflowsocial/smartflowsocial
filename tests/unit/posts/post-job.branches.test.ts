@@ -45,6 +45,7 @@ interface ScheduledRow {
     status?: string | null;
     isEnabled?: boolean | null;
   } | null;
+  user: { npub: string };
 }
 
 interface CheckerRow {
@@ -501,6 +502,7 @@ function scheduledRow(overrides: Partial<ScheduledRow> = {}): ScheduledRow {
     currentState: "SCHEDULED",
     queueHoldStatus: "NONE",
     queueType: { name: "Main", status: "ACTIVE", isEnabled: true },
+    user: { npub: "pk" },
     ...overrides,
   };
 }
@@ -821,6 +823,14 @@ describe("post job branches", () => {
   });
 
   describe("runScheduledPostJob guards", () => {
+    it("refuses a previously queued event signed by a different account", async () => {
+      db.scheduled = scheduledRow({ user: { npub: "another-fixture-owner" } });
+      await expect(run()).rejects.toThrow(
+        "Signed event belongs to a different account"
+      );
+      expect(mockPublish).not.toHaveBeenCalled();
+    });
+
     it("skips when the post is still missing after lookup retries", async () => {
       db.scheduled = null;
       const { result } = await run({ id: null, attemptsMade: 2 });
