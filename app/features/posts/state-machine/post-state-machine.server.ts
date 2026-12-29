@@ -14,6 +14,7 @@ import {
 import { postReferenceCustodyEnabled } from "../repositories/post-reference-custody.server";
 import {
   createPostStateTransitionInTx,
+  creatorPublicationRetentionConfigured,
   findPostCurrentState,
   findPostStateTransitions,
   runTransaction,
@@ -51,10 +52,11 @@ export class PostStateMachine {
       const data = options?.additionalPostData;
       if (data) {
         if (
-          postReferenceCustodyEnabled() &&
-          (state === "SCHEDULED" ||
-            state === "PUBLISHING" ||
-            state === "PUBLISHED")
+          (state === "PUBLISHED" && creatorPublicationRetentionConfigured()) ||
+          (postReferenceCustodyEnabled() &&
+            (state === "SCHEDULED" ||
+              state === "PUBLISHING" ||
+              state === "PUBLISHED"))
         ) {
           await runTransaction((tx) =>
             updatePostInTx(tx, postId, userId, data)

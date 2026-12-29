@@ -200,7 +200,11 @@ describe("Longform Post Queries - Extended", () => {
       });
 
       expect(prisma.longFormPost.update).toHaveBeenCalledWith({
-        where: { id: TEST_LONGFORM_ID, userId: TEST_USER_ID },
+        where: {
+          id: TEST_LONGFORM_ID,
+          userId: TEST_USER_ID,
+          currentState: "DRAFT",
+        },
         // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment -- Jest expect matchers have complex types
         data: expect.objectContaining({
           currentState: "PUBLISHED",

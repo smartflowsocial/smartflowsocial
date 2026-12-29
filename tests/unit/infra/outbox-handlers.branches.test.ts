@@ -125,6 +125,16 @@ const logError = vi.hoisted(() =>
   vi.fn<(error: Error, context?: Record<string, unknown>) => void>()
 );
 
+const { movePostToPublishedRead } = vi.hoisted(() => ({
+  movePostToPublishedRead: vi.fn(),
+}));
+vi.mock("~/infra/outbox/read-model-worker.server", () => ({
+  movePostToPublishedRead,
+}));
+
+vi.mock("~/infra/outbox/outbox.server", () => ({
+  POST_RETENTION_JOB: "NOSTRMASH_POST_RETENTION",
+}));
 vi.mock("~/features/nostr/delete-event.server", () => ({
   buildLongFormKind5DeleteDraft,
   buildPostKind5DeleteDraft,
@@ -708,10 +718,26 @@ describe("delete outbox events", () => {
 });
 
 describe("read-model and unknown outbox events", () => {
+  it("awaits the published projection before completing the outbox event", async () => {
+    movePostToPublishedRead.mockRejectedValueOnce(
+      new Error("local read model is unavailable")
+    );
+    await expect(
+      processOutboxEvent({
+        id: "evt-1",
+        eventType: "POST_PUBLISHED",
+        aggregateId: "post-1",
+        payload: {},
+        createdAt: new Date(),
+        scheduledFor: null,
+      })
+    ).rejects.toThrow("local read model is unavailable");
+    expect(movePostToPublishedRead).toHaveBeenCalledWith("post-1");
+  });
+
   it.each([
     "POST_CREATED",
     "POST_UPDATED",
-    "POST_PUBLISHED",
     "POST_DELETED",
     "LONGFORM_CREATED",
     "LONGFORM_UPDATED",

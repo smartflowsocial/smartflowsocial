@@ -69,7 +69,9 @@ describe.skipIf(!TEST_DATABASE_URL || SHOULD_SKIP_DB_TESTS)(
     beforeEach(async () => {
       vi.clearAllMocks();
       creatorHistoryCustodyEnabled.mockReturnValue(false);
-      mockPublish.mockResolvedValue({ results: [] });
+      mockPublish.mockResolvedValue({
+        results: [{ relay: "wss://relay.example.com", ok: true }],
+      });
       // Create a test user with unique identifier to avoid race conditions
       const uniqueId = `${Date.now()}-${Math.random()}`;
       const npub = `test-${uniqueId}`;
@@ -122,7 +124,7 @@ describe.skipIf(!TEST_DATABASE_URL || SHOULD_SKIP_DB_TESTS)(
     });
 
     describe("transition", () => {
-      it("rolls back a retry transition when signed source custody refuses", async () => {
+      it("commits a retry and queues signed source custody independently", async () => {
         vi.stubEnv("NOSTRMASH_SCHEDULED_REFERENCE_CUSTODY", "true");
         const event = createValidSignedEvent({
           kind: 1,
@@ -154,31 +156,39 @@ describe.skipIf(!TEST_DATABASE_URL || SHOULD_SKIP_DB_TESTS)(
         });
         const retry = () =>
           stateMachine.transition(quote.id, userId, "SCHEDULED", "retry");
+        await retry();
+        expect(await stateMachine.getCurrentState(quote.id)).toBe("SCHEDULED");
+        const outbox = await prisma.outboxEvent.findFirstOrThrow({
+          where: {
+            aggregateId: quote.id,
+            eventType: "NOSTRMASH_POST_RETENTION",
+          },
+        });
+        expect(reserveUserReferences).not.toHaveBeenCalled();
+        const { processPublicationRetention } =
+          await import("~/features/posts/repositories/publication-retention.server");
         reserveUserReferences.mockResolvedValueOnce({
           rows: [{ receipt: null }],
         });
-        await expect(retry()).rejects.toThrow("reservation was refused");
-        expect(await stateMachine.getCurrentState(quote.id)).toBe("FAILED");
-        expect(
-          await prisma.postStateTransition.count({
-            where: { postId: quote.id },
-          })
-        ).toBe(0);
+        await expect(
+          processPublicationRetention(quote.id, outbox.payload)
+        ).rejects.toThrow("reservation was refused");
+        expect(await stateMachine.getCurrentState(quote.id)).toBe("SCHEDULED");
         reserveUserReferences.mockResolvedValueOnce({
           rows: [{ receipt: "1" }],
         });
-        await retry();
-        expect(await stateMachine.getCurrentState(quote.id)).toBe("SCHEDULED");
+        await processPublicationRetention(quote.id, outbox.payload);
         expect(reserveUserReferences.mock.calls.at(-1)?.[1]).toEqual([
           "1",
           "a".repeat(64),
           [expect.any(Buffer)],
           [event.id],
         ]);
+        await prisma.outboxEvent.delete({ where: { id: outbox.id } });
       });
 
       it.runIf(process.env["VERIFY_QUEUE_CUSTODY_TRIGGER"] === "true")(
-        "rolls back the migrated queue publication when custody refuses",
+        "persists the migrated publication while creator custody is unavailable",
         async () => {
           const event = createValidSignedEvent({
             kind: 1,
@@ -197,6 +207,10 @@ describe.skipIf(!TEST_DATABASE_URL || SHOULD_SKIP_DB_TESTS)(
             "PUBLISHING",
             "started"
           );
+          vi.stubEnv(
+            "NOSTRMASH_CREATOR_CUSTODY_DATABASE_URL",
+            "postgresql://test@localhost/test"
+          );
           creatorHistoryCustodyEnabled.mockReturnValue(true);
           protectCreatorHistorySources.mockRejectedValueOnce(
             new Error("custody refused")
@@ -209,26 +223,28 @@ describe.skipIf(!TEST_DATABASE_URL || SHOULD_SKIP_DB_TESTS)(
                 publishedAt: new Date(),
               },
             });
-          await expect(finishPublication()).rejects.toThrow("custody refused");
+          await finishPublication();
           const where = { userId_eventId: { userId, eventId: event.id } };
           expect(
             await prisma.analyticsQueuePublication.findUnique({ where })
-          ).toBeNull();
-          expect(await stateMachine.getCurrentState(post.id)).toBe(
-            "PUBLISHING"
-          );
-
-          await finishPublication();
-          expect(
-            await prisma.analyticsQueuePublication.findUnique({ where })
-          ).toMatchObject({
-            eventId: event.id,
-            kind: 1,
+          ).toMatchObject({ eventId: event.id, kind: 1 });
+          expect(await stateMachine.getCurrentState(post.id)).toBe("PUBLISHED");
+          const outbox = await prisma.outboxEvent.findFirstOrThrow({
+            where: {
+              aggregateId: post.id,
+              eventType: "NOSTRMASH_POST_RETENTION",
+            },
           });
-          expect(protectCreatorHistorySources).toHaveBeenLastCalledWith(
-            expect.anything(),
-            [event.id]
-          );
+          expect(protectCreatorHistorySources).not.toHaveBeenCalled();
+          const { processPublicationRetention } =
+            await import("~/features/posts/repositories/publication-retention.server");
+          await expect(
+            processPublicationRetention(post.id, outbox.payload)
+          ).rejects.toThrow("custody refused");
+          expect(await stateMachine.getCurrentState(post.id)).toBe("PUBLISHED");
+          await prisma.outboxEvent.deleteMany({
+            where: { aggregateId: post.id },
+          });
         }
       );
 

@@ -237,8 +237,10 @@ describe.skipIf(disabled)("publication and optional retention", () => {
           eventType: "FINALIZE_NOSTR_PUBLICATION",
         },
       });
-      await recoverPublication(post.id, row.payload);
-      await recoverPublication(post.id, row.payload);
+      await Promise.all([
+        recoverPublication(post.id, row.payload),
+        recoverPublication(post.id, row.payload),
+      ]);
       expect(
         await prisma.post.findUnique({ where: { id: post.id } })
       ).toMatchObject({

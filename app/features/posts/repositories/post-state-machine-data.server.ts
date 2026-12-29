@@ -24,6 +24,14 @@ export async function findPostCurrentState(postId: string, userId: string) {
   return post?.currentState ?? null;
 }
 
+export function creatorPublicationRetentionConfigured(): boolean {
+  return Boolean(
+    process.env["NOSTRMASH_CREATOR_CUSTODY_DATABASE_URL"] ||
+    process.env["NOSTRMASH_CREATOR_CUSTODY_GENERATION"] ||
+    process.env["NOSTRMASH_CREATOR_CUSTODY_DIGEST"]
+  );
+}
+
 export async function updatePostInTx(
   tx: Tx,
   postId: string,
@@ -44,9 +52,7 @@ export async function updatePostInTx(
   if (
     updated.currentState === "PUBLISHED" &&
     updated.nostrEventId &&
-    (process.env["NOSTRMASH_CREATOR_CUSTODY_DATABASE_URL"] ||
-      process.env["NOSTRMASH_CREATOR_CUSTODY_GENERATION"] ||
-      process.env["NOSTRMASH_CREATOR_CUSTODY_DIGEST"])
+    creatorPublicationRetentionConfigured()
   ) {
     const publication = await tx.analyticsQueuePublication.findUnique({
       where: { userId_eventId: { userId, eventId: updated.nostrEventId } },

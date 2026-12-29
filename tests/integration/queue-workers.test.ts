@@ -17,6 +17,18 @@ vi.mock("~/infra/publishers/nostr-publisher.server", () => ({
   }),
 }));
 
+const { mockDeliver } = vi.hoisted(() => ({
+  mockDeliver: vi.fn<typeof PublicationDelivery.deliverPublication>(),
+}));
+vi.mock(
+  "~/features/posts/repositories/publication-delivery.server",
+  async (importOriginal) => ({
+    ...(await importOriginal<typeof PublicationDelivery>()),
+    deliverPublication: mockDeliver,
+    mayFailPublication: vi.fn(async () => true),
+  })
+);
+
 // Mock BullMQ Worker - needs to be a class constructor
 vi.mock("bullmq", () => {
   class MockWorker {
@@ -185,6 +197,7 @@ import {
   getTestPublicKey,
 } from "../utils/test-helpers";
 
+import type * as PublicationDelivery from "~/features/posts/repositories/publication-delivery.server";
 import { getCronDueScheduledLongFormPosts } from "~/features/posts/server";
 import { getCronDueScheduledPosts } from "~/features/posts/server";
 import { persistPublishRelayAcks } from "~/features/relays/publish-relay-acks.server";
@@ -206,6 +219,21 @@ let postCheckerWorker: MockWorkerType | undefined;
 describe("Queue Workers", () => {
   beforeEach(async () => {
     vi.clearAllMocks();
+    mockDeliver.mockImplementation(async (input, send) => {
+      const { PublicationOutcomePendingError, PublicationRejectedError } =
+        await import("~/infra/publishers/publish-outcome");
+      const result = await send(vi.fn()).catch(() => {
+        throw new PublicationOutcomePendingError();
+      });
+      if (!result.results.some((relay) => relay.ok))
+        throw new PublicationRejectedError(false);
+      (input.article ? longFormPostStateMap : postStateMap).set(
+        input.postId,
+        "PUBLISHED"
+      );
+      return input.attemptId;
+    });
+
     postStateMap.clear();
     longFormPostStateMap.clear();
     mockPublish.mockResolvedValue({
@@ -365,7 +393,9 @@ describe("Queue Workers", () => {
           content: mockJobData.signedEvent.content,
         }),
         ["wss://relay1.com", "wss://relay2.com"],
-        undefined
+        undefined,
+        undefined,
+        expect.any(Function)
       );
       expect(result).toEqual({ success: true, postId: "post-123" });
     });
@@ -400,7 +430,9 @@ describe("Queue Workers", () => {
           content: mockJobData.signedEvent.content,
         }),
         ["wss://relay1.com", "wss://relay2.com"],
-        undefined
+        undefined,
+        undefined,
+        expect.any(Function)
       );
     });
 
@@ -457,7 +489,9 @@ describe("Queue Workers", () => {
           content: mockJobData.signedEvent.content,
         }),
         [],
-        undefined
+        undefined,
+        undefined,
+        expect.any(Function)
       );
     });
 
@@ -489,7 +523,7 @@ describe("Queue Workers", () => {
         throw new Error("scheduledPostsWorker.process is not defined");
       }
       await expect(scheduledPostsWorker.process(mockJob)).rejects.toThrow(
-        "Publish failed on all relays: rejected"
+        "Publish failed on all relays"
       );
     });
 
@@ -515,9 +549,12 @@ describe("Queue Workers", () => {
       if (!scheduledPostsWorker?.process) {
         throw new Error("scheduledPostsWorker.process is not defined");
       }
-      await expect(scheduledPostsWorker.process(mockJob)).rejects.toThrow(
-        "Network error"
-      );
+      await expect(
+        scheduledPostsWorker.process(mockJob)
+      ).resolves.toMatchObject({
+        success: true,
+        skipped: true,
+      });
     });
   });
 
@@ -603,7 +640,7 @@ describe("Queue Workers", () => {
       }
       await expect(
         scheduledLongFormPostsWorker.process(mockJob)
-      ).rejects.toThrow("Publish failed on all relays: rejected");
+      ).rejects.toThrow("Publish failed on all relays");
     });
   });
 
