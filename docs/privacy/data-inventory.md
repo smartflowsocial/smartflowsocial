@@ -81,8 +81,9 @@ SmartFlowSocial account.
 The schema does not enforce a single retention period.
 
 - Publish relay acknowledgements older than 30 days are deleted by the cleanup cron.
-- Drafts, schedules, media, billing rows, and encrypted NWC connections stay until the user deletes
-  them or the operator deletes the account.
+- Drafts, schedules, media library entries, billing rows, and encrypted NWC connections stay until
+  the user deletes them or the operator deletes the account. Shared Blossom files are handled
+  separately.
 - `RetainedFinancialRecord` rows and referral payout audit rows older than 365 days are deleted by
   the worker, every 24 hours by default, and by `POST /cron/purge-retained-records`. `GET` still
   works. 365 days is the software setting. It is not a claim that a statute requires that period.
@@ -122,10 +123,11 @@ foreign key to the user, so it is still there if object storage is down or the w
 worker retries those rows. A failed attempt stays `PENDING`, then `FAILED` after eight attempts, and
 keeps being retried at a longer interval until storage accepts the delete. The row is removed after
 a successful delete. A key that does not match that account's prefix is marked `REJECTED` and is not
-sent to storage. Blossom blobs and files on other servers are not deleted. SmartFlowSocial does not
-control externally hosted Blossom servers. Events a relay has already accepted stay on that relay.
-Scheduled jobs whose post row is gone are skipped. Sessions and the encrypted NWC connection are on
-the user row and go with it.
+sent to storage. Hosted Blossom files are available to anyone who has the link from the moment the
+upload completes, including when a draft is unpublished. Removing a library entry or deleting an
+account leaves the shared file in place. Contact support for a removal request. External servers and
+relays can retain their own copies. Scheduled jobs whose post row is gone are skipped. Sessions and
+the encrypted NWC connection are on the user row and go with it.
 
 `ENABLE_NOSTR_DELETE_EVENTS`, when set, lets the server publish a kind 5 deletion signed by the
 operator key in `NOSTR_NSEC`. That key is not the user's Nostr key. Relays may ignore the deletion.

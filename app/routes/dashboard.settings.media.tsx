@@ -37,9 +37,7 @@ import {
 import { getBlossomStorageLimitBytes } from "~/features/payments/blossom-storage-limits";
 import { MediaSettingsPageSkeleton } from "~/features/settings";
 import {
-  deleteMediaById,
-  deleteRemoteBlossomObject,
-  findMediaByIdForUser,
+  removeHostedMediaFromLibrary,
   getMediaAggregateForUser,
   listMediaForUser,
 } from "~/features/upload";
@@ -108,24 +106,10 @@ export const action = withCSRFProtection(
       if (typeof mediaId !== "string" || !mediaId) {
         return data({ error: "Missing media ID" }, { status: 400 });
       }
-      const media = await findMediaByIdForUser(mediaId, userId);
-      if (!media) {
+      const removed = await removeHostedMediaFromLibrary(mediaId, userId);
+      if (!removed) {
         return data({ error: "Media not found" }, { status: 404 });
       }
-
-      if (media.provider === "BLOSSOM_SFS") {
-        try {
-          await deleteRemoteBlossomObject(media.url);
-        } catch {
-          return data(
-            {
-              error: `Could not delete file from ${BRAND_BLOSSOM_LABEL}. Nothing was removed.`,
-            },
-            { status: 502 }
-          );
-        }
-      }
-      await deleteMediaById(mediaId);
       return redirect("/dashboard/settings/media");
     }
 
@@ -176,10 +160,9 @@ function SettingsMediaPageInner() {
         <div className="max-w-2xl space-y-2">
           <h1 className="text-xl font-semibold sm:text-2xl">Media</h1>
           <p className="text-text-secondary text-sm leading-relaxed">
-            Manage media uploaded through {BRAND_BLOSSOM_LABEL}. Deleting
-            removes the library entry and the stored file when the server
-            confirms removal. If deletion fails, the item stays and you will see
-            an error.
+            Manage media uploaded through {BRAND_BLOSSOM_LABEL}. Anyone with a
+            hosted media link can open it as soon as the upload completes.
+            Removing an item from your library leaves the shared file available.
           </p>
         </div>
         <Link
@@ -274,7 +257,7 @@ function SettingsMediaPageInner() {
               <p>
                 Upload with {BRAND_BLOSSOM_LABEL} as your media provider in
                 Media &amp; Storage settings. Items will show a preview, size,
-                and delete action once recorded.
+                and remove them from this library once recorded.
               </p>
               <p>
                 <Link
@@ -351,7 +334,7 @@ function SettingsMediaPageInner() {
                             disabled={!!submittingMediaId}
                             onClick={() => setDeleteTargetId(m.id)}
                           >
-                            Delete
+                            Remove
                           </Button>
                         </div>
                       </div>
@@ -399,11 +382,12 @@ function SettingsMediaPageInner() {
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete this media?</AlertDialogTitle>
+            <AlertDialogTitle>
+              Remove this media from your library?
+            </AlertDialogTitle>
             <AlertDialogDescription>
-              This removes the file from {BRAND_BLOSSOM_LABEL} storage and
-              deletes your library record when the server confirms removal. If
-              removal fails, nothing changes.
+              Your library entry will be removed. Existing drafts, posts, and
+              other accounts can still use the shared file URL.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -423,7 +407,7 @@ function SettingsMediaPageInner() {
                 )}
                 disabled={!deleteTargetId || !!submittingMediaId}
               >
-                {submittingMediaId === deleteTargetId ? "Deleting…" : "Delete"}
+                {submittingMediaId === deleteTargetId ? "Removing…" : "Remove"}
               </Button>
             </Form>
           </AlertDialogFooter>
