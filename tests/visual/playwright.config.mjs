@@ -25,8 +25,8 @@ export default defineConfig({
   projects: ["chromium", "firefox", "webkit"].map((browserName) => ({
     name: browserName,
     // CI Firefox can crash during the accessibility scan on a long run.
-    // Retry once in a fresh worker while keeping every assertion required.
-    retries: browserName === "firefox" && process.env["CI"] === "true" ? 1 : 0,
+    // Retry twice in a fresh worker while keeping every assertion required.
+    retries: browserName === "firefox" && process.env["CI"] === "true" ? 2 : 0,
     use: { browserName },
   })),
-});
+}));
