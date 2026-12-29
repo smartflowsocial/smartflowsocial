@@ -583,8 +583,8 @@ describe("handleSubscriptionAction", () => {
     expect(result.billingPaymentMethod).toBe("lightning_one_time");
   });
 
-  it("pays an NWC top-up, falls back to the invoice, and maps thrown errors", async () => {
-    const paid = await readAction(
+  it("returns an invoice without spending from the saved wallet", async () => {
+    const invoice = await readAction(
       await handleSubscriptionAction(
         "user-1",
         "top_up_subscription",
@@ -595,55 +595,16 @@ describe("handleSubscriptionAction", () => {
         })
       )
     );
-    expect(paid.paid).toBe(true);
-    expect(nwc.close).toHaveBeenCalled();
-
-    nwc.close.mockImplementationOnce(() => {
-      throw new Error("close");
+    expect(invoice).toMatchObject({
+      invoice: "lnbc1",
+      billingPaymentMethod: "nwc_auto_renew",
     });
-    const closed = await readAction(
-      await handleSubscriptionAction(
-        "user-1",
-        "top_up_subscription",
-        form({
-          targetPlanId: "starter",
-          paymentLane: "nwc_auto_renew",
-          accessDurationMonths: "1",
-        })
-      )
-    );
-    expect(closed.paid).toBe(true);
+    expect(users.getDecryptedUserNWC).not.toHaveBeenCalled();
+    expect(nwc.payInvoice).not.toHaveBeenCalled();
+    expect(payments.manuallyVerifyPayment).not.toHaveBeenCalled();
+  });
 
-    users.getDecryptedUserNWC.mockResolvedValueOnce(null);
-    const disconnected = await readAction(
-      await handleSubscriptionAction(
-        "user-1",
-        "top_up_subscription",
-        form({
-          targetPlanId: "starter",
-          paymentLane: "nwc_auto_renew",
-          accessDurationMonths: "1",
-        })
-      )
-    );
-    expect(disconnected.status).toBe(400);
-    expect(disconnected.error).toContain("Nostr Wallet Connect");
-
-    nwc.payInvoice.mockRejectedValueOnce("wallet down");
-    const manual = await readAction(
-      await handleSubscriptionAction(
-        "user-1",
-        "top_up_subscription",
-        form({
-          targetPlanId: "starter",
-          paymentLane: "nwc_auto_renew",
-          accessDurationMonths: "1",
-        })
-      )
-    );
-    expect(manual.invoice).toBe("lnbc1");
-    expect(logs.logError).toHaveBeenCalled();
-
+  it("returns the configured upstream and generic error responses", async () => {
     payments.getPlanPriceUsd.mockRejectedValueOnce(
       new ExternalServiceError("btc down", 503)
     );
@@ -688,44 +649,5 @@ describe("handleSubscriptionAction", () => {
       )
     );
     expect(text.status).toBe(502);
-  });
-
-  it("returns the invoice when wallet confirmation never arrives", async () => {
-    vi.useFakeTimers();
-    try {
-      payments.manuallyVerifyPayment.mockResolvedValue({
-        success: false,
-        paid: false,
-      });
-      const pending = handleSubscriptionAction(
-        "user-1",
-        "top_up_subscription",
-        form({
-          targetPlanId: "starter",
-          paymentLane: "nwc_auto_renew",
-          accessDurationMonths: "1",
-        })
-      );
-      await vi.runAllTimersAsync();
-      const result = await readAction(await pending);
-      expect(result.invoice).toBe("lnbc1");
-      expect(payments.manuallyVerifyPayment).toHaveBeenCalledTimes(3);
-
-      nwc.payInvoice.mockImplementationOnce(() => new Promise(() => undefined));
-      const timed = handleSubscriptionAction(
-        "user-1",
-        "top_up_subscription",
-        form({
-          targetPlanId: "starter",
-          paymentLane: "nwc_auto_renew",
-          accessDurationMonths: "1",
-        })
-      );
-      await vi.runAllTimersAsync();
-      const timedResult = await readAction(await timed);
-      expect(timedResult.invoice).toBe("lnbc1");
-    } finally {
-      vi.useRealTimers();
-    }
   });
 });

@@ -236,7 +236,7 @@ jobs:
 
       - name: Upload coverage to Codecov
         if: steps.codecov-auth.outputs.configured == 'true'
-        uses: codecov/codecov-action@v7
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: ./coverage/lcov.info,./coverage/coverage-summary.json

@@ -117,14 +117,13 @@ export async function aggregateCanonicalOwnedBytes(userId: string) {
   return BigInt(aggregate._sum.size ?? 0);
 }
 
-export async function findMediaByIdAndUser(mediaId: string, userId: string) {
-  return prisma.media.findFirst({
-    where: { id: mediaId, userId },
+export async function removeHostedMediaFromLibrary(
+  mediaId: string,
+  userId: string
+) {
+  return prisma.media.deleteMany({
+    where: { id: mediaId, userId, provider: "BLOSSOM_SFS" },
   });
-}
-
-export async function deleteMediaById(mediaId: string) {
-  return prisma.media.delete({ where: { id: mediaId } });
 }
 
 // --- MediaAsset (media-ingest, media-processing, media-readiness)
