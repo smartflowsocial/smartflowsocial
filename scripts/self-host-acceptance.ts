@@ -27,6 +27,7 @@ import { startEphemeralRelay } from "./ephemeral-relay.mjs";
 import {
   databaseNameAccepted,
   redisIsolationProblem,
+  removeJobWhenUnlocked,
 } from "./self-host-acceptance-guards.mjs";
 import { isLoopbackHost } from "./self-host-clean-room.mjs";
 import { effectiveCampaignFinalizationFeeRateBps } from "~/features/payments/campaign-fee-policy";
@@ -522,8 +523,7 @@ async function main(): Promise<void> {
       fail("Restarting the worker changed published notes.");
     }
 
-    const existing = await queue.getJob(publishedId);
-    if (existing) await existing.remove();
+    await removeJobWhenUnlocked(() => queue.getJob(publishedId));
     const sizeBeforeDuplicate = relay.events.size;
     await enqueuePostJob(publishedId, userId, good.event, 0);
     await new Promise((resolve) => setTimeout(resolve, 2500));
