@@ -19,6 +19,7 @@ import {
   toSignedEvent,
   computeScheduledForUnix,
   delayMs,
+  requireScheduledEventOwner,
 } from "~/features/posts/queue-payload.server";
 import { isHeldByQueue, isQueuePaused } from "~/features/posts/queue-status";
 import {
@@ -258,6 +259,7 @@ async function getScheduledPostWithRetry(
   scheduledAtUtc: Date | null;
   currentState: string | null;
   queueHoldStatus: string | null;
+  user: { npub: string };
   queueType: {
     name?: string | null;
     status?: string | null;
@@ -286,6 +288,7 @@ async function getScheduledPostWithRetry(
           scheduledAtUtc: true,
           currentState: true,
           queueHoldStatus: true,
+          user: { select: { npub: true } },
           queueType: {
             select: {
               name: true,
@@ -300,6 +303,7 @@ async function getScheduledPostWithRetry(
       scheduledAtUtc: Date | null;
       currentState: string | null;
       queueHoldStatus: string | null;
+      user: { npub: string };
       queueType: {
         name?: string | null;
         status?: string | null;
@@ -867,6 +871,7 @@ export async function runScheduledPostJob(input: {
 
   const validatedSignedEvent =
     validateSignedEventCryptographically(eventToPublish);
+  requireScheduledEventOwner(validatedSignedEvent, existingPost.user.npub);
   const sanitizedRelays = await loadExecutionRelays();
 
   const { publishLatencyMs, publishResult } = await publishWithQueueSpan({

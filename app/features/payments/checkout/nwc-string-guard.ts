@@ -11,11 +11,3 @@ export function isLikelyNwcConnectionString(value: string): boolean {
     t.startsWith("nostr+walletconnect:")
   );
 }
-
-export function canSubmitAutoRenewCheckout(params: {
-  nwcEnabled: boolean;
-  nwcString: string;
-}): boolean {
-  if (params.nwcEnabled) return true;
-  return isLikelyNwcConnectionString(params.nwcString);
-}

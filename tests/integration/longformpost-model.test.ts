@@ -119,7 +119,9 @@ describe("LongFormPost Model Functions", () => {
           summary: "Article summary",
           image: "https://example.com/image.jpg",
           tags: ["article", "longform"],
-          queueTypeId: TEST_QUEUE_TYPE_ID,
+          queueType: {
+            connect: { id: TEST_QUEUE_TYPE_ID, userId: TEST_USER_ID },
+          },
           currentState: "DRAFT",
         }),
       });

@@ -18,9 +18,7 @@ vi.mock("~/features/payments", () => ({
 }));
 
 vi.mock("~/features/upload", () => ({
-  deleteMediaById: vi.fn(),
-  deleteRemoteBlossomObject: vi.fn(),
-  findMediaByIdForUser: vi.fn(),
+  removeHostedMediaFromLibrary: vi.fn(),
   getMediaAggregateForUser: vi.fn(),
   listMediaForUser: vi.fn(),
 }));

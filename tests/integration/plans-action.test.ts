@@ -28,6 +28,7 @@ vi.mock("~/features/payments/data", async (importOriginal) => {
     ...actual,
     createPlanInvoice: vi.fn(),
     checkPaymentStatus: vi.fn(),
+    getPaymentUserId: vi.fn(async () => TEST_USER_ID),
     manuallyVerifyPayment: vi.fn(),
     getPlanPriceUsd: vi.fn(),
     getPlanById: vi.fn(),
@@ -108,7 +109,7 @@ describe("Plans Action Handler", () => {
   /* eslint-enable @typescript-eslint/no-misused-promises */
 
   describe("Check Payment Status", () => {
-    it("should check payment status without authentication", async () => {
+    it("checks payment status for the signed-in owner", async () => {
       (
         PaymentsData.checkPaymentStatus as ReturnType<typeof vi.fn>
       ).mockResolvedValue({
@@ -128,13 +129,28 @@ describe("Plans Action Handler", () => {
       expect(PaymentsData.checkPaymentStatus).toHaveBeenCalledWith(
         "payment-123"
       );
-      expect(requireUser).not.toHaveBeenCalled();
+      expect(requireUser).toHaveBeenCalledWith(request);
       expect(result).toEqual({
         success: true,
         paid: true,
         paidAt: new Date("2024-01-01"),
         message: "Payment completed successfully!",
       });
+    });
+
+    it("requires a session before looking up payment status", async () => {
+      const signIn = new Response(null, {
+        status: 302,
+        headers: { Location: "/login" },
+      });
+      vi.mocked(requireUser).mockRejectedValueOnce(signIn);
+      const result = await handlePlansAction(
+        createFormData({ intent: "check_payment", paymentId: "payment-123" }),
+        new Request("http://localhost:3000/plans")
+      );
+      expect(result).toBe(signIn);
+      expect(PaymentsData.getPaymentUserId).not.toHaveBeenCalled();
+      expect(PaymentsData.checkPaymentStatus).not.toHaveBeenCalled();
     });
 
     it("should return unpaid status when payment not completed", async () => {
@@ -295,9 +311,6 @@ describe("Plans Action Handler", () => {
       (
         PaymentsData.createPlanInvoice as ReturnType<typeof vi.fn>
       ).mockResolvedValue(mockInvoice);
-      (getDecryptedUserNWC as ReturnType<typeof vi.fn>).mockResolvedValue(
-        "nostr+walletconnect://saved"
-      );
       (
         PaymentsData.manuallyVerifyPayment as ReturnType<typeof vi.fn>
       ).mockResolvedValue({
@@ -313,6 +326,7 @@ describe("Plans Action Handler", () => {
         intent: "select_plan",
         planId: "creator",
         paymentMode: "auto_renew",
+        nwcString: "nostr+walletconnect://fixture",
         billingCadence: "yearly",
         accessDurationMonths: "12",
       });
@@ -320,8 +334,12 @@ describe("Plans Action Handler", () => {
       const request = new Request("http://localhost:3000/plans");
       const result = await handlePlansAction(formData, request);
 
-      expect(updateUserNWC).not.toHaveBeenCalled();
-      expect(getDecryptedUserNWC).toHaveBeenCalledWith(TEST_USER_ID);
+      expect(updateUserNWC).toHaveBeenCalledWith(
+        TEST_USER_ID,
+        "nostr+walletconnect://fixture",
+        true
+      );
+      expect(getDecryptedUserNWC).not.toHaveBeenCalled();
       expect(PaymentsData.manuallyVerifyPayment).toHaveBeenCalledWith(
         "payment-123"
       );

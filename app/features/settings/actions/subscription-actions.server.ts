@@ -2,7 +2,6 @@
  * Subscription action handlers
  */
 
-import type { NWCClient } from "@getalby/sdk";
 import { data } from "react-router";
 
 import {
@@ -10,14 +9,12 @@ import {
   getPlanById,
   getPlanPriceUsd,
   getUserSubscription,
-  manuallyVerifyPayment,
   updateUserSubscription,
 } from "~/features/payments/data";
 import { currentDeployment } from "~/features/payments/entitlements/deployment-mode.server";
 import { LINKED_CHILD_BILLING_ERROR } from "~/features/payments/linked-account-subscription";
-import { createUserNwcClient } from "~/features/payments/nwc-relay.server";
 import type { InvoiceResponse } from "~/features/payments/types";
-import { getDecryptedUserNWC, getUserBasicInfo } from "~/features/user";
+import { getUserBasicInfo } from "~/features/user";
 import { subscriptionTopUpDescription } from "~/lib/brand";
 import { logError } from "~/lib/error-logger.server";
 import { ExternalServiceError } from "~/lib/errors";
@@ -43,104 +40,6 @@ async function rejectLinkedChildBilling(userId: string) {
 const ERROR_NO_ACTIVE_SUBSCRIPTION = "No active subscription found";
 const ERROR_SUBSCRIPTION_PLAN_NOT_FOUND = "Subscription plan not found";
 const ERROR_PLAN_NOT_FOUND = "Plan not found";
-
-/** Avoid hanging the request (Cloudflare ~100s → 520) if the wallet never completes pay. */
-const TOP_UP_NWC_PAY_TIMEOUT_MS = 55_000;
-
-function nwcWalletTopUpTimeoutError(): ExternalServiceError {
-  return new ExternalServiceError(
-    "Wallet payment timed out. Pay the Lightning invoice below if it appears.",
-    504
-  );
-}
-
-async function payNwcInvoiceWithTimeout(
-  nwcClient: NWCClient,
-  bolt11Invoice: string
-): Promise<void> {
-  let timeoutId: ReturnType<typeof setTimeout> | undefined;
-  const timeoutPromise = new Promise<never>((_, reject) => {
-    timeoutId = setTimeout(
-      () => reject(nwcWalletTopUpTimeoutError()),
-      TOP_UP_NWC_PAY_TIMEOUT_MS
-    );
-  });
-  try {
-    await Promise.race([
-      nwcClient.payInvoice({ invoice: bolt11Invoice }),
-      timeoutPromise,
-    ]);
-  } finally {
-    if (timeoutId !== undefined) {
-      clearTimeout(timeoutId);
-    }
-  }
-}
-
-/**
- * NWC auto-renew path: pay via wallet, then poll verification. Returns a response
- * when the flow finishes with success or early error; `null` means fall through
- * to returning the Lightning invoice payload.
- */
-async function tryNwcAutoRenewTopUpResponse(params: {
-  userId: string;
-  planId: string;
-  invoice: InvoiceResponse;
-}) {
-  const { userId, planId, invoice } = params;
-  const decryptedNwc = await getDecryptedUserNWC(userId);
-  if (!decryptedNwc) {
-    return data(
-      {
-        error:
-          "Connect a wallet with Nostr Wallet Connect to pay this top-up via NWC.",
-      },
-      { status: 400 }
-    );
-  }
-
-  const nwcClient = createUserNwcClient(decryptedNwc);
-  let nwcPayCompleted = false;
-  try {
-    await payNwcInvoiceWithTimeout(nwcClient, invoice.invoice);
-    nwcPayCompleted = true;
-  } catch (nwcError) {
-    logError(
-      nwcError instanceof Error ? nwcError : new Error(String(nwcError)),
-      {
-        userId,
-        planId,
-        message:
-          "Top-up: NWC payInvoice failed or timed out; returning invoice for manual pay",
-      }
-    );
-  } finally {
-    try {
-      nwcClient.close();
-    } catch {
-      /* ignore */
-    }
-  }
-
-  if (!nwcPayCompleted) {
-    return null;
-  }
-
-  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-  for (let i = 0; i < 3; i++) {
-    const verification = await manuallyVerifyPayment(invoice.paymentId);
-    if (verification.success && verification.paid) {
-      return {
-        success: true,
-        paid: true,
-        message: "Top-up completed successfully.",
-      };
-    }
-    await sleep(500);
-  }
-
-  return null;
-}
 
 function topUpInvoiceJsonPayload(params: {
   invoice: InvoiceResponse;
@@ -371,17 +270,6 @@ async function handleTopUpSubscription(userId: string, formData: FormData) {
 
     if (invoice.invoice === "free_plan") {
       return data({ error: "Free plan cannot be topped up" }, { status: 400 });
-    }
-
-    if (billingPaymentMethod === "nwc_auto_renew") {
-      const nwcOutcome = await tryNwcAutoRenewTopUpResponse({
-        userId,
-        planId: plan.id,
-        invoice,
-      });
-      if (nwcOutcome) {
-        return nwcOutcome;
-      }
     }
 
     return topUpInvoiceJsonPayload({

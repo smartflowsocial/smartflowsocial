@@ -16,12 +16,11 @@
 import "dotenv/config";
 
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
-import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { connect as connectNet, createServer } from "node:net";
 import path from "node:path";
 
-import { finalizeEvent, getPublicKey } from "nostr-tools";
+import { finalizeEvent, generateSecretKey } from "nostr-tools";
 import WebSocket from "ws";
 
 import { startEphemeralRelay } from "./ephemeral-relay.mjs";
@@ -77,8 +76,7 @@ function freePort(): Promise<number> {
   });
 }
 
-function signedNote(content: string) {
-  const secretKey = randomBytes(32);
+function signedNote(content: string, secretKey: Uint8Array) {
   const event = finalizeEvent(
     {
       kind: 1,
@@ -88,7 +86,7 @@ function signedNote(content: string) {
     },
     secretKey
   );
-  return { pubkey: getPublicKey(secretKey), event };
+  return { pubkey: event.pubkey, event };
 }
 
 function readFromRelay(
@@ -416,7 +414,8 @@ async function main(): Promise<void> {
       );
     }
 
-    const good = signedNote("SmartFlowSocial self-host acceptance");
+    const signer = generateSecretKey();
+    const good = signedNote("SmartFlowSocial self-host acceptance", signer);
     const user = await prisma.user.create({
       data: {
         npub: good.pubkey,
@@ -482,7 +481,8 @@ async function main(): Promise<void> {
 
     await stopProcess(worker);
     const queued = signedNote(
-      "SmartFlowSocial queued while the worker is down"
+      "SmartFlowSocial queued while the worker is down",
+      signer
     );
     const queuedId = await createPost(queued, [relay.url]);
     await new Promise((resolve) => setTimeout(resolve, 1500));
@@ -531,7 +531,7 @@ async function main(): Promise<void> {
       fail("A second job for a published note wrote another event.");
     }
 
-    const outage = signedNote("SmartFlowSocial relay outage");
+    const outage = signedNote("SmartFlowSocial relay outage", signer);
     const outageId = await createPost(outage, ["ws://127.0.0.1:1"]);
     await waitFor(
       "retryable relay outage",

@@ -19,10 +19,7 @@ import {
   getAvailableCheckoutMethods,
 } from "~/features/payments/checkout/checkout-method-config";
 import type { PlanCheckoutPricing } from "~/features/payments/checkout/checkout-pricing";
-import {
-  canSubmitAutoRenewCheckout,
-  isLikelyNwcConnectionString,
-} from "~/features/payments/checkout/nwc-string-guard";
+import { isLikelyNwcConnectionString } from "~/features/payments/checkout/nwc-string-guard";
 import { CheckoutSummary } from "~/features/payments/components/checkout/CheckoutSummary";
 import { PaymentMethodSelector } from "~/features/payments/components/checkout/PaymentMethodSelector";
 import { TrustStrip } from "~/features/payments/components/checkout/TrustStrip";
@@ -43,8 +40,6 @@ interface SubscriptionCheckoutModalProps {
   manualDurations: readonly number[];
   selectedManualDurationMonths: number;
   onSelectedManualDurationMonthsChange: (months: number) => void;
-  nwcEnabled: boolean;
-  maskedNwcString?: string;
   nwcString: string;
   onNwcStringChange: (value: string) => void;
   onSelectManual: () => void;
@@ -67,8 +62,6 @@ export function SubscriptionCheckoutModal({
   manualDurations,
   selectedManualDurationMonths,
   onSelectedManualDurationMonthsChange,
-  nwcEnabled,
-  maskedNwcString,
   nwcString,
   onNwcStringChange,
   onSelectManual,
@@ -100,10 +93,9 @@ export function SubscriptionCheckoutModal({
   const accessMonths =
     billingCadence === "yearly" ? 12 : selectedManualDurationMonths;
 
-  const autoRenewOk = canSubmitAutoRenewCheckout({ nwcEnabled, nwcString });
+  const autoRenewOk = isLikelyNwcConnectionString(nwcString);
   const showNwcError =
     nwcTouched &&
-    !nwcEnabled &&
     nwcString.trim().length > 0 &&
     !isLikelyNwcConnectionString(nwcString);
 
@@ -216,11 +208,6 @@ export function SubscriptionCheckoutModal({
                     autoComplete="off"
                     className="focus-ring border-border bg-surface-hover text-text focus:border-brand min-h-[84px] w-full rounded-lg border px-3 py-2 text-xs"
                   />
-                  {nwcEnabled && maskedNwcString ? (
-                    <p className="text-text-secondary mt-1 text-xs">
-                      Leave empty to bill the saved wallet ({maskedNwcString})
-                    </p>
-                  ) : null}
                   {showNwcError ? (
                     <p className="text-danger mt-1 text-xs" role="alert">
                       Enter a valid Nostr Wallet Connect URL
@@ -228,8 +215,9 @@ export function SubscriptionCheckoutModal({
                     </p>
                   ) : (
                     <p className="text-text-secondary mt-1 text-xs">
-                      We request payments through your wallet - you approve each
-                      charge. We never custody funds.
+                      Enter a connection to authorize the first payment and
+                      scheduled renewals. Your wallet controls the spending
+                      permissions and limits.
                     </p>
                   )}
                 </div>
