@@ -131,7 +131,7 @@ describe("Post Commands", () => {
           // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment -- Jest expect matchers have complex types
           data: expect.objectContaining({
             queueType: {
-              connect: { id: "queue-123" },
+              connect: { id: "queue-123", userId: TEST_USER_ID },
             },
           }),
         })

@@ -104,6 +104,7 @@ describe("Post Model Functions", () => {
           queueType: {
             connect: {
               id: TEST_QUEUE_TYPE_ID,
+              userId: TEST_USER_ID,
             },
           },
         }),
@@ -150,6 +151,7 @@ describe("Post Model Functions", () => {
           queueType: {
             connect: {
               id: TEST_QUEUE_TYPE_ID,
+              userId: TEST_USER_ID,
             },
           },
         }),

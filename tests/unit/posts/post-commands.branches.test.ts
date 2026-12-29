@@ -393,7 +393,9 @@ describe("post command branches", () => {
       expect(data["threadGroupId"]).toBe("thread-1");
       expect(data["replyToEventId"]).toBe("reply-evt");
       expect(data["replyTo"]).toEqual({ connect: { id: "reply-1" } });
-      expect(data["queueType"]).toEqual({ connect: { id: "queue-1" } });
+      expect(data["queueType"]).toEqual({
+        connect: { id: "queue-1", userId: "user-1" },
+      });
       expect(data["hashTagPreset"]).toEqual({ connect: { id: "preset-1" } });
       expect(data["repostOf"]).toEqual({ connect: { id: "repost-1" } });
       expect(data["quoteOf"]).toEqual({ connect: { id: "quote-1" } });
@@ -519,7 +521,9 @@ describe("post command branches", () => {
       expect(data["scheduledAtUtc"]).toEqual(SCHEDULED_AT);
       expect(data["nominalScheduledAtUtc"]).toEqual(SCHEDULED_AT);
       expect(data["repostConditions"]).toEqual({ minReactions: 2 });
-      expect(data["queueType"]).toEqual({ connect: { id: "queue-1" } });
+      expect(data["queueType"]).toEqual({
+        connect: { id: "queue-1", userId: "user-1" },
+      });
       expect(data["manual_override"]).toBe(true);
       expect(data["postKind"]).toBe("QUOTE");
       expect(transitionData()["reason"]).toBe("Post created with schedule");
