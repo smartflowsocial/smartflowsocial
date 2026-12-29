@@ -61,6 +61,14 @@ describe("Core: Signer recovery", () => {
     })
       .its("status")
       .should("eq", 400);
+
+    cy.request("/dashboard/account/export")
+      .its("body.user")
+      .should((user) => {
+        expect(user).to.have.property("npub");
+        expect(user).not.to.have.property("primarySignerProfile");
+        expect(user).not.to.have.property("encryptedNwc");
+      });
   });
 });
 /* eslint-enable testing-library/prefer-screen-queries */
