@@ -120,10 +120,14 @@ describe("Queue Types Service", () => {
 
       const updateCall = (prisma.queueType.update as ReturnType<typeof vi.fn>)
         .mock.calls[0]?.[0] as
-        | { data?: { hashTagPreset?: { connect?: { id?: string } } } }
+        | {
+            data?: {
+              hashTagPreset?: { connect?: { id?: string; userId?: string } };
+            };
+          }
         | undefined;
       expect(updateCall?.data?.hashTagPreset).toEqual({
-        connect: { id: "preset-1" },
+        connect: { id: "preset-1", userId: TEST_USER_ID },
       });
     });
 
