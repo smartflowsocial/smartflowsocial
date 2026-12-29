@@ -1,6 +1,5 @@
-import { NWCClient } from "@getalby/sdk";
-
 import { MAX_NWC_TIMEOUT_MS } from "~/features/payments/campaign-payout-resolution";
+import { createUserNwcClient } from "~/features/payments/nwc-relay.server";
 import {
   normalizePaymentHex,
   verifiedPreimage,
@@ -62,10 +61,6 @@ type PayAttempt =
   | { type: "error"; error: unknown }
   | { type: "timeout" }
   | { type: "lookup"; value: unknown };
-
-function defaultNwcClient(nwcUrl: string): AuthorizedNwcClient {
-  return new NWCClient({ nostrWalletConnectUrl: nwcUrl });
-}
 
 function errorText(error: unknown): string {
   if (error instanceof Error) return error.message;
@@ -380,7 +375,7 @@ export async function payAuthorizedBolt11(args: {
     return failedResult("rejected", "invoice_rejected", checked.error, null);
   }
 
-  const factory = args.clientFactory ?? defaultNwcClient;
+  const factory = args.clientFactory ?? createUserNwcClient;
   let client: AuthorizedNwcClient;
   try {
     client = factory(args.nwcUrl);
@@ -511,7 +506,7 @@ export async function lookupAuthorizedPayment(args: {
   timeoutMs?: number;
   clientFactory?: (nwcUrl: string) => AuthorizedNwcClient;
 }): Promise<LookupInterpretation> {
-  const factory = args.clientFactory ?? defaultNwcClient;
+  const factory = args.clientFactory ?? createUserNwcClient;
   let client: AuthorizedNwcClient;
   try {
     client = factory(args.nwcUrl);

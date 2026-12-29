@@ -192,6 +192,7 @@ overrides:
   cross-spawn@>=7.0.0 <7.1.1: 7.1.1
 
 patchedDependencies:
+  '@getalby/sdk@9.0.0': 4995f104b6431417ee09c3966bf630062a6d4a64b80538b65785a358d273b3c7
   nostr-tools@2.26.1: 21fa3ab5339c745f0845c9acbc1c85f61e9e0023beca07848a0149f70eb9ce89
 
 importers:
@@ -206,7 +207,7 @@ importers:
         version: 3.1.1
       '@getalby/sdk':
         specifier: ^9.0.0
-        version: 9.0.0(@typescript/typescript6@6.0.2)(nostr-wasm@0.1.0)
+        version: 9.0.0(patch_hash=4995f104b6431417ee09c3966bf630062a6d4a64b80538b65785a358d273b3c7)(@typescript/typescript6@6.0.2)(nostr-wasm@0.1.0)
       '@hookform/resolvers':
         specifier: ^7.0.7
         version: 7.0.7(@standard-schema/spec@1.1.0)(ajv@8.20.0)(joi@18.3.1)(react-hook-form@7.92.0(@types/react@19.3.4)(react@19.3.1))(valibot@1.5.0(@typescript/typescript6@6.0.2))(zod@4.6.7)
@@ -441,6 +442,9 @@ importers:
       turndown:
         specifier: ^7.2.5
         version: 7.2.5
+      undici:
+        specifier: 8.12.4
+        version: 8.12.4
       uuid:
         specifier: ^14.0.3
         version: 14.0.3
@@ -8112,7 +8116,7 @@ snapshots:
 
   '@getalby/lightning-tools@9.0.2': {}
 
-  '@getalby/sdk@9.0.0(@typescript/typescript6@6.0.2)(nostr-wasm@0.1.0)':
+  '@getalby/sdk@9.0.0(patch_hash=4995f104b6431417ee09c3966bf630062a6d4a64b80538b65785a358d273b3c7)(@typescript/typescript6@6.0.2)(nostr-wasm@0.1.0)':
     dependencies:
       '@getalby/lightning-tools': 9.0.2
       '@webbtc/webln-types': 3.0.0

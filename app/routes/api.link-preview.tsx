@@ -1,138 +1,91 @@
-import { type LoaderFunctionArgs } from "react-router";
+import type { LoaderFunctionArgs } from "react-router";
 
-import { ValidationError, ExternalServiceError } from "~/lib/errors";
+import { ExternalServiceError, ValidationError } from "~/lib/errors";
 import { jsonResponse } from "~/lib/http/json-response";
+import {
+  fetchPublicResource,
+  isAllowedPublicResourceUrl,
+  readBoundedResource,
+} from "~/lib/outbound-url.server";
 import { buildCacheKey, getOrSetJson } from "~/lib/redis-cache.server";
 
-type AssertFunction = (
-  condition: boolean,
-  message: string,
-  context?: Record<string, unknown>
-) => asserts condition;
+const MAX_HTML_BYTES = 256 * 1024;
+
+function parsePreview(html: string) {
+  const title = html.match(/<title[^>]*>([^<]+)<\/title>/i);
+  const description =
+    html.match(
+      /<meta[^>]*name=["']description["'][^>]*content=["']([^"']+)["'][^>]*>/i
+    ) ??
+    html.match(
+      /<meta[^>]*content=["']([^"']+)["'][^>]*name=["']description["'][^>]*>/i
+    );
+  const image =
+    html.match(
+      /<meta[^>]*property=["']og:image["'][^>]*content=["']([^"']+)["'][^>]*>/i
+    ) ??
+    html.match(
+      /<meta[^>]*content=["']([^"']+)["'][^>]*property=["']og:image["'][^>]*>/i
+    );
+  return {
+    title: title?.[1]?.trim() ?? "",
+    description: description?.[1]?.trim() ?? "",
+    image: { url: image?.[1]?.trim() ?? "" },
+  };
+}
+
+async function fetchPreview(target: URL) {
+  let response: Response | null;
+  try {
+    response = await fetchPublicResource(target, {
+      allowHttp: true,
+      timeoutMs: 5000,
+      headers: { "User-Agent": "Mozilla/5.0 (compatible; LinkPreview/1.0)" },
+    });
+  } catch {
+    throw new ExternalServiceError("Failed to fetch URL", 502);
+  }
+  if (!response)
+    throw new ExternalServiceError("Invalid preview redirect", 502);
+  if (!response.ok) {
+    await response.body?.cancel();
+    throw new ExternalServiceError(
+      `Failed to fetch URL: HTTP ${response.status}`,
+      response.status >= 500 ? 502 : response.status
+    );
+  }
+  const bytes = await readBoundedResource(response, MAX_HTML_BYTES).catch(
+    () => null
+  );
+  if (!bytes)
+    throw new ExternalServiceError("Unable to read preview response", 502);
+  return parsePreview(bytes.toString("utf8"));
+}
 
 export async function loader({ url }: LoaderFunctionArgs) {
   try {
-    const errorHandler = await import("~/lib/error-handler.server");
-    const assert: AssertFunction = errorHandler.assert;
-
-    const targetUrlParam = url.searchParams.get("url");
-
-    assert(targetUrlParam !== null, "URL parameter is required", {
-      searchParams: Array.from(url.searchParams.entries()),
-    });
-
-    const targetUrl = targetUrlParam;
-
-    // Validate URL format
-    try {
-      new URL(targetUrl);
-    } catch {
-      throw new ValidationError("Invalid URL format", { targetUrl });
+    const raw = url.searchParams.get("url");
+    const target = raw && URL.parse(raw);
+    if (!target || !isAllowedPublicResourceUrl(target, true)) {
+      throw new ValidationError("A public HTTP or HTTPS URL is required");
     }
-
-    assert(
-      targetUrl.startsWith("http://") || targetUrl.startsWith("https://"),
-      "URL must start with http:// or https://",
-      { targetUrl }
-    );
-
-    const cacheKey = buildCacheKey({
-      namespace: "link-preview",
-      version: "v1",
-      parts: { targetUrl },
-    });
-
-    const html = await getOrSetJson<string>({
+    target.hash = "";
+    const meta = await getOrSetJson({
       cache: "link-preview",
-      key: cacheKey,
-      ttlSeconds: 3600, // 1h: link metadata is relatively stable
-      negativeTtlSeconds: 60, // 1m: avoid hammering broken URLs
-      shouldNegativeCache: (value) => !value || value.trim().length === 0,
-      compute: async () => {
-        // Fetch the URL
-        let response: Response;
-        try {
-          response = await fetch(targetUrl, {
-            headers: {
-              "User-Agent": "Mozilla/5.0 (compatible; LinkPreview/1.0)",
-            },
-            signal: AbortSignal.timeout(5000),
-          });
-        } catch (error) {
-          throw new ExternalServiceError("Failed to fetch URL", 502, {
-            service: "LinkPreview",
-            targetUrl,
-            originalError:
-              error instanceof Error ? error.message : String(error),
-          });
-        }
-
-        if (!response.ok) {
-          throw new ExternalServiceError(
-            `Failed to fetch URL: HTTP ${response.status}`,
-            response.status >= 500 ? 502 : response.status,
-            {
-              service: "LinkPreview",
-              targetUrl,
-              status: response.status,
-              statusText: response.statusText,
-            }
-          );
-        }
-
-        try {
-          return await response.text();
-        } catch (error) {
-          throw new ExternalServiceError(
-            "Failed to read response from URL",
-            502,
-            {
-              service: "LinkPreview",
-              targetUrl,
-              originalError:
-                error instanceof Error ? error.message : String(error),
-            }
-          );
-        }
-      },
+      key: buildCacheKey({
+        namespace: "link-preview",
+        version: "v2",
+        parts: { targetUrl: target.href },
+      }),
+      ttlSeconds: 3600,
+      negativeTtlSeconds: 60,
+      shouldNegativeCache: (value) =>
+        !value.title && !value.description && !value.image.url,
+      compute: () => fetchPreview(target),
     });
-
-    const titleMatch = html.match(/<title[^>]*>([^<]+)<\/title>/i);
-    const descriptionMatch =
-      html.match(
-        /<meta[^>]*name=["']description["'][^>]*content=["']([^"']+)["'][^>]*>/i
-      ) || // eslint-disable-line @typescript-eslint/prefer-nullish-coalescing -- Boolean OR for trying multiple regex patterns
-      html.match(
-        /<meta[^>]*content=["']([^"']+)["'][^>]*name=["']description["'][^>]*>/i
-      );
-    const imageMatch =
-      html.match(
-        /<meta[^>]*property=["']og:image["'][^>]*content=["']([^"']+)["'][^>]*>/i
-      ) || // eslint-disable-line @typescript-eslint/prefer-nullish-coalescing -- Boolean OR for trying multiple regex patterns
-      html.match(
-        /<meta[^>]*content=["']([^"']+)["'][^>]*property=["']og:image["'][^>]*>/i
-      );
-
-    const title = titleMatch?.[1] ? titleMatch[1].trim() : "";
-    const description = descriptionMatch?.[1] ? descriptionMatch[1].trim() : "";
-    const image = imageMatch?.[1] ? imageMatch[1].trim() : "";
-
-    return {
-      success: 1,
-      meta: {
-        title,
-        description,
-        image: {
-          url: image,
-        },
-      },
-    };
+    return { success: 1, meta };
   } catch (error) {
-    // If error is a Response (e.g., redirect from requireUserId), return it
-    if (error instanceof Response) {
-      return error;
-    }
-    // Use dynamic import to avoid bundling issues
+    if (error instanceof Response) return error;
     const { createErrorResponse } = await import("~/lib/error-handler.server");
     const [errorResponse, statusCode] = createErrorResponse(error);
     return jsonResponse(

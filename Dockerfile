@@ -7,7 +7,8 @@ ENV NODE_ENV=production
 ENV HUSKY=0
 
 # OpenSSL is needed by Prisma and wget by container health checks.
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates openssl wget \
+RUN apt-get update && apt-get upgrade -y \
+  && apt-get install -y --no-install-recommends ca-certificates openssl wget \
   && rm -rf /var/lib/apt/lists/*
 
 FROM base AS toolchain
@@ -60,6 +61,10 @@ RUN set -eu; for tool in reconcile-checkpoint-evidence reconcile-engagement-evid
 
 # Finally, build the production image with minimal footprint
 FROM base
+
+# Runtime commands use Node directly. Package managers are only needed at build time.
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx \
+  /usr/local/bin/yarn /usr/local/bin/yarnpkg /opt/yarn-v*
 
 # Empty unless the image build passes them. Unknown stays unknown at runtime.
 ARG SOURCE_COMMIT=

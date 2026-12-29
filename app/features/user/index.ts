@@ -18,6 +18,7 @@ export type {
 export {
   updateUserProfile,
   getUserById,
+  getUserBillingProfile,
   getUserByNpub,
   createUser,
   type UserWithHashTagPresets,

@@ -2,7 +2,7 @@
  * Subscription action handlers
  */
 
-import { NWCClient } from "@getalby/sdk";
+import type { NWCClient } from "@getalby/sdk";
 import { data } from "react-router";
 
 import {
@@ -15,6 +15,7 @@ import {
 } from "~/features/payments/data";
 import { currentDeployment } from "~/features/payments/entitlements/deployment-mode.server";
 import { LINKED_CHILD_BILLING_ERROR } from "~/features/payments/linked-account-subscription";
+import { createUserNwcClient } from "~/features/payments/nwc-relay.server";
 import type { InvoiceResponse } from "~/features/payments/types";
 import { getDecryptedUserNWC, getUserBasicInfo } from "~/features/user";
 import { subscriptionTopUpDescription } from "~/lib/brand";
@@ -98,9 +99,7 @@ async function tryNwcAutoRenewTopUpResponse(params: {
     );
   }
 
-  const nwcClient = new NWCClient({
-    nostrWalletConnectUrl: decryptedNwc,
-  });
+  const nwcClient = createUserNwcClient(decryptedNwc);
   let nwcPayCompleted = false;
   try {
     await payNwcInvoiceWithTimeout(nwcClient, invoice.invoice);

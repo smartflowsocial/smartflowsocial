@@ -90,6 +90,21 @@ describe("LNURL pay invoice fetch", () => {
     expect(malformed).toMatchObject({ ok: false, code: "invalid_response" });
   });
 
+  it("rejects an oversized response before processing the callback", async () => {
+    const fetchMock = vi.fn(async () =>
+      jsonResponse({ extra: "x".repeat(65_536) })
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(fetchLnurlPayInvoice(metadataUrl, 100)).resolves.toMatchObject(
+      {
+        ok: false,
+        code: "invalid_response",
+      }
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it("rejects a fractional requested amount before calling the network", async () => {
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);

@@ -746,7 +746,8 @@ Get display name for a Nostr pubkey (e.g. for "Signing in as username"). No auth
 
 #### GET `/api/link-preview`
 
-Fetch Open Graph preview data for a URL.
+Fetch Open Graph preview data from a public HTTP or HTTPS website. Requests use the standard ports,
+follow up to three public redirects, and read up to 256 KiB.
 
 **Query Parameters:**
 
@@ -756,9 +757,12 @@ Fetch Open Graph preview data for a URL.
 
 ```json
 {
-  "title": "Page Title",
-  "description": "Page description",
-  "image": "https://example.com/og-image.jpg"
+  "success": 1,
+  "meta": {
+    "title": "Page Title",
+    "description": "Page description",
+    "image": { "url": "https://example.com/og-image.jpg" }
+  }
 }
 ```
 
@@ -941,7 +945,8 @@ errors.
 
 #### GET `/api/error-metrics`
 
-Get error metrics and statistics.
+Get aggregate error metrics and statistics. The route requires a signed-in operator listed in
+`ADMIN_NPUBS`.
 
 **Query Parameters:**
 
