@@ -8,8 +8,8 @@ export function secretsMatch(
   provided: string | undefined,
   expected: string | undefined
 ): boolean {
-  const left = provided?.trim() ?? "";
-  const right = expected?.trim() ?? "";
+  const left = Buffer.from(provided?.trim() ?? "");
+  const right = Buffer.from(expected?.trim() ?? "");
   if (left.length === 0 || left.length !== right.length) return false;
-  return timingSafeEqual(Buffer.from(left), Buffer.from(right));
+  return timingSafeEqual(left, right);
 }

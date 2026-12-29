@@ -33,6 +33,7 @@ import { requireAnySubscription } from "~/features/payments";
 import { createContestFinalizationInvoice } from "~/features/payments/data/payment.commands.server";
 import { PAYOUT_SKIP_NOTE_WALLET_NOT_CONNECTED } from "~/features/payments/payout-skip-messages.server";
 import { hasUsableNwc } from "~/features/user";
+import { withCSRFProtection } from "~/lib/csrf.server";
 import { ExternalServiceError } from "~/lib/errors";
 import { featureFlags } from "~/lib/feature-flags.server";
 import {
@@ -308,7 +309,9 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
   };
 }
 
-export async function action({ request, params }: ActionFunctionArgs) {
+export const action = withCSRFProtection(handleAction);
+
+async function handleAction({ request, params }: ActionFunctionArgs) {
   if (!featureFlags.contestsV1Enabled) {
     throw new Response("Not found", { status: 404 });
   }

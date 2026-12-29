@@ -431,9 +431,21 @@ export async function uploadFileToBlossom(
     });
     const result = (await response.json()) as {
       success?: boolean;
-      file?: { url: string; provider?: string };
+      file?: {
+        url: string;
+        provider?: string;
+        sha256?: string;
+        mimeType?: string;
+      };
       error?: string;
-      data?: { file?: { url: string; provider?: string } };
+      data?: {
+        file?: {
+          url: string;
+          provider?: string;
+          sha256?: string;
+          mimeType?: string;
+        };
+      };
     };
 
     const blossomErrorMessage = result.error ?? "";
@@ -464,6 +476,8 @@ export async function uploadFileToBlossom(
           name: file.name,
           extension: file.name.split(".").pop() ?? "",
           provider: blobProvider,
+          sha256: fileData.sha256,
+          mimeType: fileData.mimeType,
         },
       };
     }

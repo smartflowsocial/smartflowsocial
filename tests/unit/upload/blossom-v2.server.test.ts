@@ -655,7 +655,7 @@ describe("blossom v2 tokens", () => {
         pubkey: "ab",
         sha256: SHA,
         size: 10,
-        url: "https://blossom.example/ab",
+        url: `https://blossom.example/${SHA}.jpg`,
       },
     ];
     await expect(commitBlossomBatch("batch-1", items)).resolves.toEqual({
@@ -665,7 +665,7 @@ describe("blossom v2 tokens", () => {
       statuses: [],
     });
     const period = blossomRepo.commitBlossomBatch.mock.calls[0]?.[2];
-    expect(blossomRepo.commitBlossomBatch.mock.calls[0]?.[0]).toBe(items);
+    expect(blossomRepo.commitBlossomBatch.mock.calls[0]?.[0]).toEqual(items);
     expect(blossomRepo.commitBlossomBatch.mock.calls[0]?.[1]).toBe("batch-1");
     expect(period?.getUTCDate()).toBe(1);
     expect(period?.getUTCHours()).toBe(0);

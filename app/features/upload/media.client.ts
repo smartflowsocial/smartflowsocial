@@ -113,7 +113,12 @@ async function commitUploads(
 ): Promise<Array<{ resultIndex: number; finalUrl: string }>> {
   const items = results
     .map((result, index) => {
-      if (!result.success || !result.file) return null;
+      if (
+        !result.success ||
+        !result.file ||
+        result.file.provider === "BLOSSOM_SFS"
+      )
+        return null;
       const file = originalFiles[index];
       if (!file) return null;
       return {
@@ -171,7 +176,12 @@ function markMissingCommitsAsFinalizeFailed(
   const indices = new Set(committed.map((c) => c.resultIndex));
   for (let i = 0; i < results.length; i++) {
     const r = results[i];
-    if (r?.success && r.file && !indices.has(i)) {
+    if (
+      r?.success &&
+      r.file &&
+      r.file.provider !== "BLOSSOM_SFS" &&
+      !indices.has(i)
+    ) {
       const failed = enrichFailedUploadResult({
         success: false,
         error: defaultMessageForUploadError(

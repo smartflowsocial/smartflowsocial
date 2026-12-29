@@ -75,7 +75,13 @@ async function compensateRejectedUpload(
 export async function findMediaByUserAndUrl(userId: string, url: string) {
   return prisma.media.findFirst({
     where: { userId, url },
-    select: { id: true },
+    select: {
+      id: true,
+      mimeType: true,
+      size: true,
+      sha256: true,
+      provider: true,
+    },
   });
 }
 
@@ -188,24 +194,36 @@ export async function findMediaAssetsByIds(assetIds: string[]) {
 }
 
 // --- MediaVariant (media-delivery, media-processing)
-export async function findMediaVariantByAssetAndKind(
-  assetId: string,
-  variantKind: string,
-  options?: { status?: string; url?: string }
-) {
-  const where: {
-    assetId: string;
-    variantKind: string;
-    status?: MediaVariantStatus;
-    url?: string;
-  } = { assetId, variantKind };
-  if (options?.status) where.status = options.status as MediaVariantStatus;
-  if (options?.url) where.url = options.url;
-  return prisma.mediaVariant.findFirst({
-    where,
-    orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
-    select: { url: true },
+export async function findMediaDelivery(assetId: string, kind: string) {
+  return prisma.mediaAsset.findUnique({
+    where: { id: assetId },
+    select: {
+      userId: true,
+      user: { select: { npub: true } },
+      sha256: true,
+      status: true,
+      variants: {
+        where: { status: "ready", variantKind: { in: [kind, "original"] } },
+        orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
+        select: { url: true, provider: true, variantKind: true },
+      },
+    },
   });
+}
+
+export function findPublishedMediaReferences(userId: string, url: string) {
+  return prisma.$queryRaw<Array<{ signedEvent: unknown }>>`
+    SELECT "signedEvent"
+      FROM "Post"
+     WHERE "userId" = ${userId} AND "publishedAt" IS NOT NULL
+       AND strpos("signedEvent"::text, ${url}) > 0
+    UNION ALL
+    SELECT "signedEvent"
+      FROM "LongFormPost"
+     WHERE "userId" = ${userId} AND "publishedAt" IS NOT NULL
+       AND strpos("signedEvent"::text, ${url}) > 0
+    LIMIT 16
+  `;
 }
 
 export async function findMediaVariantByAssetKindProviderUrl(
@@ -271,12 +289,4 @@ export async function updateMediaVariant(
         ? { status: data.status as MediaVariantStatus }
         : {},
   });
-}
-
-export async function findMediaAssetStatus(assetId: string) {
-  const asset = await prisma.mediaAsset.findUnique({
-    where: { id: assetId },
-    select: { status: true },
-  });
-  return asset?.status ?? null;
 }

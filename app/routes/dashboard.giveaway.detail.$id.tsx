@@ -52,6 +52,7 @@ import { createGiveawayFinalizationInvoice } from "~/features/payments/data/paym
 import { getEffectiveGiveawayPlanLimits } from "~/features/payments/entitlements/deployment-mode.server";
 import { getPlanDisplayName, getUserPlanType } from "~/features/payments/types";
 import { getUserNWC, hasUsableNwc } from "~/features/user";
+import { withCSRFProtection } from "~/lib/csrf.server";
 import { ExternalServiceError } from "~/lib/errors";
 import {
   DeferredRouteLoaderProvider,
@@ -284,7 +285,9 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
 }
 
 /* eslint-disable sonarjs/cognitive-complexity -- action handles multiple form actions */
-export async function action({ request, url, params }: ActionFunctionArgs) {
+export const action = withCSRFProtection(handleAction);
+
+async function handleAction({ request, url, params }: ActionFunctionArgs) {
   const userId = await requireUserId(request);
   await requireAnySubscription(userId);
 

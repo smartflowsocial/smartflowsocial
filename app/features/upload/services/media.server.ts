@@ -12,6 +12,8 @@ import {
   aggregateMediaByUser,
 } from "../repositories/media-data.server";
 
+import { blossomMediaUrl } from "./media-url.server";
+
 export interface CreateMediaParams {
   userId: string;
   url: string;
@@ -38,7 +40,12 @@ export async function listMediaForUser(
   userId: string,
   options: { skip: number; take: number; provider?: string }
 ) {
-  return findMediaManyByUser(userId, options);
+  const rows = await findMediaManyByUser(userId, options);
+  return rows.filter(
+    (row) =>
+      row.provider !== "BLOSSOM_SFS" ||
+      blossomMediaUrl(row.url, row.sha256, row.provider) !== null
+  );
 }
 
 export async function getMediaAggregateForUser(

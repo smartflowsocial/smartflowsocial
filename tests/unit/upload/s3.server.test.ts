@@ -95,6 +95,9 @@ const s3 = vi.hoisted(() => {
   return { commands, clients, send, S3Client, PutObjectCommand };
 });
 
+const { createMedia } = vi.hoisted(() => ({ createMedia: vi.fn() }));
+vi.mock("~/features/upload/services/media.server", () => ({ createMedia }));
+
 vi.mock("@aws-sdk/client-s3", () => ({
   S3Client: s3.S3Client,
   PutObjectCommand: s3.PutObjectCommand,
@@ -323,6 +326,13 @@ describe("s3 uploads", () => {
       ])
     );
     expect(url).toBe("https://cdn.example.com/clients/user-9/fixed-uuid.png");
+    expect(createMedia).toHaveBeenCalledWith({
+      userId: "user-9",
+      url,
+      provider: "S3",
+      size: 3,
+      mimeType: "image/png",
+    });
     expect(s3.commands[0]?.Body).toEqual(Buffer.from([1, 2, 3]));
     expect(validation.validateUpload).toHaveBeenCalledWith(
       Buffer.from([1, 2, 3]),

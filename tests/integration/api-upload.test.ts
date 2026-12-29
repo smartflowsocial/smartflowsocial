@@ -61,6 +61,7 @@ describe("API: Upload", () => {
         const request = new Request("http://localhost:3000/api/upload", {
           method: "POST",
           headers: {
+            Origin: "http://localhost:3000",
             "Content-Type":
               "multipart/form-data; boundary=----WebKitFormBoundary",
           },
@@ -113,6 +114,7 @@ describe("API: Upload", () => {
         const request = new Request("http://localhost:3000/api/upload", {
           method: "POST",
           headers: {
+            Origin: "http://localhost:3000",
             "Content-Type": "multipart/form-data",
           },
         });
@@ -144,6 +146,7 @@ describe("API: Upload", () => {
         const request = new Request("http://localhost:3000/api/upload", {
           method: "POST",
           headers: {
+            Origin: "http://localhost:3000",
             "Content-Type": "multipart/form-data",
           },
         });
@@ -164,6 +167,7 @@ describe("API: Upload", () => {
         const request = new Request("http://localhost:3000/api/upload", {
           method: "POST",
           headers: {
+            Origin: "http://localhost:3000",
             "Content-Type": "application/json",
           },
         });
@@ -211,6 +215,7 @@ describe("API: Upload", () => {
         const request = new Request("http://localhost:3000/api/upload", {
           method: "POST",
           headers: {
+            Origin: "http://localhost:3000",
             "Content-Type": "multipart/form-data",
           },
         });
@@ -253,6 +258,7 @@ describe("API: Upload", () => {
         const request = new Request("http://localhost:3000/api/upload", {
           method: "POST",
           headers: {
+            Origin: "http://localhost:3000",
             "Content-Type": "multipart/form-data",
           },
         });
@@ -295,6 +301,7 @@ describe("API: Upload", () => {
         const request = new Request("http://localhost:3000/api/upload", {
           method: "POST",
           headers: {
+            Origin: "http://localhost:3000",
             "Content-Type": "multipart/form-data",
           },
         });

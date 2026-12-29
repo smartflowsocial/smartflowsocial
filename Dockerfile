@@ -86,6 +86,7 @@ COPY --from=build /myapp/prisma.config.ts /myapp/prisma.config.ts
 COPY --from=build /myapp/app/lib/prisma-command-url.ts /myapp/app/lib/prisma-command-url.ts
 
 EXPOSE 3000
+USER node
 
 # Run the bundled Prisma CLI and hand signals directly to the supervisor.
 # The production entrypoint must work without access to the package registry.

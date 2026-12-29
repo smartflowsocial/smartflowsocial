@@ -84,13 +84,6 @@ function buildAllowedOrigins(): string[] {
   return allowedOrigins;
 }
 
-function checkSameOriginRequest(
-  origin: string | null,
-  referer: string | null
-): boolean {
-  return !origin && !referer;
-}
-
 function validateOriginHeader(origin: string, allowedOrigins: string[]): void {
   try {
     const originUrl = new URL(origin);
@@ -144,27 +137,12 @@ function validateRefererHeader(
   }
 }
 
-function checkProductionStrictMode(
-  origin: string | null,
-  referer: string | null,
-  allowedOrigins: string[]
-): void {
-  const isDevelopment = env.NODE_ENV === "development";
-  if (allowedOrigins.length === 0 && !isDevelopment) {
-    if (origin || referer) {
-      throw new CSRFValidationError(
-        "CSRF protection enabled but no allowed origins configured"
-      );
-    }
-  }
-}
-
 export function validateOrigin(request: Request): void {
   const origin = request.headers.get("Origin");
   const referer = request.headers.get("Referer");
 
-  if (checkSameOriginRequest(origin, referer)) {
-    return;
+  if (!origin && !referer) {
+    throw new CSRFValidationError("Origin or Referer required");
   }
 
   const allowedOrigins = buildAllowedOrigins();
@@ -176,7 +154,6 @@ export function validateOrigin(request: Request): void {
   } catch {
     // ignore
   }
-  checkProductionStrictMode(origin, referer, allowedOrigins);
 
   if (origin) {
     validateOriginHeader(origin, allowedOrigins);

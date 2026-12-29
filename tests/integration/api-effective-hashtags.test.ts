@@ -48,7 +48,10 @@ describe("API: Effective Hashtags", () => {
         "http://localhost:3000/api/effective-hashtags",
         {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            Origin: "http://localhost:3000",
+            "Content-Type": "application/json",
+          },
           body: JSON.stringify({ queueTypeName: "posts" }),
         }
       );
@@ -105,7 +108,10 @@ describe("API: Effective Hashtags", () => {
         "http://localhost:3000/api/effective-hashtags",
         {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            Origin: "http://localhost:3000",
+            "Content-Type": "application/json",
+          },
           body: JSON.stringify({ queueTypeId: "queue-1" }),
         }
       );
@@ -168,7 +174,10 @@ describe("API: Effective Hashtags", () => {
         "http://localhost:3000/api/effective-hashtags",
         {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            Origin: "http://localhost:3000",
+            "Content-Type": "application/json",
+          },
           body: JSON.stringify({
             queueTypeId: "queue-1",
             queueTypeName: "posts",
@@ -210,7 +219,10 @@ describe("API: Effective Hashtags", () => {
         "http://localhost:3000/api/effective-hashtags",
         {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            Origin: "http://localhost:3000",
+            "Content-Type": "application/json",
+          },
           body: JSON.stringify({ queueTypeName: "unassigned" }),
         }
       );
@@ -261,7 +273,10 @@ describe("API: Effective Hashtags", () => {
         "http://localhost:3000/api/effective-hashtags",
         {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            Origin: "http://localhost:3000",
+            "Content-Type": "application/json",
+          },
           body: JSON.stringify({ queueTypeName: "posts" }),
         }
       );
@@ -301,7 +316,10 @@ describe("API: Effective Hashtags", () => {
         "http://localhost:3000/api/effective-hashtags",
         {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            Origin: "http://localhost:3000",
+            "Content-Type": "application/json",
+          },
           body: JSON.stringify({ queueTypeName: "nonexistent" }),
         }
       );
@@ -354,7 +372,10 @@ describe("API: Effective Hashtags", () => {
         "http://localhost:3000/api/effective-hashtags",
         {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            Origin: "http://localhost:3000",
+            "Content-Type": "application/json",
+          },
           body: JSON.stringify({ queueTypeName: "posts" }),
         }
       );
@@ -403,7 +424,10 @@ describe("API: Effective Hashtags", () => {
         "http://localhost:3000/api/effective-hashtags",
         {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            Origin: "http://localhost:3000",
+            "Content-Type": "application/json",
+          },
           body: JSON.stringify({ queueTypeName: "posts" }),
         }
       );
@@ -425,7 +449,10 @@ describe("API: Effective Hashtags", () => {
         "http://localhost:3000/api/effective-hashtags",
         {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            Origin: "http://localhost:3000",
+            "Content-Type": "application/json",
+          },
           body: "invalid json",
         }
       );
@@ -469,7 +496,10 @@ describe("API: Effective Hashtags", () => {
         "http://localhost:3000/api/effective-hashtags",
         {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            Origin: "http://localhost:3000",
+            "Content-Type": "application/json",
+          },
           body: JSON.stringify({}),
         }
       );
@@ -517,7 +547,10 @@ describe("API: Effective Hashtags", () => {
         "http://localhost:3000/api/effective-hashtags",
         {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            Origin: "http://localhost:3000",
+            "Content-Type": "application/json",
+          },
           body: JSON.stringify({ queueTypeName: "posts" }),
         }
       );

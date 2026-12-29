@@ -72,9 +72,6 @@ export function sanitizeMarkdown(
       allowedTags: ALLOWED_TAGS,
       allowedAttributes: ALLOWED_ATTRIBUTES,
       allowedSchemes: ["http", "https"],
-      allowedSchemesByTag: {
-        img: ["http", "https", "data"],
-      },
       allowedSchemesAppliedToAttributes: ["href", "src"],
       transformTags: {
         a: (tagName, attribs) => {

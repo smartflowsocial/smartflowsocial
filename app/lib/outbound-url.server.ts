@@ -104,6 +104,7 @@ export async function fetchPublicResource(
   start: URL,
   options: {
     timeoutMs: number;
+    method?: "HEAD";
     headers: HeadersInit;
     allowHttp?: boolean;
     allowsUrl?: (url: URL) => boolean;
@@ -120,12 +121,14 @@ export async function fetchPublicResource(
 
     const requestOptions = {
       dispatcher: publicWebDispatcher,
+      method: options.method,
       redirect: "manual" as const,
       headers: options.headers,
       signal,
     };
     const response = await fetch(url.href, requestOptions);
     if (!REDIRECT_STATUSES.has(response.status)) return response;
+    if (options.method === "HEAD") return null;
 
     const location = response.headers.get("location");
     await response.body?.cancel();
@@ -138,7 +141,7 @@ export async function fetchPublicResource(
 
 /** Bound the decoded bytes even when no response size was declared. */
 export async function readBoundedResource(
-  response: Response,
+  response: Pick<Response, "body" | "headers">,
   limit: number
 ): Promise<Buffer | null> {
   const body = response.body;

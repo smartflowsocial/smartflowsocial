@@ -2,6 +2,7 @@ import type { ActionFunctionArgs } from "react-router";
 
 import { requireUserId } from "~/features/auth/auth.server";
 import { markEngagementItemState } from "~/features/engagement/engagement-mark-state.server";
+import { withCSRFProtection } from "~/lib/csrf.server";
 import { jsonResponse } from "~/lib/http/json-response";
 
 function parseBody(value: unknown): {
@@ -45,7 +46,9 @@ function parseBody(value: unknown): {
   return { eventId, repliedFromApp, state, snoozedUntil };
 }
 
-export async function action({ request }: ActionFunctionArgs) {
+export const action = withCSRFProtection(handleAction);
+
+async function handleAction({ request }: ActionFunctionArgs) {
   if (request.method !== "POST") {
     return jsonResponse(
       { success: false, error: "Method not allowed" },
