@@ -111,17 +111,5 @@ export type {
   OpenRemoteSignerReconnectDialogEventDetail,
 } from "./remote-signer-reconnect.client";
 
-// Primary signer failover
-export {
-  fetchPrimarySignerProfile,
-  clearPrimarySignerProfileCache,
-  testPrimarySignerProfileConnection,
-  attemptPrimarySignerFailover,
-} from "./primary-signer-failover.client";
-
-// Primary signer profile (types + guard)
-export type { PrimarySignerProfile } from "./primary-signer-profile";
-export { isPrimarySignerProfile } from "./primary-signer-profile";
-
 // Migration (for root entry - run on load)
 export { migrateExistingConfig } from "./remote-signer-sessions-migration.client";

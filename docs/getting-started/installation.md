@@ -249,6 +249,12 @@ prebuilt images by setting `SFS_IMAGE` to the official tag and digest and using 
 commands. The migration must exit successfully before the new web or worker starts. Review its logs
 and both health checks before opening traffic.
 
+When upgrading to v1.0.7 or later from v1.0.6 or earlier, stop every old web and worker process that
+uses this database before running migrations. The migration drops the saved remote-signer profile
+column, which older builds still query. Keep your browser's remote signer connections and existing
+installation secrets. Earlier backups can contain pairing material. Protect those backups and revoke
+obsolete connections in the signer app, since the migration cannot revoke them.
+
 Run one worker against the production state during cutover. Keep relay and wallet egress blocked
 when rehearsing on a copy or restoring an older snapshot, then reconcile signed pending jobs before
 reopening access. Compose's `down` keeps named volumes. The `-v` flag deletes them. If a rollback

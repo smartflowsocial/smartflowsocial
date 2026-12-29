@@ -23,7 +23,6 @@ loader are no longer in the largest gaps. The largest remaining uncovered-branch
 | `app/features/templates/services/templates-duplicate.server.ts`        |                 39 |    0.0 |      0.0 |
 | `app/features/posts/composer/services/newpost-loader.server.ts`        |                 37 |   69.8 |     57.0 |
 | `app/features/auth/signer/remote-signer-status.client.ts`              |                 35 |   73.7 |     46.1 |
-| `app/features/auth/signer/primary-signer-failover.client.ts`           |                 34 |   63.8 |     39.3 |
 | `app/features/auth/reconnect/useReconnectVisibilityEffect.client.ts`   |                 31 |   40.4 |     16.2 |
 
 The Vitest thresholds in `vitest.config.ts` are lines 80, statements 80, functions 78, and

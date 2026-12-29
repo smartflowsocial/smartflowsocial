@@ -11,7 +11,6 @@ import {
   updateBlossomMirrorsSchema,
   updateNWCSchema,
   updatePreferredNostrClientSchema,
-  updatePrimarySignerProfileSchema,
   updateQueueTypeSchema,
   updateScheduleIntervalsSchema,
   updateTagsSchema,
@@ -156,30 +155,6 @@ describe("posts/settings schema branch coverage", () => {
 
       const tags = updateTagsSchema.parse({ hashtags: "nostr,ai" });
       expect(tags.hashtags).toBe("nostr,ai");
-    });
-
-    it("checks primary signer profile requirements", () => {
-      expect(() =>
-        updatePrimarySignerProfileSchema.parse({
-          method: "bunker_input",
-          bunkerInput: "",
-        })
-      ).toThrow("Bunker input is required");
-
-      expect(() =>
-        updatePrimarySignerProfileSchema.parse({
-          method: "nostrconnect_uri",
-          uri: "",
-          relays: "",
-        })
-      ).toThrow();
-
-      const valid = updatePrimarySignerProfileSchema.parse({
-        method: "nostrconnect_uri",
-        uri: "nostrconnect://x",
-        relays: "wss://one\nwss://two",
-      });
-      expect(valid.relays).toEqual(["wss://one", "wss://two"]);
     });
 
     it("enforces queue schedule mode requirements", () => {

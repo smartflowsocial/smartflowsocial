@@ -113,7 +113,6 @@ function makeUser(
     parentNpub: null,
     pendingParentRequests: [],
     preferredNostrClient: "PRIMAL",
-    primarySignerProfile: null,
     pushNotificationsEnabled: true,
     pushNotifyIncludePreview: true,
     pushNotifyPublishFailure: true,

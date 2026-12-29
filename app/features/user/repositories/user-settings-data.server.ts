@@ -3,7 +3,6 @@
  * for user settings live here. Prisma confined to this file.
  */
 
-import { Prisma } from "@prisma/client";
 import type { User, UploadProvider } from "@prisma/client";
 
 import { prisma } from "~/lib/prisma.server";
@@ -41,7 +40,6 @@ export interface UserRunwayFallbackRow {
   parentNpub: string | null;
   pendingParentRequests: string[];
   localeDefaultsAppliedAt: Date | null;
-  primarySignerProfile: unknown;
   engagementLastCheckedAt: Date | null;
 }
 
@@ -434,40 +432,9 @@ export function updateUserDefaultZapAmountSatsRow(
   });
 }
 
-// --- Primary signer profile ---
-export function findUserPrimarySignerProfileRow(
-  userId: string
-): Promise<{ primarySignerProfile: unknown } | null> {
-  return prisma.user.findUnique({
-    where: { id: userId },
-    select: { primarySignerProfile: true },
-  });
-}
-
-export function updateUserPrimarySignerProfileRow(
-  userId: string,
-  profile: unknown
-): Promise<User> {
-  return prisma.user.update({
-    where: { id: userId },
-    data: {
-      primarySignerProfile: profile as Prisma.InputJsonValue,
-    },
-  });
-}
-
 export function findUserByIdRow(userId: string): Promise<User | null> {
   return prisma.user.findUnique({
     where: { id: userId },
-  });
-}
-
-export function clearUserPrimarySignerProfileRow(
-  userId: string
-): Promise<User> {
-  return prisma.user.update({
-    where: { id: userId },
-    data: { primarySignerProfile: Prisma.JsonNull },
   });
 }
 
@@ -630,7 +597,6 @@ export function findUserForRunwayFallbackRow(
       parentNpub: true,
       pendingParentRequests: true,
       localeDefaultsAppliedAt: true,
-      primarySignerProfile: true,
       engagementLastCheckedAt: true,
     },
   });

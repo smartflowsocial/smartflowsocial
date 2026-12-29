@@ -21,8 +21,6 @@ const MOVED_DOMAIN_BASENAMES = new Set([
   "remote-signer-status.client.ts",
   "remote-signer-health.client.ts",
   "remote-signer-reconnect.client.ts",
-  "primary-signer-failover.client.ts",
-  "primary-signer-profile.ts",
   "relays.ts",
   "push-manager.client.ts",
   "lifecycle-manager.client.ts",

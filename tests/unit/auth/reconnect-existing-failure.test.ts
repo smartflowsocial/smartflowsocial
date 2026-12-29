@@ -1,206 +1,71 @@
-/**
- * Unit tests for handleExistingReconnectFailure (reconnect-existing-failure.client.ts).
- * Covers: stale runId skip, closedByExternal skip, defer terminal error, primary failover recovered/not.
- */
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  handleExistingReconnectFailure,
+  type HandleExistingReconnectFailureOptions,
+} from "~/features/auth/reconnect/reconnect-existing-failure.client";
 
-const mockAttemptPrimarySignerFailover = vi.fn();
-const mockGetActiveSession = vi.fn();
-vi.mock("~/features/auth/signer", async (importOriginal) => {
-  const actual = await importOriginal<Record<string, unknown>>();
+function reconnectFailure(
+  overrides: Partial<HandleExistingReconnectFailureOptions> = {}
+) {
   return {
-    ...actual,
-    attemptPrimarySignerFailover: (...args: unknown[]) =>
-      mockAttemptPrimarySignerFailover(...args),
-    getActiveSession: () => mockGetActiveSession(),
-  };
+    error: new Error("WebSocket closed"),
+    runId: 1,
+    trigger: "initial",
+    getCurrentRunId: () => 1,
+    getClosedByExternalReconnect: () => false,
+    getWasHiddenDuringExistingReconnect: () => false,
+    getForegroundResumeAttemptFailed: () => false,
+    setState: vi.fn(),
+    setError: vi.fn(),
+    setExistingReconnectAttempt: vi.fn(),
+    setForegroundResumeAttemptFailed: vi.fn(),
+    debugTrace: vi.fn(),
+    ...overrides,
+  } satisfies HandleExistingReconnectFailureOptions;
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
 });
 
-import { handleExistingReconnectFailure } from "~/features/auth/reconnect/reconnect-existing-failure.client";
-
-describe("reconnect-existing-failure", () => {
-  const setState = vi.fn();
-  const setError = vi.fn();
-  const setExistingReconnectAttempt = vi.fn();
-  const setForegroundResumeAttemptFailed = vi.fn();
-  const onReconnectSuccess = vi.fn();
-  const onOpenChange = vi.fn();
-  const toastSuccess = vi.fn();
-  const debugTrace = vi.fn();
-
-  beforeEach(() => {
-    vi.clearAllMocks();
+describe("existing signer reconnect failures", () => {
+  it.each([
+    { getCurrentRunId: () => 2 },
+    { getClosedByExternalReconnect: () => true },
+  ])("ignores a failure from an inactive reconnect attempt", (overrides) => {
+    const options = reconnectFailure(overrides);
+    handleExistingReconnectFailure(options);
+    expect(options.setState).not.toHaveBeenCalled();
+    expect(options.setError).not.toHaveBeenCalled();
   });
 
-  it("(1) does nothing when run is stale (getCurrentRunId !== runId)", async () => {
-    await handleExistingReconnectFailure({
-      error: new Error("Connection failed"),
-      runId: 1,
-      trigger: "initial",
-      getCurrentRunId: () => 2,
-      getClosedByExternalReconnect: () => false,
-      getWasHiddenDuringExistingReconnect: () => false,
-      getForegroundResumeAttemptFailed: () => false,
-      setState,
-      setError,
-      setExistingReconnectAttempt,
-      setForegroundResumeAttemptFailed,
-      expectedPubkeyHex: null,
-      onReconnectSuccess,
-      onOpenChange,
-      toastSuccess,
-      debugTrace,
-    });
-    expect(mockAttemptPrimarySignerFailover).not.toHaveBeenCalled();
-    expect(setState).not.toHaveBeenCalled();
-    expect(setError).not.toHaveBeenCalled();
-  });
-
-  it("(2) does nothing when getClosedByExternalReconnect is true", async () => {
-    await handleExistingReconnectFailure({
-      error: new Error("Connection failed"),
-      runId: 1,
-      trigger: "initial",
-      getCurrentRunId: () => 1,
-      getClosedByExternalReconnect: () => true,
-      getWasHiddenDuringExistingReconnect: () => false,
-      getForegroundResumeAttemptFailed: () => false,
-      setState,
-      setError,
-      setExistingReconnectAttempt,
-      setForegroundResumeAttemptFailed,
-      expectedPubkeyHex: null,
-      onReconnectSuccess,
-      onOpenChange,
-      toastSuccess,
-      debugTrace,
-    });
-    expect(mockAttemptPrimarySignerFailover).not.toHaveBeenCalled();
-    expect(debugTrace).toHaveBeenCalledWith(
-      "Skipping failure handling: dialog already closed by external reconnect"
-    );
-  });
-
-  it("(3) sets state idle and clears error when shouldDeferExistingReconnectTerminalError (no toast)", async () => {
-    await handleExistingReconnectFailure({
-      error: new Error("WebSocket closed"),
-      runId: 1,
-      trigger: "initial",
-      getCurrentRunId: () => 1,
-      getClosedByExternalReconnect: () => false,
+  it("allows foreground recovery after a network interruption during app switching", () => {
+    const options = reconnectFailure({
       getWasHiddenDuringExistingReconnect: () => true,
-      getForegroundResumeAttemptFailed: () => false,
-      setState,
-      setError,
-      setExistingReconnectAttempt,
-      setForegroundResumeAttemptFailed,
-      expectedPubkeyHex: null,
-      onReconnectSuccess,
-      onOpenChange,
-      toastSuccess,
-      debugTrace,
     });
-    expect(mockAttemptPrimarySignerFailover).not.toHaveBeenCalled();
-    expect(setState).toHaveBeenCalledWith("idle");
-    expect(setExistingReconnectAttempt).toHaveBeenCalledWith(0);
-    expect(setError).toHaveBeenCalledWith(null);
-    expect(toastSuccess).not.toHaveBeenCalled();
+    handleExistingReconnectFailure(options);
+    expect(options.setState).toHaveBeenCalledWith("idle");
+    expect(options.setExistingReconnectAttempt).toHaveBeenCalledWith(0);
+    expect(options.setError).toHaveBeenCalledWith(null);
   });
 
-  it("(4) when attemptPrimarySignerFailover recovered: syncRelays, setState connected, toast, onOpenChange(false)", async () => {
-    mockAttemptPrimarySignerFailover.mockResolvedValue({ recovered: true });
-    mockGetActiveSession.mockReturnValue({
-      connection: { id: "conn-1" },
-      currentSession: null,
-    });
-
-    await handleExistingReconnectFailure({
-      error: new Error("Timeout"),
-      runId: 1,
-      trigger: "initial",
-      getCurrentRunId: () => 1,
-      getClosedByExternalReconnect: () => false,
-      getWasHiddenDuringExistingReconnect: () => false,
-      getForegroundResumeAttemptFailed: () => false,
-      setState,
-      setError,
-      setExistingReconnectAttempt,
-      setForegroundResumeAttemptFailed,
-      expectedPubkeyHex: null,
-      onReconnectSuccess,
-      onOpenChange,
-      toastSuccess,
-      debugTrace,
-    });
-
-    expect(mockAttemptPrimarySignerFailover).toHaveBeenCalled();
-    expect(setExistingReconnectAttempt).toHaveBeenCalledWith(0);
-    expect(setState).toHaveBeenCalledWith("connected");
-    expect(toastSuccess).toHaveBeenCalled();
-    expect(onReconnectSuccess).toHaveBeenCalledWith("conn-1");
-    expect(onOpenChange).toHaveBeenCalledWith(false);
-  });
-
-  it("(5) when attemptPrimarySignerFailover not recovered: setState idle, setError, setExistingReconnectAttempt", async () => {
-    mockAttemptPrimarySignerFailover.mockResolvedValue({
-      recovered: false,
-      reason: "no_primary_profile",
-    });
-
-    await handleExistingReconnectFailure({
-      error: new Error("Timeout"),
-      runId: 1,
-      trigger: "manual_retry",
-      getCurrentRunId: () => 1,
-      getClosedByExternalReconnect: () => false,
-      getWasHiddenDuringExistingReconnect: () => false,
-      getForegroundResumeAttemptFailed: () => false,
-      setState,
-      setError,
-      setExistingReconnectAttempt,
-      setForegroundResumeAttemptFailed,
-      expectedPubkeyHex: null,
-      onReconnectSuccess,
-      onOpenChange,
-      toastSuccess,
-      debugTrace,
-    });
-
-    expect(mockAttemptPrimarySignerFailover).toHaveBeenCalled();
-    expect(setState).toHaveBeenCalledWith("idle");
-    expect(setExistingReconnectAttempt).toHaveBeenCalledWith(0);
-    expect(setError).toHaveBeenCalledWith(
-      expect.stringContaining("Could not reconnect with existing connection")
-    );
-    expect(onOpenChange).not.toHaveBeenCalled();
-  });
-
-  it("sets foregroundResumeAttemptFailed when trigger is foreground_resume and failover did not recover", async () => {
-    mockAttemptPrimarySignerFailover.mockResolvedValue({
-      recovered: false,
-      reason: "timeout",
-    });
-
-    await handleExistingReconnectFailure({
-      error: new Error("Timeout"),
-      runId: 1,
+  it("offers manual recovery after a foreground retry fails without fetching a saved pairing", () => {
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    const options = reconnectFailure({
       trigger: "foreground_resume",
-      getCurrentRunId: () => 1,
-      getClosedByExternalReconnect: () => false,
-      getWasHiddenDuringExistingReconnect: () => false,
-      getForegroundResumeAttemptFailed: () => false,
-      setState,
-      setError,
-      setExistingReconnectAttempt,
-      setForegroundResumeAttemptFailed,
-      expectedPubkeyHex: null,
-      onReconnectSuccess,
-      onOpenChange,
-      toastSuccess,
-      debugTrace,
+      error: new Error("Signer authorization expired"),
     });
 
-    expect(setForegroundResumeAttemptFailed).toHaveBeenCalledWith(true);
+    handleExistingReconnectFailure(options);
+
+    expect(options.setForegroundResumeAttemptFailed).toHaveBeenCalledWith(true);
+    expect(options.setState).toHaveBeenCalledWith("idle");
+    expect(options.setExistingReconnectAttempt).toHaveBeenCalledWith(0);
+    expect(options.setError).toHaveBeenCalledWith(
+      expect.stringContaining("pair a new connection")
+    );
+    expect(fetch).not.toHaveBeenCalled();
   });
 });

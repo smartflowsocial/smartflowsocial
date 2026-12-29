@@ -34,7 +34,33 @@ describe("Core: Signer recovery", () => {
 
     cy.assertPathname("/dashboard/settings");
     cy.location("search").should("include", "tab=signers");
-    cy.getByTestId("settings-active-panel").should("be.visible");
+    cy.getByTestId("settings-active-panel")
+      .should("be.visible")
+      .and("contain.text", "Remote signer connections");
+    cy.contains("button", "Add connection").should("be.visible");
+  });
+
+  it("rejects the retired server-side pairing endpoints for a signed-in session", () => {
+    cy.request({
+      url: "/api/primary-signer-profile",
+      failOnStatusCode: false,
+    })
+      .its("status")
+      .should("eq", 404);
+
+    cy.request({
+      method: "POST",
+      url: "/dashboard/settings",
+      form: true,
+      headers: { Origin: new URL(Cypress.config("baseUrl") ?? "").origin },
+      body: {
+        _action: "update_primary_signer_profile",
+        method: "bunker_input",
+      },
+      failOnStatusCode: false,
+    })
+      .its("status")
+      .should("eq", 400);
   });
 });
 /* eslint-enable testing-library/prefer-screen-queries */

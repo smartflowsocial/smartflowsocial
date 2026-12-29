@@ -18,15 +18,6 @@ import { getAdminUsersPageData } from "~/features/admin/repositories/admin-users
 
 const HEX_PUBKEY = "a".repeat(64);
 
-const NIP46_PROFILE = {
-  type: "nip46",
-  method: "bunker_input",
-  bunkerInput: "bunker://alice",
-  label: null,
-  expectedPubkey: null,
-  updatedAt: "2026-06-01T00:00:00.000Z",
-};
-
 interface DirectoryUser {
   Subscription: {
     createdAt: Date;
@@ -42,7 +33,6 @@ interface DirectoryUser {
   nostrProfile: unknown;
   npub: string;
   nwcLastUsed: Date | null;
-  primarySignerProfile: unknown;
   updatedAt: Date;
 }
 
@@ -60,7 +50,6 @@ function baseUser(overrides: Partial<DirectoryUser> = {}): DirectoryUser {
     updatedAt: daysAgo(1),
     engagementLastCheckedAt: null,
     nwcLastUsed: null,
-    primarySignerProfile: null,
     Subscription: null,
     _count: { notes: 0, longFormPosts: 0, media: 0 },
     ...overrides,
@@ -373,7 +362,6 @@ describe("getAdminUsersPageData", () => {
         }),
         createdAt: daysAgo(100),
         updatedAt: powerUpdated,
-        primarySignerProfile: NIP46_PROFILE,
         Subscription: {
           status: SubscriptionStatus.ACTIVE,
           plan: "  pro  ",
@@ -496,7 +484,6 @@ describe("getAdminUsersPageData", () => {
       displayName: "Ada Lovelace",
       pictureUrl: "https://cdn.example/ada.png",
       planLabel: "pro",
-      signerModality: "nip46",
       publishedPosts: 20,
       segment: "power",
       subscriptionStartedAt: subStarted.toISOString(),
@@ -508,7 +495,6 @@ describe("getAdminUsersPageData", () => {
       pictureUrl: "https://cdn.example/grace.png",
       recent7dPublishes: 10,
       segment: "power",
-      signerModality: "other",
     });
     expect(byId.get("u-dormant")).toMatchObject({
       displayName: null,

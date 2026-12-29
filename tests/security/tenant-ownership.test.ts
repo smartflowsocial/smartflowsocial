@@ -38,17 +38,12 @@ describe.skipIf(process.env["SKIP_DATABASE_TESTS"] === "true")(
       });
     });
 
-    it("keeps wallet ciphertext and signer fallback data out of the shared session user", async () => {
+    it("keeps wallet ciphertext out of the shared session user", async () => {
       const fixture = await fixtureUser();
       await prisma.user.update({
         where: { id: fixture.id },
         data: {
           encryptedNwc: "fixture wallet ciphertext",
-          primarySignerProfile: {
-            type: "nip46",
-            method: "bunker_input",
-            bunkerInput: "fixture pairing value",
-          },
         },
       });
       const session = await prisma.session.create({
@@ -72,9 +67,6 @@ describe.skipIf(process.env["SKIP_DATABASE_TESTS"] === "true")(
         where: { id: fixture.id },
       });
       expect(stored?.encryptedNwc).toBe("fixture wallet ciphertext");
-      expect(stored?.primarySignerProfile).toMatchObject({
-        bunkerInput: "fixture pairing value",
-      });
     });
 
     it("scopes draft reads and writes to the owner", async () => {
