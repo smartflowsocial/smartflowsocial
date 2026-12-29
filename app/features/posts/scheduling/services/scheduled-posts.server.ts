@@ -491,13 +491,6 @@ async function handleEditPost(formData: FormData, userId: string) {
     }
     await assertScheduleCapacity(userId, additionalSlots);
   }
-  if (scheduledFor) {
-    await cascadeAttachedReschedule({
-      rootPostId: postId,
-      userId,
-      parentScheduledAtUtc: new Date(Number(scheduledFor) * 1000),
-    });
-  }
 
   const updated = await updatePost({
     id: postId,
@@ -520,6 +513,14 @@ async function handleEditPost(formData: FormData, userId: string) {
       hashTagPresetId,
     },
   });
+
+  if (scheduledFor) {
+    await cascadeAttachedReschedule({
+      rootPostId: postId,
+      userId,
+      parentScheduledAtUtc: new Date(Number(scheduledFor) * 1000),
+    });
+  }
 
   if (scheduledFor && parsedSignedEvent) {
     // Use SchedulePostUseCase for rescheduling
