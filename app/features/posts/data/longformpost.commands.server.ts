@@ -97,7 +97,8 @@ function buildBasicUpdateData(
 
 function setQueueTypeUpdate(
   updateData: Prisma.LongFormPostUpdateInput,
-  queueTypeId: string | null | undefined
+  queueTypeId: string | null | undefined,
+  userId: string
 ): void {
   if (queueTypeId === undefined) {
     return;
@@ -105,7 +106,7 @@ function setQueueTypeUpdate(
   if (queueTypeId === null) {
     updateData.queueType = { disconnect: true };
   } else {
-    updateData.queueType = { connect: { id: queueTypeId } };
+    updateData.queueType = { connect: { id: queueTypeId, userId } };
   }
 }
 
@@ -197,7 +198,7 @@ export async function createLongFormPost({
 
   const args = {
     data: {
-      userId,
+      user: { connect: { id: userId } },
       title,
       summary,
       content,
@@ -213,8 +214,12 @@ export async function createLongFormPost({
       postedAt: initialState === "PUBLISHED" ? new Date() : null,
       scheduledAtUtc, // New DateTime field
       currentState: initialState, // Single source of truth
-      queueTypeId,
-      hashTagPresetId,
+      ...(queueTypeId && {
+        queueType: { connect: { id: queueTypeId, userId } },
+      }),
+      ...(hashTagPresetId && {
+        hashTagPreset: { connect: { id: hashTagPresetId, userId } },
+      }),
     },
   } satisfies Prisma.LongFormPostCreateArgs;
   if (!postReferenceCustodyEnabled()) return prisma.longFormPost.create(args);
@@ -278,7 +283,7 @@ export async function updateLongFormPost({
     updateData.queueHeldByQueueTypeId = null;
   }
 
-  setQueueTypeUpdate(updateData, queueTypeId);
+  setQueueTypeUpdate(updateData, queueTypeId, userId);
   setEventData(updateData, signedEvent, nostrEvent);
 
   // Handle state transitions using state machine if state needs to change

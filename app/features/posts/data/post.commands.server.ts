@@ -188,6 +188,7 @@ export function createPost(data: CreatePostData): Promise<Post> {
         queueType: {
           connect: {
             id: queueTypeId,
+            userId,
           },
         },
       }),
@@ -195,6 +196,7 @@ export function createPost(data: CreatePostData): Promise<Post> {
         hashTagPreset: {
           connect: {
             id: hashTagPresetId,
+            userId,
           },
         },
       }),
@@ -317,6 +319,7 @@ export async function createPostWithOutbox(
           queueType: {
             connect: {
               id: data.queueTypeId,
+              userId,
             },
           },
         }),
@@ -324,6 +327,7 @@ export async function createPostWithOutbox(
           hashTagPreset: {
             connect: {
               id: data.hashTagPresetId,
+              userId,
             },
           },
         }),
@@ -609,6 +613,7 @@ export function reschedulePost({
       updateData.queueType = {
         connect: {
           id: queueTypeId,
+          userId,
         },
       };
     } else {
@@ -683,40 +688,26 @@ export async function updatePost({
   // Use PostStateMachine.transition() to change state instead.
   if (data.isRecyclable !== undefined)
     updateData.isRecyclable = data.isRecyclable;
-  // Helper function to handle relation connect/disconnect
-  const handleRelation = (
-    value: string | null | undefined,
-    connectKey: keyof Prisma.PostUpdateInput,
-    disconnectKey: keyof Prisma.PostUpdateInput
-  ): void => {
-    if (value === undefined) return;
-    if (value === null) {
-      (updateData[disconnectKey] as { disconnect: boolean }) = {
-        disconnect: true,
-      };
-    } else {
-      (updateData[connectKey] as { connect: { id: string } }) = {
-        connect: { id: value },
-      };
-    }
-  };
-
-  // templateId is not in CreatePostData, handle separately if needed
   if ("templateId" in data && data.templateId !== undefined) {
-    handleRelation(
-      data.templateId ? String(data.templateId) : null,
-      "template",
-      "template"
-    );
+    updateData.template = data.templateId
+      ? { connect: { id: String(data.templateId) } }
+      : { disconnect: true };
   }
-  handleRelation(data.hashTagPresetId, "hashTagPreset", "hashTagPreset");
+  const ownerId = data.userId ?? userId;
+  if (data.hashTagPresetId !== undefined) {
+    updateData.hashTagPreset =
+      data.hashTagPresetId === null
+        ? { disconnect: true }
+        : { connect: { id: data.hashTagPresetId, userId: ownerId } };
+  }
   // Handle queueTypeId - check for null explicitly, not just undefined
   if ("queueTypeId" in data) {
-    handleRelation(
-      data.queueTypeId === null ? null : (data.queueTypeId ?? undefined),
-      "queueType",
-      "queueType"
-    );
+    if (data.queueTypeId !== undefined) {
+      updateData.queueType =
+        data.queueTypeId === null
+          ? { disconnect: true }
+          : { connect: { id: data.queueTypeId, userId: ownerId } };
+    }
     updateData.queueHoldStatus = "NONE";
     updateData.queueHeldAtUtc = null;
     updateData.queueHeldOriginalScheduledAtUtc = null;

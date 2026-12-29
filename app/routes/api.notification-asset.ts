@@ -11,6 +11,11 @@
 import type { LoaderFunctionArgs } from "react-router";
 
 import { ValidationError } from "~/lib/errors";
+import {
+  fetchPublicResource,
+  isAllowedPublicResourceUrl,
+  readBoundedResource,
+} from "~/lib/outbound-url.server";
 
 const ALLOWED_HOSTS = [
   "m.primal.net",
@@ -27,6 +32,7 @@ const ALLOWED_HOSTS = [
 ];
 
 const FETCH_TIMEOUT_MS = 8000;
+const MAX_ASSET_BYTES = 8 * 1024 * 1024;
 const CACHE_MAX_AGE = 24 * 60 * 60; // 24 hours
 
 function isAllowedUrl(url: URL): boolean {
@@ -38,48 +44,25 @@ function isAllowedUrl(url: URL): boolean {
 
 export async function loader({ url }: LoaderFunctionArgs) {
   const targetParam = url.searchParams.get("url");
-
-  if (!targetParam || targetParam.trim() === "") {
-    throw new ValidationError("Missing url parameter", {
-      searchParams: Array.from(url.searchParams.entries()),
-    });
+  const targetUrl = targetParam && URL.parse(targetParam);
+  if (
+    !targetUrl ||
+    !isAllowedPublicResourceUrl(targetUrl) ||
+    !isAllowedUrl(targetUrl)
+  ) {
+    throw new ValidationError("Invalid notification asset URL");
   }
 
-  let targetUrl: URL;
-  try {
-    targetUrl = new URL(targetParam);
-  } catch {
-    throw new ValidationError("Invalid URL format", { targetUrl: targetParam });
-  }
-
-  if (targetUrl.protocol !== "https:") {
-    throw new ValidationError("URL must be HTTPS", { targetUrl: targetParam });
-  }
-
-  if (!isAllowedUrl(targetUrl)) {
-    throw new ValidationError("URL host not allowed for notification assets", {
-      host: targetUrl.hostname,
-    });
-  }
-
-  let upstream: Response;
-  try {
-    upstream = await fetch(targetUrl.toString(), {
-      headers: {
-        "User-Agent": "Smartflow-Notification-Asset/1.0",
-      },
-      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-    });
-  } catch (error) {
-    throw new ValidationError("Failed to fetch asset", {
-      targetUrl: targetParam,
-      reason: error instanceof Error ? error.message : String(error),
-    });
-  }
+  const upstream = await fetchPublicResource(targetUrl, {
+    timeoutMs: FETCH_TIMEOUT_MS,
+    headers: { "User-Agent": "Smartflow-Notification-Asset/1.0" },
+    allowsUrl: isAllowedUrl,
+  }).catch(() => null);
+  if (!upstream) throw new ValidationError("Failed to fetch asset");
 
   if (!upstream.ok) {
+    await upstream.body?.cancel();
     throw new ValidationError("Upstream returned error", {
-      targetUrl: targetParam,
       status: upstream.status,
     });
   }
@@ -91,23 +74,22 @@ export async function loader({ url }: LoaderFunctionArgs) {
     contentType === "application/octet-stream";
 
   if (!isImage) {
-    throw new ValidationError("Upstream response is not an image", {
-      targetUrl: targetParam,
-      contentType,
-    });
+    await upstream.body?.cancel();
+    throw new ValidationError("Upstream response is not an image");
   }
 
-  const body = upstream.body;
-  if (!body) {
-    throw new ValidationError("Upstream response has no body", {
-      targetUrl: targetParam,
-    });
-  }
+  const body = await readBoundedResource(upstream, MAX_ASSET_BYTES).catch(
+    () => null
+  );
+  if (!body?.length)
+    throw new ValidationError("Unable to read notification asset");
 
-  return new Response(body, {
+  return new Response(new Uint8Array(body), {
     status: 200,
     headers: {
       "Content-Type": contentType,
+      "Content-Security-Policy": "default-src 'none'; sandbox",
+      "X-Content-Type-Options": "nosniff",
       "Cache-Control": `public, max-age=${CACHE_MAX_AGE}, stale-while-revalidate=86400`,
     },
   });

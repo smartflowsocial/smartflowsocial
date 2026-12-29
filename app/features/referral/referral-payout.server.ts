@@ -3,6 +3,8 @@
  * Uses owner NWC to send payment. paid_at set only on successful payout.
  */
 
+import { NWCClient } from "@getalby/sdk";
+
 import { getOwnerNwcWithRelayOverrides } from "~/features/payments/data";
 import {
   lookupAuthorizedPayment,
@@ -33,6 +35,10 @@ import {
 
 const DEFAULT_MAX_INVOICE_SATS = 1_000_000;
 const DEFAULT_DAILY_CAP_SATS = 5_000_000;
+
+function createOperatorNwcClient(credentials: string): NWCClient {
+  return new NWCClient({ nostrWalletConnectUrl: credentials });
+}
 
 const BEGIN_ERRORS: Record<string, string> = {
   INVOICE_ALREADY_SUBMITTED:
@@ -181,6 +187,7 @@ export async function payReferrerWithInvoice(
   const timeouts = nwcTimeouts();
   const paid = await payAuthorizedBolt11({
     nwcUrl: credentials,
+    clientFactory: createOperatorNwcClient,
     invoice: invoice.invoice,
     authorizedSats: amountSats,
     timeoutMs: timeouts.payMs,
@@ -252,6 +259,7 @@ async function reconcileHeldReferralPayout(
   const { credentials } = getOwnerNwcWithRelayOverrides(ownerNwc);
   const lookup = await lookupAuthorizedPayment({
     nwcUrl: credentials,
+    clientFactory: createOperatorNwcClient,
     paymentHash: held.paymentHash,
     authorizedSats: held.amountSats,
     timeoutMs: nwcTimeouts().reconcileMs,

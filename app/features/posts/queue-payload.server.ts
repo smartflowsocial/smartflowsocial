@@ -4,6 +4,8 @@
  */
 
 import type { SignedEvent } from "~/features/nostr/types";
+import { ValidationError } from "~/lib/errors";
+import { nostrAdapter } from "~/lib/nostr-adapter.server";
 import { fromPrismaDate, toUnixTimestamp } from "~/lib/temporal";
 
 import type { Prisma } from "./data/posts-prisma-types.server";
@@ -80,6 +82,17 @@ export function toSignedEvent(
     return null;
   }
   return isSignedEvent(value) ? value : null;
+}
+
+/** Queue payloads may predate the web entry point's ownership validation. */
+export function requireScheduledEventOwner(
+  event: SignedEvent,
+  ownerNpub: string
+): void {
+  const ownerPubkey = nostrAdapter.decodeNpub(ownerNpub) ?? ownerNpub;
+  if (event.pubkey !== ownerPubkey) {
+    throw new ValidationError("Signed event belongs to a different account");
+  }
 }
 
 export function computeScheduledForUnix(
