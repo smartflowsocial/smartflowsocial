@@ -188,6 +188,7 @@ export function createPost(data: CreatePostData): Promise<Post> {
         queueType: {
           connect: {
             id: queueTypeId,
+            userId,
           },
         },
       }),
@@ -317,6 +318,7 @@ export async function createPostWithOutbox(
           queueType: {
             connect: {
               id: data.queueTypeId,
+              userId,
             },
           },
         }),
