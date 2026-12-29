@@ -14,6 +14,7 @@ import {
 } from "~/features/campaign-ui";
 import { requireAnySubscription } from "~/features/payments";
 import { PublishingPageHeader } from "~/features/posts/ui";
+import { withCSRFProtection } from "~/lib/csrf.server";
 
 const settingsSchema = z.object({
   defaultDeliveryMode: z.string().optional(),
@@ -58,7 +59,9 @@ export async function loader({ request }: LoaderFunctionArgs) {
   return { settings };
 }
 
-export async function action({ request }: ActionFunctionArgs) {
+export const action = withCSRFProtection(handleAction);
+
+async function handleAction({ request }: ActionFunctionArgs) {
   const userId = await requireUserId(request);
   await requireAnySubscription(userId);
 

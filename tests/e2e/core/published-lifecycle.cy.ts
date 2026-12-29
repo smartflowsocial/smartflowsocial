@@ -40,6 +40,9 @@ describe("Core: Published lifecycle", () => {
     seedPostedPost(caption).then((postId) => {
       cy.request({
         method: "POST",
+        headers: {
+          Origin: Cypress.config("baseUrl") ?? "http://localhost:3000",
+        },
         url: "/api/dashboard/published",
         form: true,
         failOnStatusCode: false,

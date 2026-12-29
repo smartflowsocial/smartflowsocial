@@ -31,6 +31,7 @@ import {
 import { getEffectiveGiveawayPlanLimits } from "~/features/payments/entitlements/deployment-mode.server";
 import { loadNewPostData } from "~/features/posts/server/composer";
 import { getQueueTypes, getUserById } from "~/features/user";
+import { withCSRFProtection } from "~/lib/csrf.server";
 import {
   DeferredRouteLoaderProvider,
   useDeferredRouteLoaderData,
@@ -307,7 +308,9 @@ export async function loader({ request }: LoaderFunctionArgs) {
   };
 }
 
-export async function action({ request }: ActionFunctionArgs) {
+export const action = withCSRFProtection(handleAction);
+
+async function handleAction({ request }: ActionFunctionArgs) {
   const userId = await requireUserId(request);
   await requireAnySubscription(userId);
 

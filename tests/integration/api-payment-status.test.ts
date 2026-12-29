@@ -62,6 +62,7 @@ describe("API: Payment Status", () => {
           "http://localhost:3000/api/payment-status",
           {
             method: "POST",
+            headers: { Origin: "http://localhost:3000" },
             body: formData,
           }
         );
@@ -120,6 +121,7 @@ describe("API: Payment Status", () => {
           "http://localhost:3000/api/payment-status",
           {
             method: "POST",
+            headers: { Origin: "http://localhost:3000" },
             body: formData,
           }
         );
@@ -175,6 +177,7 @@ describe("API: Payment Status", () => {
           "http://localhost:3000/api/payment-status",
           {
             method: "POST",
+            headers: { Origin: "http://localhost:3000" },
             body: formData,
           }
         );
@@ -266,6 +269,7 @@ describe("API: Payment Status", () => {
           "http://localhost:3000/api/payment-status",
           {
             method: "POST",
+            headers: { Origin: "http://localhost:3000" },
             body: formData,
           }
         );
@@ -314,6 +318,7 @@ describe("API: Payment Status", () => {
           "http://localhost:3000/api/payment-status",
           {
             method: "POST",
+            headers: { Origin: "http://localhost:3000" },
             body: formData,
           }
         );
@@ -361,6 +366,7 @@ describe("API: Payment Status", () => {
           "http://localhost:3000/api/payment-status",
           {
             method: "POST",
+            headers: { Origin: "http://localhost:3000" },
             body: formData,
           }
         );
@@ -411,6 +417,7 @@ describe("API: Payment Status", () => {
           "http://localhost:3000/api/payment-status",
           {
             method: "POST",
+            headers: { Origin: "http://localhost:3000" },
             body: formData,
           }
         );
@@ -452,6 +459,7 @@ describe("API: Payment Status", () => {
           "http://localhost:3000/api/payment-status",
           {
             method: "POST",
+            headers: { Origin: "http://localhost:3000" },
             body: formData,
           }
         );

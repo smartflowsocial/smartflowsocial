@@ -188,6 +188,7 @@ describe("Bulk Posts Action Handler", () => {
 
       const request = new Request("http://localhost/dashboard/bulkposts", {
         method: "POST",
+        headers: { Origin: "http://localhost" },
         body: formData,
       });
 
@@ -212,6 +213,7 @@ describe("Bulk Posts Action Handler", () => {
 
       const request = new Request("http://localhost/dashboard/bulkposts", {
         method: "POST",
+        headers: { Origin: "http://localhost" },
         body: formData,
       });
 
@@ -227,6 +229,7 @@ describe("Bulk Posts Action Handler", () => {
 
       const request = new Request("http://localhost/dashboard/bulkposts", {
         method: "POST",
+        headers: { Origin: "http://localhost" },
         body: formData,
       });
 
@@ -317,6 +320,7 @@ describe("Bulk Posts Action Handler", () => {
 
       const request = new Request("http://localhost/dashboard/bulkposts", {
         method: "POST",
+        headers: { Origin: "http://localhost" },
         body: formData,
       });
 
@@ -397,6 +401,7 @@ describe("Bulk Posts Action Handler", () => {
         "http://localhost/dashboard/bulkposts?mode=recycle",
         {
           method: "POST",
+          headers: { Origin: "http://localhost" },
           body: formData,
         }
       );
@@ -424,6 +429,7 @@ describe("Bulk Posts Action Handler", () => {
 
       const request = new Request("http://localhost/dashboard/bulkposts", {
         method: "POST",
+        headers: { Origin: "http://localhost" },
         body: formData,
       });
 
@@ -501,6 +507,7 @@ describe("Bulk Posts Action Handler", () => {
 
       const request = new Request("http://localhost/dashboard/bulkposts", {
         method: "POST",
+        headers: { Origin: "http://localhost" },
         body: formData,
       });
 
@@ -571,6 +578,7 @@ describe("Bulk Posts Action Handler", () => {
 
       const request = new Request("http://localhost/dashboard/bulkposts", {
         method: "POST",
+        headers: { Origin: "http://localhost" },
         body: formData,
       });
 
@@ -608,6 +616,7 @@ describe("Bulk Posts Action Handler", () => {
       const formData = createActionFormData("_upload_images_preview", {});
       const request = new Request("http://localhost/dashboard/bulkposts", {
         method: "POST",
+        headers: { Origin: "http://localhost" },
         body: formData,
       });
 
@@ -623,6 +632,7 @@ describe("Bulk Posts Action Handler", () => {
 
       const request = new Request("http://localhost/dashboard/bulkposts", {
         method: "POST",
+        headers: { Origin: "http://localhost" },
         body: formData,
       });
 

@@ -1474,7 +1474,11 @@ describe("bulk posts action branches", () => {
 
   describe("bulkPostsAction", () => {
     function requestFor(form: FormData, url: string): Request {
-      return new Request(url, { method: "POST", body: form });
+      return new Request(url, {
+        method: "POST",
+        headers: { Origin: new URL(url).origin },
+        body: form,
+      });
     }
 
     it("rejects a missing user and a thrown auth dependency", async () => {
@@ -1588,6 +1592,7 @@ describe("bulk posts action branches", () => {
     it("handles a form body that throws an Error or a string", async () => {
       const errorRequest = new Request("http://localhost/dashboard/bulkposts", {
         method: "POST",
+        headers: { Origin: "http://localhost" },
       });
       vi.spyOn(errorRequest, "formData").mockRejectedValueOnce(
         new Error("bad form")
@@ -1602,6 +1607,7 @@ describe("bulk posts action branches", () => {
         "http://localhost/dashboard/bulkposts",
         {
           method: "POST",
+          headers: { Origin: "http://localhost" },
         }
       );
       vi.spyOn(stringRequest, "formData").mockRejectedValueOnce(

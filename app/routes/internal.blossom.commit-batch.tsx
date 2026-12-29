@@ -8,6 +8,7 @@ import { commitBlossomBatch, type CommitItem } from "~/features/upload";
 import { env } from "~/lib/env.server";
 import { logInfo } from "~/lib/error-logger.server";
 import { jsonResponse } from "~/lib/http/json-response";
+import { secretsMatch } from "~/lib/secret-match.server";
 import { buildSeoMeta, siteOriginFromMatches } from "~/lib/seo";
 
 export const meta: MetaFunction = ({ matches }) =>
@@ -31,7 +32,7 @@ function isCommitItem(value: unknown): value is CommitItem {
 function authorizeInternalRequest(request: Request): boolean {
   const configured = env.BLOSSOM_INTERNAL_SECRET?.trim() ?? "";
   const provided = request.headers.get("x-internal-secret") ?? "";
-  return configured !== "" && configured === provided;
+  return secretsMatch(provided, configured);
 }
 
 export async function action({ request }: ActionFunctionArgs) {

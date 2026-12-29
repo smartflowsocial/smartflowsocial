@@ -3,6 +3,7 @@ import type { ActionFunctionArgs } from "react-router";
 import { requireUserId } from "~/features/auth/auth.server";
 import { upsertPushSubscription } from "~/features/notifications";
 import { getVapidPublicKey } from "~/infra/notifications/web-push-config.server";
+import { withCSRFProtection } from "~/lib/csrf.server";
 import { jsonResponse } from "~/lib/http/json-response";
 
 /**
@@ -44,7 +45,9 @@ export async function loader() {
 /**
  * POST /api/push-subscribe - Subscribe to push notifications
  */
-export async function action({ request }: ActionFunctionArgs) {
+export const action = withCSRFProtection(handleAction);
+
+async function handleAction({ request }: ActionFunctionArgs) {
   if (request.method !== "POST") {
     return jsonResponse({ error: "Method not allowed" }, { status: 405 });
   }

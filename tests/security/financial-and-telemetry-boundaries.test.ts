@@ -25,7 +25,7 @@ vi.mock("~/features/user", () => ({ getDecryptedUserNWC: decryptWallet }));
 function args(path: string, method = "GET") {
   const url = new URL(path, "https://example.test");
   return {
-    request: new Request(url, { method }),
+    request: new Request(url, { method, headers: { Origin: url.origin } }),
     url,
     context: new RouterContextProvider(),
     params: {},

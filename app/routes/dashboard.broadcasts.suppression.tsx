@@ -21,6 +21,7 @@ import {
 } from "~/features/campaign-ui";
 import { requireAnySubscription } from "~/features/payments";
 import { PublishingPageHeader } from "~/features/posts/ui";
+import { withCSRFProtection } from "~/lib/csrf.server";
 import { formatNpubShort } from "~/lib/nostr-conversion";
 
 const REASON_LABELS: Record<BroadcastSuppressionReasonCode, string> = {
@@ -51,7 +52,9 @@ export async function loader({ request, url }: LoaderFunctionArgs) {
   return { rows, notice, savedAudiences, profileMap };
 }
 
-export async function action({ request }: ActionFunctionArgs) {
+export const action = withCSRFProtection(handleAction);
+
+async function handleAction({ request }: ActionFunctionArgs) {
   const userId = await requireUserId(request);
   await requireAnySubscription(userId);
 

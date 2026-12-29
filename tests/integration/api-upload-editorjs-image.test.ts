@@ -67,6 +67,7 @@ describe("API: Upload EditorJS Image", () => {
       {
         method: "POST",
         headers: {
+          Origin: "http://localhost:3000",
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
@@ -113,6 +114,7 @@ describe("API: Upload EditorJS Image", () => {
       {
         method: "POST",
         headers: {
+          Origin: "http://localhost:3000",
           "Content-Type": "multipart/form-data; boundary=----test",
         },
         body: new FormData(),
@@ -149,6 +151,7 @@ describe("API: Upload EditorJS Image", () => {
       {
         method: "POST",
         headers: {
+          Origin: "http://localhost:3000",
           "Content-Type": "multipart/form-data; boundary=----test",
         },
         body: new FormData(),

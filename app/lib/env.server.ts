@@ -176,6 +176,8 @@ interface EnvConfig {
   // Blossom gateway: secret for subscription-status gating
   BLOSSOM_INTERNAL_SECRET?: string;
   BLOSSOM_SFS_API_URL?: string;
+  BLOSSOM_SFS_PUBLIC_URL?: string;
+  BLOSSOM_COMPAT_CDN_BASES?: string;
   BLOSSOM_UPLOAD_TOKEN_SECRET?: string;
 
   // SFS Blastr: admin API for entitlement and policy sync (optional; no-op when unset)
@@ -384,6 +386,8 @@ function addOptionalConfig(config: EnvConfig): void {
     "BTCPAY_WEBHOOK_SECRET",
     "BLOSSOM_INTERNAL_SECRET",
     "BLOSSOM_SFS_API_URL",
+    "BLOSSOM_SFS_PUBLIC_URL",
+    "BLOSSOM_COMPAT_CDN_BASES",
     "BLOSSOM_UPLOAD_TOKEN_SECRET",
     "BLASTR_ADMIN_URL",
     "BLASTR_ADMIN_API_TOKEN",

@@ -3,7 +3,6 @@ import { createServer } from "node:http";
 import { resolve } from "node:path";
 
 import { config } from "dotenv";
-import ipaddr from "ipaddr.js";
 import * as promClient from "prom-client";
 
 // The bundle loads .env before module initialization (scripts/load-env.cjs).
@@ -51,6 +50,7 @@ import {
 // Import centralized environment validation
 // This validates env vars at module load time and exports typed config
 import { env } from "./app/lib/env.server";
+import { metricsDenialStatus } from "./app/lib/metrics/access.server";
 import { logInfo, logWarning } from "./app/lib/error-logger.server";
 import { updateRelayMetrics } from "./app/lib/metrics/relay-metrics.server";
 import {
@@ -421,93 +421,23 @@ logInfo("Workers initialized", {
 const workerMetricsPort = parseInt(env.WORKER_METRICS_PORT ?? "3011", 10);
 const workerMetricsServer = createServer((req, res) => {
   void (async () => {
-    if (!req.url || !req.url.startsWith("/metrics")) {
+    const pathname = new URL(req.url ?? "/", "http://localhost").pathname;
+    if (pathname === "/healthcheck") {
+      res.statusCode = 200;
+      res.end("OK");
+      return;
+    }
+    if (pathname !== "/metrics") {
       res.statusCode = 404;
       res.end("Not Found");
       return;
     }
 
-    // Token protection (recommended in production)
-    const url = new URL(req.url, `http://${req.headers.host ?? "localhost"}`);
-    const token =
-      url.searchParams.get("token") ??
-      req.headers.authorization?.replace("Bearer ", "");
-
-    if (env.METRICS_TOKEN) {
-      if (!token || token !== env.METRICS_TOKEN) {
-        res.statusCode = 401;
-        res.setHeader("Content-Type", "application/json");
-        res.end(JSON.stringify({ error: "Unauthorized" }));
-        return;
-      }
-    }
-
-    // IP allowlist (optional)
-    if (env.METRICS_ALLOWED_IPS) {
-      const forwardedFor = req.headers["x-forwarded-for"];
-      const clientIp =
-        (typeof forwardedFor === "string"
-          ? forwardedFor.split(",")[0]?.trim()
-          : undefined) ??
-        (typeof req.headers["x-real-ip"] === "string"
-          ? req.headers["x-real-ip"]
-          : undefined) ??
-        req.socket.remoteAddress ??
-        "";
-
-      const allowedIps = env.METRICS_ALLOWED_IPS.split(",").map((ip) =>
-        ip.trim()
-      );
-
-      let isAllowed = false;
-      try {
-        const clientAddr = ipaddr.process(clientIp);
-
-        isAllowed = allowedIps.some((allowedIp) => {
-          try {
-            if (clientIp === allowedIp) return true;
-
-            if (allowedIp.includes("/")) {
-              const [prefix, maskStr] = allowedIp.split("/");
-              if (!maskStr || !prefix) return false;
-              const mask = parseInt(maskStr, 10);
-              if (isNaN(mask) || mask < 0) return false;
-
-              const prefixAddr = ipaddr.process(prefix);
-              if (clientAddr.kind() !== prefixAddr.kind()) return false;
-
-              return clientAddr.match(prefixAddr, mask);
-            }
-
-            const allowedAddr = ipaddr.process(allowedIp);
-            return clientAddr.toString() === allowedAddr.toString();
-          } catch {
-            return false;
-          }
-        });
-      } catch {
-        isAllowed = false;
-      }
-
-      if (!isAllowed) {
-        res.statusCode = 403;
-        res.setHeader("Content-Type", "application/json");
-        res.end(
-          JSON.stringify({ error: "Forbidden", message: "IP not allowed" })
-        );
-        return;
-      }
-    }
-
-    if (
-      !env.METRICS_TOKEN &&
-      !env.METRICS_ALLOWED_IPS &&
-      env.NODE_ENV === "production"
-    ) {
-      logWarning(
-        "Worker metrics endpoint is unprotected in production. Set METRICS_TOKEN or METRICS_ALLOWED_IPS.",
-        { workerMetricsPort }
-      );
+    const denial = metricsDenialStatus(req, env);
+    if (denial) {
+      res.statusCode = denial;
+      res.end();
+      return;
     }
 
     res.statusCode = 200;

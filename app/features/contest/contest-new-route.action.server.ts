@@ -12,6 +12,7 @@ import {
 import type { ContestRankingMetric } from "~/features/contest/types";
 import { requireAnySubscription } from "~/features/payments";
 import { getPostById } from "~/features/posts/server";
+import { withCSRFProtection } from "~/lib/csrf.server";
 import { featureFlags } from "~/lib/feature-flags.server";
 
 import type { Route } from "../../routes/+types/dashboard.contests.new";
@@ -30,8 +31,10 @@ function parseContestFairness(formData: FormData) {
   };
 }
 
-// eslint-disable-next-line sonarjs/cognitive-complexity -- Action branches: draft save vs launch vs presets
-export async function contestNewAction({ request }: ActionFunctionArgs) {
+export const contestNewAction = withCSRFProtection(handleContestNewAction);
+
+// eslint-disable-next-line sonarjs/cognitive-complexity -- Keep campaign validation and its error mapping together.
+async function handleContestNewAction({ request }: ActionFunctionArgs) {
   if (!featureFlags.contestsV1Enabled) {
     throw new Response("Not found", { status: 404 });
   }

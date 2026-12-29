@@ -35,7 +35,7 @@ describe("development compose", () => {
     expect(selfHost).not.toContain("NOSTR_READ_BACKEND");
     expect(selfHost).not.toContain("SELF_HOSTED:");
     expect(selfHost).toContain("restart: unless-stopped");
-    expect(selfHost).toContain("127.0.0.1:3011/metrics");
+    expect(selfHost).toContain("127.0.0.1:3011/healthcheck");
     expect(selfHost).not.toContain("NOSTR_PUBLISHER_URL");
     expect(selfHost).not.toContain("PRIMAL_CACHING_URL");
     expect(cleanRoom).toContain("127.0.0.1:5434:5432");

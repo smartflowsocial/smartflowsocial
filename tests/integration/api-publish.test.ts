@@ -99,7 +99,10 @@ describe("API: Publish", () => {
 
       const request = new Request("http://localhost:3000/api/publish", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          Origin: "http://localhost:3000",
+          "Content-Type": "application/json",
+        },
         body: JSON.stringify({
           relays: mockRelays,
           event: mockEvent,
@@ -156,7 +159,10 @@ describe("API: Publish", () => {
 
       const request = new Request("http://localhost:3000/api/publish", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          Origin: "http://localhost:3000",
+          "Content-Type": "application/json",
+        },
         body: JSON.stringify({ event: mockEvent }),
       });
 
@@ -183,7 +189,10 @@ describe("API: Publish", () => {
 
       const request = new Request("http://localhost:3000/api/publish", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          Origin: "http://localhost:3000",
+          "Content-Type": "application/json",
+        },
         body: JSON.stringify({
           event: mockEvent,
         }),
@@ -263,7 +272,10 @@ describe("API: Publish", () => {
 
       const request = new Request("http://localhost:3000/api/publish", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          Origin: "http://localhost:3000",
+          "Content-Type": "application/json",
+        },
         body: JSON.stringify({
           event: voteEvent,
           pollEvent,
@@ -326,7 +338,10 @@ describe("API: Publish", () => {
 
       const request = new Request("http://localhost:3000/api/publish", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          Origin: "http://localhost:3000",
+          "Content-Type": "application/json",
+        },
         body: JSON.stringify({ event: voteEvent, pollEvent }),
       });
 
@@ -362,7 +377,10 @@ describe("API: Publish", () => {
       const buildRequest = (): Request =>
         new Request("http://localhost:3000/api/publish", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            Origin: "http://localhost:3000",
+            "Content-Type": "application/json",
+          },
           body: JSON.stringify({ event: mockEvent, attemptId }),
         });
 
@@ -407,12 +425,18 @@ describe("API: Publish", () => {
 
       const requestA = new Request("http://localhost:3000/api/publish", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          Origin: "http://localhost:3000",
+          "Content-Type": "application/json",
+        },
         body: JSON.stringify({ event: mockEvent, attemptId: "attempt-A" }),
       });
       const requestB = new Request("http://localhost:3000/api/publish", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          Origin: "http://localhost:3000",
+          "Content-Type": "application/json",
+        },
         body: JSON.stringify({ event: mockEvent, attemptId: "attempt-B" }),
       });
 
@@ -443,7 +467,10 @@ describe("API: Publish", () => {
       const buildRequest = (): Request =>
         new Request("http://localhost:3000/api/publish", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            Origin: "http://localhost:3000",
+            "Content-Type": "application/json",
+          },
           body: JSON.stringify({ event: mockEvent }),
         });
 
@@ -473,14 +500,20 @@ describe("API: Publish", () => {
 
       const requestEmpty = new Request("http://localhost:3000/api/publish", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          Origin: "http://localhost:3000",
+          "Content-Type": "application/json",
+        },
         body: JSON.stringify({ event: mockEvent, attemptId: "   " }),
       });
       const requestOversized = new Request(
         "http://localhost:3000/api/publish",
         {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            Origin: "http://localhost:3000",
+            "Content-Type": "application/json",
+          },
           body: JSON.stringify({
             event: mockEvent,
             attemptId: "x".repeat(200),
@@ -521,7 +554,10 @@ describe("API: Publish", () => {
       const buildRequest = (): Request =>
         new Request("http://localhost:3000/api/publish", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            Origin: "http://localhost:3000",
+            "Content-Type": "application/json",
+          },
           body: JSON.stringify({
             event: mockEvent,
             attemptId: "attempt-rejected-then-accepted",
@@ -612,7 +648,10 @@ describe("API: Publish", () => {
 
       const request = new Request("http://localhost:3000/api/publish", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          Origin: "http://localhost:3000",
+          "Content-Type": "application/json",
+        },
         body: JSON.stringify({
           relays: ["wss://relay1.com"],
           event: { id: "event-123", pubkey: "test-pubkey" },
@@ -634,7 +673,10 @@ describe("API: Publish", () => {
     it("should return validation error for invalid JSON", async () => {
       const request = new Request("http://localhost:3000/api/publish", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          Origin: "http://localhost:3000",
+          "Content-Type": "application/json",
+        },
         body: "invalid json",
       });
 
@@ -673,7 +715,10 @@ describe("API: Publish", () => {
     it("should return validation error when event is missing", async () => {
       const request = new Request("http://localhost:3000/api/publish", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          Origin: "http://localhost:3000",
+          "Content-Type": "application/json",
+        },
         body: JSON.stringify({
           relays: ["wss://relay1.com"],
         }),
@@ -737,7 +782,10 @@ describe("API: Publish", () => {
 
       const request = new Request("http://localhost:3000/api/publish", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          Origin: "http://localhost:3000",
+          "Content-Type": "application/json",
+        },
         body: JSON.stringify({ event: voteEvent }),
       });
 
