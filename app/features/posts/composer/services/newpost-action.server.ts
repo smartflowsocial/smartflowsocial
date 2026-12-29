@@ -19,6 +19,7 @@ import { PublishEventMismatchError } from "~/features/posts/server/publishing";
 import { resolveExecutionRelaysFromFormDetailed } from "~/features/relays/relay-resolution.server";
 import { DEFAULT_MEMORY_PART_BYTES } from "~/features/upload/validation.server";
 import { getUserById } from "~/features/user";
+import { PublicationOutcomePendingError } from "~/infra/publishers/publish-outcome";
 import { extractCorrelationId } from "~/lib/correlation-context.server";
 import { logInfo, logWarning } from "~/lib/error-logger.server";
 import { fromUnixTimestamp } from "~/lib/temporal";
@@ -248,6 +249,12 @@ export async function handleNewPostAction(userId: string, request: Request) {
   } catch (e) {
     if (e instanceof ScheduleCapExceededError) {
       return data({ error: e.message }, { status: 403 });
+    }
+    if (e instanceof PublicationOutcomePendingError) {
+      return data(
+        { error: e.message, code: "PUBLICATION_PENDING" },
+        { status: 409 }
+      );
     }
     if (e instanceof PublishEventMismatchError) {
       return data(

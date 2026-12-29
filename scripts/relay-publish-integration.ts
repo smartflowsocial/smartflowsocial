@@ -255,7 +255,7 @@ async function main(): Promise<void> {
     );
     const stored = await prisma.post.findUnique({
       where: { id: downPost.id },
-      select: { currentState: true, nostrEventId: true },
+      select: { currentState: true, nostrEventId: true, publishedAt: true },
     });
     const readBack = await readFromRelay(relay.url, good.event.id);
     const redisClient = new Redis(redisUrl, {
@@ -273,7 +273,8 @@ async function main(): Promise<void> {
       stored.nostrEventId !== good.event.id ||
       relay.events.get(good.event.id)?.content !== good.event.content ||
       readBack?.content !== good.event.content ||
-      ack !== "1"
+      ack === null ||
+      stored.publishedAt?.getTime() !== Number(ack)
     ) {
       fail(
         `Relay delivery failed. skipped=${String(recovered.skipped)} state=${stored?.currentState ?? "missing"} eventIdRecorded=${String(stored?.nostrEventId === good.event.id)} eventStored=${String(relay.events.has(good.event.id))} readBack=${readBack?.content ?? "missing"} ledgerAck=${ack ?? "missing"}`

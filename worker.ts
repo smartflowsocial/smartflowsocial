@@ -23,6 +23,7 @@ import {
 } from "./app/features/posts/queues.server";
 
 // Import outbox worker
+import { startPublicationHealthMetrics } from "./app/features/posts/repositories/publication-health.server";
 import { startOutboxWorker } from "./app/infra/outbox/outbox-worker.server";
 import { getQueueInstance } from "./app/infra/queue";
 import {
@@ -452,6 +453,7 @@ workerMetricsServer.listen(workerMetricsPort, "0.0.0.0", () => {
 
 // Start outbox worker to drain events into BullMQ
 const outboxWorkerInterval = startOutboxWorker();
+const publicationHealthInterval = startPublicationHealthMetrics();
 for (const queueWorker of [
   scheduledPostsWorker,
   scheduledLongFormPostsWorker,
@@ -471,6 +473,7 @@ function shutdownWorker(signal: "SIGTERM" | "SIGINT"): void {
   if (outboxWorkerInterval) {
     clearInterval(outboxWorkerInterval);
   }
+  clearInterval(publicationHealthInterval);
   stopWatchdogHeartbeat();
   if (runwayLowInterval) {
     clearInterval(runwayLowInterval);

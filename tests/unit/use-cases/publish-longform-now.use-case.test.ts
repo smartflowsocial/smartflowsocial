@@ -6,6 +6,18 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 // Mock dependencies
+const { mockDeliver } = vi.hoisted(() => ({
+  mockDeliver: vi.fn<typeof PublicationDelivery.deliverPublication>(),
+}));
+vi.mock(
+  "~/features/posts/repositories/publication-delivery.server",
+  async (importOriginal) => ({
+    ...(await importOriginal<typeof PublicationDelivery>()),
+    deliverPublication: mockDeliver,
+    mayFailPublication: vi.fn(async () => true),
+  })
+);
+
 const mockPublish = vi.fn();
 vi.mock("~/infra/publishers/nostr-publisher.server", () => ({
   getNostrPublisher: vi.fn(() => ({
@@ -77,6 +89,7 @@ vi.mock("~/infra/notifications/push-notification.server", () => ({
 import { createValidSignedEvent } from "../../utils/nostr-test-helpers";
 import { TEST_USER_ID, TEST_POST_ID } from "../../utils/test-helpers";
 
+import type * as PublicationDelivery from "~/features/posts/repositories/publication-delivery.server";
 import { PublishLongFormNowUseCase } from "~/features/posts/server/longform";
 
 describe("PublishLongFormNowUseCase", () => {
@@ -84,6 +97,10 @@ describe("PublishLongFormNowUseCase", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    mockDeliver.mockImplementation(async (input, send) => {
+      await send(vi.fn());
+      return input.attemptId;
+    });
     mockPublish.mockResolvedValue({ results: [] });
     mockTransition.mockResolvedValue(undefined);
     mockAcquireLongFormPostPublishLease.mockResolvedValue({
@@ -144,7 +161,9 @@ describe("PublishLongFormNowUseCase", () => {
           content: signedEvent.content,
         }),
         relays,
-        expect.any(String)
+        expect.any(String),
+        undefined,
+        expect.any(Function)
       );
       expect(mockSendPublishSuccessNotification).toHaveBeenCalledWith(
         TEST_USER_ID,
@@ -278,7 +297,9 @@ describe("PublishLongFormNowUseCase", () => {
           content: signedEvent.content,
         }),
         ["wss://relay1.com"],
-        "custom-correlation-id"
+        "custom-correlation-id",
+        undefined,
+        expect.any(Function)
       );
     });
 

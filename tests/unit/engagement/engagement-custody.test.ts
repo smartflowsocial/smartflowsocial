@@ -22,6 +22,7 @@ const { query, repository } = vi.hoisted(() => ({
 }));
 vi.mock("pg", () => ({
   Pool: class {
+    on = vi.fn();
     query = query;
   },
 }));

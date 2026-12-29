@@ -34,3 +34,39 @@ export function redisIsolationProblem(url, env) {
   if (env.CI === "true" || env.CLEAN_ROOM_REDIS === "isolated") return null;
   return "REDIS_URL uses port 6379, which is the development Redis. Start docker-compose.clean-room.yml or set CLEAN_ROOM_REDIS=isolated when no other worker is connected.";
 }
+
+/** Matches BullMQ's error when a worker still holds the job lock. */
+export function isLockedJobError(error) {
+  const message = error instanceof Error ? error.message : String(error);
+  return /could not be removed because it is locked/i.test(message);
+}
+
+/**
+ * Remove a finished job after the worker releases its lock.
+ * The acceptance script re-enqueues a published note, so a still-locked job
+ * must be retried instead of failing the clean-room run.
+ *
+ * @param {() => Promise<{ remove: () => Promise<unknown> } | null | undefined>} getJob
+ * @param {{ timeoutMs?: number, intervalMs?: number, now?: () => number, sleep?: (ms: number) => Promise<void> }} [options]
+ */
+export async function removeJobWhenUnlocked(getJob, options = {}) {
+  const timeoutMs = options.timeoutMs ?? 15_000;
+  const intervalMs = options.intervalMs ?? 250;
+  const now = options.now ?? Date.now;
+  const sleep =
+    options.sleep ??
+    ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+  const deadline = now() + timeoutMs;
+
+  while (true) {
+    const job = await getJob();
+    if (!job) return;
+    try {
+      await job.remove();
+      return;
+    } catch (error) {
+      if (!isLockedJobError(error) || now() >= deadline) throw error;
+      await sleep(intervalMs);
+    }
+  }
+}

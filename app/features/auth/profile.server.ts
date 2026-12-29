@@ -75,6 +75,20 @@ export async function fetchPrimalProfileData(
   }
 }
 
+function decodeProfileFields<T extends object>(
+  content: string | undefined
+): Partial<T> {
+  if (!content) return {};
+  try {
+    const value: unknown = JSON.parse(content);
+    if (value && typeof value === "object" && !Array.isArray(value))
+      return value;
+  } catch {
+    // Metadata content is supplied by the relay event author.
+  }
+  return {};
+}
+
 /**
  * Processes Primal API response to extract profile information
  */
@@ -84,35 +98,28 @@ export function processPrimalData(data: PrimalEvent[]): {
   // Find the profile event (kind 0)
   const profileEvent = data.find(
     (event) =>
-      Array.isArray(event) && event[0] === "EVENT" && event[2].kind === 0
+      Array.isArray(event) && event[0] === "EVENT" && event[2]?.kind === 0
   );
 
   // Find the stats event (kind 10000105)
   const statsEvent = data.find(
     (event) =>
-      Array.isArray(event) && event[0] === "EVENT" && event[2].kind === 10000105
+      Array.isArray(event) &&
+      event[0] === "EVENT" &&
+      event[2]?.kind === 10000105
   );
 
   // Find the media resources event (kind 10000119)
   const mediaEvent = data.find(
     (event) =>
-      Array.isArray(event) && event[0] === "EVENT" && event[2].kind === 10000119
+      Array.isArray(event) &&
+      event[0] === "EVENT" &&
+      event[2]?.kind === 10000119
   );
 
-  // Parse profile content
-  const profile: ProfileData = profileEvent
-    ? (JSON.parse(profileEvent[2].content) as ProfileData)
-    : {};
-
-  // Parse stats content
-  const stats: StatsData = statsEvent
-    ? (JSON.parse(statsEvent[2].content) as StatsData)
-    : {};
-
-  // Parse media content
-  const media: MediaData = mediaEvent
-    ? (JSON.parse(mediaEvent[2].content) as MediaData)
-    : {};
+  const profile = decodeProfileFields<ProfileData>(profileEvent?.[2].content);
+  const stats = decodeProfileFields<StatsData>(statsEvent?.[2].content);
+  const media = decodeProfileFields<MediaData>(mediaEvent?.[2].content);
 
   return {
     profile: {

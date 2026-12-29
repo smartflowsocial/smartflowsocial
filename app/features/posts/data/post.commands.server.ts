@@ -10,9 +10,7 @@ import { Prisma, type Post } from "@prisma/client";
 import type { SignedEvent, NostrEvent } from "~/features/nostr/types";
 import {
   postReferenceCustodyEnabled,
-  protectPostReferences,
-  protectPersistedPost,
-  protectScheduledPostSources,
+  queuePostReferenceCustody,
 } from "~/features/posts/repositories/post-reference-custody.server";
 import type { PostScheduledPayload } from "~/infra/outbox/outbox.server";
 import { BRAND_DELETE_REASON } from "~/lib/brand";
@@ -241,14 +239,9 @@ export function createPost(data: CreatePostData): Promise<Post> {
       ))
   )
     return prisma.post.create(args);
-  return prisma.$transaction(async (tx) => {
-    await protectScheduledPostSources(
-      tx,
-      data,
-      Boolean(scheduledAtUtc ?? publishedAt)
-    );
-    return tx.post.create(args);
-  });
+  return prisma.$transaction(async (tx) =>
+    queuePostReferenceCustody(tx, await tx.post.create(args))
+  );
 }
 
 /**
@@ -273,11 +266,6 @@ export async function createPostWithOutbox(
         })
       : null;
 
-    await protectScheduledPostSources(
-      tx,
-      data,
-      Boolean(scheduledAtUtcDate ?? data.publishedAt)
-    );
     // Create post
     const post = await tx.post.create({
       data: {
@@ -367,6 +355,7 @@ export async function createPostWithOutbox(
           }),
       },
     });
+    await queuePostReferenceCustody(tx, post);
     if (recycleSource) {
       await tx.postReuse.create({
         data: {
@@ -395,7 +384,7 @@ export async function createPostWithOutbox(
     const { createOutboxEventInTransaction } =
       await import("~/infra/outbox/outbox.server");
     await createOutboxEventInTransaction(
-      tx as Prisma.TransactionClient,
+      tx,
       "POST_CREATED",
       post.id,
       "Post",
@@ -431,7 +420,7 @@ export async function createPostWithOutbox(
       };
 
       await createOutboxEventInTransaction(
-        tx as Prisma.TransactionClient,
+        tx,
         "POST_SCHEDULED",
         post.id,
         "Post",
@@ -487,7 +476,7 @@ export async function deletePost({
         await import("~/infra/outbox/outbox.server");
 
       await createOutboxEventInTransaction(
-        tx as Prisma.TransactionClient,
+        tx,
         "POST_DELETED",
         deleted.id,
         "Post",
@@ -501,7 +490,7 @@ export async function deletePost({
       if (isNostrDeleteEventsEnabled() && deleteRef) {
         try {
           await createOutboxEventInTransaction(
-            tx as Prisma.TransactionClient,
+            tx,
             "POST_DELETE_REQUESTED",
             deleted.id,
             "Post",
@@ -625,7 +614,7 @@ export function reschedulePost({
 
   if (postReferenceCustodyEnabled())
     return prisma.$transaction(async (tx) =>
-      protectPersistedPost(
+      queuePostReferenceCustody(
         tx,
         await tx.post.update({ where: { id, userId }, data: updateData })
       )
@@ -716,7 +705,7 @@ export async function updatePost({
 
   const post = postReferenceCustodyEnabled()
     ? await prisma.$transaction(async (tx) =>
-        protectPersistedPost(
+        queuePostReferenceCustody(
           tx,
           await tx.post.update({ where: { id, userId }, data: updateData })
         )
@@ -819,10 +808,9 @@ export async function cloneDraftPost(
 
   const created =
     postReferenceCustodyEnabled() && src.replyToEventId
-      ? await prisma.$transaction(async (tx) => {
-          await protectPostReferences(tx, src.replyToEventId);
-          return tx.post.create(args);
-        })
+      ? await prisma.$transaction(async (tx) =>
+          queuePostReferenceCustody(tx, await tx.post.create(args))
+        )
       : await prisma.post.create(args);
 
   return { ok: true, postId: created.id };

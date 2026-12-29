@@ -45,6 +45,7 @@ import {
 } from "./outbox-retry-policy.server";
 import {
   getUnprocessedOutboxEvents,
+  POST_RETENTION_JOB,
   getOutboxBacklogCounts,
   getOldestReadyOutboxAgeSeconds,
   deferOutboxEvent,
@@ -59,11 +60,13 @@ const POLL_INTERVAL_MS = 5000;
  * Process all unprocessed outbox events
  */
 // eslint-disable-next-line sonarjs/cognitive-complexity -- Worker orchestration intentionally centralizes retry/finalization branches.
-export async function processOutboxEvents(): Promise<{
+export async function processOutboxEvents(postRetention = false): Promise<{
   processed: number;
   errors: number;
 }> {
-  const events = await getUnprocessedOutboxEvents(BATCH_SIZE, new Date());
+  const events = postRetention
+    ? await getUnprocessedOutboxEvents(8, new Date(), { postRetention: true })
+    : await getUnprocessedOutboxEvents(BATCH_SIZE, new Date());
   let processed = 0;
   let errors = 0;
 
@@ -132,7 +135,6 @@ export async function processOutboxEvents(): Promise<{
       if (
         event.eventType === "POST_CREATED" ||
         event.eventType === "POST_UPDATED" ||
-        event.eventType === "POST_PUBLISHED" ||
         event.eventType === "POST_DELETED" ||
         event.eventType === "LONGFORM_CREATED" ||
         event.eventType === "LONGFORM_UPDATED" ||
@@ -182,9 +184,14 @@ export async function processOutboxEvents(): Promise<{
       const shouldRetryByClassification =
         isRetryableErrorEnhanced(err) ||
         classifyError(err).category === ErrorCategory.UNKNOWN;
+      const retention = event.eventType === POST_RETENTION_JOB;
+      const publicationRecovery =
+        event.eventType === "FINALIZE_NOSTR_PUBLICATION";
+      const durableRetry = retention || publicationRecovery;
       const shouldRetry =
-        !isDefinitelyNonRetryableOutboxError(err) &&
-        shouldRetryByClassification;
+        (durableRetry && err.name !== "ZodError") ||
+        (!isDefinitelyNonRetryableOutboxError(err) &&
+          shouldRetryByClassification);
 
       const attemptsSoFar = event.attempts;
       const attemptsAfterIncrement = attemptsSoFar + 1;
@@ -213,7 +220,11 @@ export async function processOutboxEvents(): Promise<{
           );
         }
         recordOutboxEventDeadLettered(event.eventType, "non_retryable");
-      } else if (attemptsAfterIncrement >= policy.maxAttempts) {
+      } else if (
+        !retention &&
+        attemptsAfterIncrement >=
+          (publicationRecovery ? 16 : policy.maxAttempts)
+      ) {
         const movedToDlq = await finalizeOutboxDeadLetter({
           eventId: event.id,
           lockId: lock.lockId,
@@ -236,7 +247,7 @@ export async function processOutboxEvents(): Promise<{
         const nextAttemptAt = computeNextAttemptAt({
           now: new Date(),
           attemptsAfterIncrement,
-          policy,
+          policy: durableRetry ? { ...policy, baseDelayMs: 60_000 } : policy,
           minimumDelayMs: suggestedDelayMs,
         });
         const markedForRetry = await finalizeOutboxFailed({
@@ -277,6 +288,7 @@ export async function processOutboxEvents(): Promise<{
     }
   }
 
+  if (postRetention) return { processed, errors };
   try {
     const now = new Date();
     const [counts, oldestReadyAgeSeconds] = await Promise.all([
@@ -301,6 +313,21 @@ export function startOutboxWorker() {
   logInfo("Starting outbox worker", { pollInterval: POLL_INTERVAL_MS });
   let isProcessing = false;
   let isVerifyingRelationships = false;
+  let isReservingPostReferences = false;
+
+  async function tickPostRetention() {
+    if (isReservingPostReferences) return;
+    isReservingPostReferences = true;
+    try {
+      await processOutboxEvents(true);
+    } catch (error) {
+      logError(error instanceof Error ? error : new Error(String(error)), {
+        message: "Error processing post retention",
+      });
+    } finally {
+      isReservingPostReferences = false;
+    }
+  }
 
   function tickRelationshipEvidence() {
     if (
@@ -324,6 +351,7 @@ export function startOutboxWorker() {
     })();
   }
   tickRelationshipEvidence();
+  void tickPostRetention();
 
   void (async () => {
     isProcessing = true;
@@ -340,6 +368,7 @@ export function startOutboxWorker() {
 
   const interval = setInterval(() => {
     tickRelationshipEvidence();
+    void tickPostRetention();
     if (isProcessing) {
       return;
     }

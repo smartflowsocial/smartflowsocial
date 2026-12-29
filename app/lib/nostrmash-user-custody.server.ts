@@ -1,4 +1,6 @@
-import { Pool } from "pg";
+import type { Pool } from "pg";
+
+import { createCustodyPool } from "./nostrmash-reservation.server";
 
 const exactID = /^[a-f0-9]{64}$/;
 let receiptPool: Pool | undefined;
@@ -21,11 +23,6 @@ export function configuredUserReferenceCustody() {
       "NostrMash custody requires a restricted user-reference login and exact lifecycle generation"
     );
   }
-  receiptPool ??= new Pool({
-    connectionString,
-    max: 2,
-    connectionTimeoutMillis: 1000,
-    query_timeout: 2250,
-  });
+  receiptPool ??= createCustodyPool(connectionString, "user");
   return { pool: receiptPool, generation, digest };
 }

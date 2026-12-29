@@ -505,12 +505,7 @@ describe("push delivery", () => {
     prismaMock.user.findUnique.mockResolvedValue(
       enabledUser({ pushNotificationsEnabled: false })
     );
-    await sendPublishFailureNotification(
-      "user-1",
-      "post-1",
-      "attempt-1",
-      "boom"
-    );
+    await sendPublishFailureNotification("user-1", "post-1", "attempt-1");
     prismaMock.user.findUnique.mockResolvedValue(
       enabledUser({ pushNotifyPublishFailure: false })
     );
@@ -523,21 +518,13 @@ describe("push delivery", () => {
     ]);
     await sendPublishFailureNotification("user-1", "post-1", "attempt-1");
     expect(payloadFrom().body).toBe(
-      "Your post failed to publish. Please check and retry."
+      "SmartFlowSocial could not publish this post. Open the post to check its status."
     );
     expect(payloadFrom().data?.["action"]).toBe("publish_failure");
     expect(payloadFrom().data?.["url"]).toBe(
       "/dashboard/scheduled?postId=post-1"
     );
     expect(webPush.sendNotification.mock.calls[0]?.[2].urgency).toBe("high");
-
-    await sendPublishFailureNotification(
-      "user-1",
-      "post-1",
-      "attempt-1",
-      "Relay rejected the event"
-    );
-    expect(payloadFrom(1).body).toBe("Relay rejected the event");
   });
 
   it("throttles runway warnings and uses the configured threshold", async () => {

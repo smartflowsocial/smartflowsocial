@@ -11,6 +11,11 @@
  */
 import { spawn } from "node:child_process";
 
+import {
+  hasCustodyConfigurationError,
+  probeCustodyRuntime,
+} from "./custody-runtime.mjs";
+
 const STOP_GRACE_MS = 10_000;
 
 function childSpecs() {
@@ -24,6 +29,16 @@ function childSpecs() {
     [process.execPath, ["./build/server.js"]],
     [process.execPath, ["./build/worker.js"]],
   ];
+}
+
+if (process.env.NODE_ENV !== "test") {
+  const custody = await probeCustodyRuntime();
+  const configured = custody.filter((role) => role.status !== "disabled");
+  if (configured.length)
+    console.log("[start] optional custody", JSON.stringify(configured));
+  // Coolify runs this with the candidate image UID and production mount before readiness.
+  // An unreachable optional service does not prevent boot.
+  if (hasCustodyConfigurationError(custody)) process.exit(78);
 }
 
 const children = childSpecs().map(([command, args]) =>

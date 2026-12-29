@@ -157,16 +157,35 @@ const POST_STATS_CACHE = "post-stats";
  * Fetch stats for a single event ID from Primal cache.
  * Uses the in-process reader. Redis, then NostrMash, then Primal sockets.
  */
+async function readPostStatsFromUpstream(
+  eventId: string
+): Promise<PostStats | undefined> {
+  const response = await connectToPrimalCache("thread_view", {
+    event_id: eventId,
+  });
+  const extracted = extractStatsFromEvent(
+    Array.isArray(response) ? response : [],
+    eventId
+  );
+  return extracted[eventId];
+}
+
 async function fetchStatsFromAPI(eventId: string): Promise<PostStats> {
   try {
-    const response = await connectToPrimalCache("thread_view", {
-      event_id: eventId,
-    });
-    const data: unknown[] = Array.isArray(response) ? response : [];
-    const extracted = extractStatsFromEvent(data, eventId);
-    return extracted[eventId] ?? createEmptyStats();
+    return (await readPostStatsFromUpstream(eventId)) ?? createEmptyStats();
   } catch {
     return createEmptyStats();
+  }
+}
+
+/** Conditional publishing needs evidence and cannot substitute the UI's zero counts. */
+export async function readPostStatsEvidence(
+  eventId: string
+): Promise<PostStats | undefined> {
+  try {
+    return await readPostStatsFromUpstream(eventId);
+  } catch {
+    return undefined;
   }
 }
 

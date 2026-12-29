@@ -26,6 +26,7 @@ vi.mock("~/lib/env.server", () => ({
 }));
 
 vi.mock("~/infra/outbox/outbox.server", () => ({
+  POST_RETENTION_JOB: "NOSTRMASH_POST_RETENTION",
   getUnprocessedOutboxEvents: vi.fn(),
   claimOutboxEvent: vi.fn(),
   deferOutboxEvent: vi.fn(),

@@ -28,6 +28,7 @@ import { startEphemeralRelay } from "./ephemeral-relay.mjs";
 import {
   databaseNameAccepted,
   redisIsolationProblem,
+  removeJobWhenUnlocked,
 } from "./self-host-acceptance-guards.mjs";
 import { isLoopbackHost } from "./self-host-clean-room.mjs";
 import { effectiveCampaignFinalizationFeeRateBps } from "~/features/payments/campaign-fee-policy";
@@ -292,6 +293,9 @@ async function main(): Promise<void> {
   });
 
   const relay = await startEphemeralRelay();
+  // The acceptance run exercises core workflows with both optional reader
+  // upstreams disconnected. All writes still go to the loopback test relay.
+  const offlineReaderPort = await freePort();
   const httpPort = await freePort();
   const metricsPort = await freePort();
   const workerMetricsPort = await freePort();
@@ -319,6 +323,9 @@ async function main(): Promise<void> {
     SESSION_SECRET: process.env["SESSION_SECRET"],
     CRON_SECRET: process.env["CRON_SECRET"],
     SFS_DEPLOYMENT_MODE: "self_hosted",
+    NOSTRMASH_BASE_URL: `http://127.0.0.1:${offlineReaderPort}`,
+    NOSTRMASH_WS_URL: `ws://127.0.0.1:${offlineReaderPort}/primal/ws/v1`,
+    PRIMAL_UPSTREAM_URLS: `ws://127.0.0.1:${offlineReaderPort}/primal/ws/v1`,
     NOSTR_PUBLISHER_ALLOW_PRIVATE_RELAYS: "true",
     REFERRAL_PAYOUTS_ENABLED: "false",
     SOURCE_COMMIT: sourceCommit,
@@ -534,8 +541,7 @@ async function main(): Promise<void> {
       fail("Restarting the worker changed published notes.");
     }
 
-    const existing = await queue.getJob(publishedId);
-    if (existing) await existing.remove();
+    await removeJobWhenUnlocked(() => queue.getJob(publishedId));
     const sizeBeforeDuplicate = relay.events.size;
     await enqueuePostJob(publishedId, userId, good.event, 0);
     await new Promise((resolve) => setTimeout(resolve, 2500));

@@ -22,6 +22,18 @@ vi.mock("~/infra/publishers/nostr-publisher.server", () => ({
   }),
 }));
 
+const { mockDeliver } = vi.hoisted(() => ({
+  mockDeliver: vi.fn<typeof PublicationDelivery.deliverPublication>(),
+}));
+vi.mock(
+  "~/features/posts/repositories/publication-delivery.server",
+  async (importOriginal) => ({
+    ...(await importOriginal<typeof PublicationDelivery>()),
+    deliverPublication: mockDeliver,
+    mayFailPublication: vi.fn(async () => true),
+  })
+);
+
 // Mock BullMQ Worker
 vi.mock("bullmq", () => {
   class MockWorker {
@@ -116,6 +128,7 @@ vi.mock("~/infra/queue", () => ({
 
 import { TEST_USER_ID, createValidSignedEvent } from "../utils/test-helpers";
 
+import type * as PublicationDelivery from "~/features/posts/repositories/publication-delivery.server";
 import { getUserById } from "~/features/user";
 import { prisma } from "~/lib/prisma.server";
 
@@ -141,6 +154,18 @@ describe("Queue Worker Edge Cases", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    mockDeliver.mockImplementation(async (input, send) => {
+      const { PublicationOutcomePendingError, PublicationRejectedError } =
+        await import("~/infra/publishers/publish-outcome");
+      const result = await send(vi.fn()).catch(() => {
+        throw new PublicationOutcomePendingError();
+      });
+      if (!result.results.some((relay) => relay.ok))
+        throw new PublicationRejectedError(false);
+
+      return input.attemptId;
+    });
+
     mockTransition.mockClear();
     mockTransition.mockResolvedValue(undefined);
     mockPublish.mockResolvedValue({
@@ -252,7 +277,7 @@ describe("Queue Worker Edge Cases", () => {
         throw new Error("scheduledPostsWorker.process is not defined");
       }
       await expect(scheduledPostsWorker.process(mockJob)).rejects.toThrow(
-        "Publish failed on all relays: rejected"
+        "Publish failed on all relays"
       );
 
       // Post should be transitioned to FAILED state when publish fails
@@ -286,9 +311,12 @@ describe("Queue Worker Edge Cases", () => {
       if (!scheduledPostsWorker?.process) {
         throw new Error("scheduledPostsWorker.process is not defined");
       }
-      await expect(scheduledPostsWorker.process(mockJob)).rejects.toThrow(
-        "Network timeout"
-      );
+      await expect(
+        scheduledPostsWorker.process(mockJob)
+      ).resolves.toMatchObject({
+        success: true,
+        skipped: true,
+      });
     });
   });
 
@@ -353,9 +381,14 @@ describe("Queue Worker Edge Cases", () => {
       if (!scheduledPostsWorker?.process) {
         throw new Error("scheduledPostsWorker.process is not defined");
       }
+      const { PublicationOutcomePendingError } =
+        await import("~/infra/publishers/publish-outcome");
+      mockDeliver.mockRejectedValueOnce(
+        new PublicationOutcomePendingError(true)
+      );
       const result = await scheduledPostsWorker.process(mockJob);
       expect(result).toMatchObject({ success: true, postId: TEST_POST_ID });
-      expect(mockPublish).toHaveBeenCalledTimes(1);
+      expect(mockPublish).not.toHaveBeenCalled();
     });
   });
 

@@ -15,8 +15,8 @@ import { persistPublishRelayAcks } from "~/features/relays/publish-relay-acks.se
 import { resolveExecutionRelays } from "~/features/relays/relay-resolution.server";
 import { invalidateRelayIntentCache } from "~/features/user";
 import {
-  allRelaysRejected,
-  relayPublishFailureMessage,
+  PublicationOutcomePendingError,
+  PublicationRejectedError,
 } from "~/infra/publishers/publish-outcome";
 import { withCSRFProtection } from "~/lib/csrf.server";
 import { ValidationError } from "~/lib/errors";
@@ -123,13 +123,12 @@ async function persistApiPublishAcks(params: {
 async function runPublishApiPostPublishSideEffects(params: {
   userId: string;
   validatedEvent: ValidatedNostrEvent;
-  publishResult: ApiPublishResult;
   recordAsReply?: {
     replyToEventId: string;
     replyToPostId?: string | null;
   };
 }): Promise<void> {
-  const { userId, validatedEvent, publishResult, recordAsReply } = params;
+  const { userId, validatedEvent, recordAsReply } = params;
 
   if (validatedEvent.kind === KIND_RELAY_LIST_NIP65) {
     try {
@@ -145,8 +144,6 @@ async function runPublishApiPostPublishSideEffects(params: {
       );
     }
   }
-
-  await persistApiPublishAcks({ userId, validatedEvent, publishResult });
 
   const isKind1Reply = isKind1ReplyEvent(validatedEvent);
   if (
@@ -245,16 +242,25 @@ async function runPublishApiAction(request: Request): Promise<Response> {
     userId: session.userId,
   });
 
-  // The internal publisher reports per-relay failures in its result. Record
-  // them, then fail the request. The attempt stays unclaimed, so a retry with
-  // the same attemptId still runs its side effects once it succeeds.
-  if (allRelaysRejected(publishResult.results)) {
-    await persistApiPublishAcks({
-      userId: session.userId,
-      validatedEvent,
-      publishResult,
-    });
-    throw new Error(relayPublishFailureMessage(publishResult.results));
+  // Delivery observations belong to the event even when optional local side effects are deduplicated.
+  await persistApiPublishAcks({
+    userId: session.userId,
+    validatedEvent,
+    publishResult,
+  });
+  if (!publishResult.results.some((relay) => relay.ok)) {
+    if (
+      !publishResult.results.length ||
+      publishResult.results.some(
+        (relay) =>
+          relay.uncertain ||
+          /timeout|timed out|closed before acknowledgment/i.test(
+            relay.error ?? ""
+          )
+      )
+    )
+      throw new PublicationOutcomePendingError();
+    throw new PublicationRejectedError(false);
   }
 
   // Per-attemptId once-only guard: replays of the same signed publish (e.g.
@@ -272,7 +278,6 @@ async function runPublishApiAction(request: Request): Promise<Response> {
       await runPublishApiPostPublishSideEffects({
         userId: session.userId,
         validatedEvent,
-        publishResult,
         recordAsReply,
       });
     } else {
@@ -282,7 +287,6 @@ async function runPublishApiAction(request: Request): Promise<Response> {
     await runPublishApiPostPublishSideEffects({
       userId: session.userId,
       validatedEvent,
-      publishResult,
       recordAsReply,
     });
   }
@@ -298,6 +302,12 @@ export const action = withCSRFProtection(
     try {
       return await runPublishApiAction(request);
     } catch (error) {
+      if (error instanceof PublicationOutcomePendingError) {
+        return jsonResponse(
+          { success: false, error: error.message, code: "PUBLICATION_PENDING" },
+          { status: 409 }
+        );
+      }
       if (error instanceof Response) {
         return error;
       }

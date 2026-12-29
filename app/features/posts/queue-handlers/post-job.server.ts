@@ -26,14 +26,13 @@ import {
   relaysForReactionCount,
   repostConditionsMet,
 } from "~/features/posts/repost-conditions";
-import { PostStateMachine } from "~/features/posts/state-machine/post-state-machine.server";
-import { getPostStats } from "~/features/posts/stats.server";
-import type { RepostConditions } from "~/features/posts/types";
-import { persistPublishRelayAcks } from "~/features/relays/publish-relay-acks.server";
 import {
-  allRelaysRejected,
-  relayPublishFailureMessage,
-} from "~/infra/publishers/publish-outcome";
+  deliverPublication,
+  mayFailPublication,
+} from "~/features/posts/server/publishing";
+import { PostStateMachine } from "~/features/posts/state-machine/post-state-machine.server";
+import { readPostStatsEvidence } from "~/features/posts/stats.server";
+import type { RepostConditions } from "~/features/posts/types";
 import type { PublishLease } from "~/infra/publishing/publish-lease.server";
 import {
   acquirePostPublishLease,
@@ -224,7 +223,8 @@ async function transitionPostToFailed(input: {
       input.postId,
       input.userId,
       "PUBLISHING",
-      "Job started processing (before error)"
+      "Job started processing (before error)",
+      { publishLockId: input.lockId ?? null }
     );
   }
 
@@ -233,14 +233,15 @@ async function transitionPostToFailed(input: {
     input.userId,
     "FAILED",
     input.errorMessage,
-    input.lockId
-      ? {
-          additionalPostData: {
-            publishingLockId: null,
-            publishingLockExpiresAt: null,
-          },
-        }
-      : undefined
+    {
+      publishLockId: input.lockId ?? null,
+      ...(input.lockId && {
+        additionalPostData: {
+          publishingLockId: null,
+          publishingLockExpiresAt: null,
+        },
+      }),
+    }
   );
 }
 
@@ -335,17 +336,20 @@ export async function handleScheduledPostJobError(input: {
   const attemptsMade = input.job.attemptsMade + 1;
   const willRetry = computeWillRetry({ queueName, attemptsMade, error: err });
   const lockId = input.lease?.lockId;
+  if (!(await mayFailPublication({ postId, userId, article: false, lockId })))
+    return;
 
   if (willRetry) {
     recordJobRetry(queueName);
   }
 
+  let transitioned = true;
   try {
     if (willRetry) {
       await requeueScheduledPostForRetry({
         postId,
         userId,
-        errorMessage: `Publish failed: ${err.message}`,
+        errorMessage: "SmartFlowSocial could not publish this scheduled post",
         lockId,
       });
     } else {
@@ -354,7 +358,7 @@ export async function handleScheduledPostJobError(input: {
         stateMachine,
         postId,
         userId,
-        errorMessage: `Publish failed: ${err.message}`,
+        errorMessage: "SmartFlowSocial could not publish this scheduled post",
         lockId,
       });
     }
@@ -371,6 +375,7 @@ export async function handleScheduledPostJobError(input: {
     if (lockId) {
       await releasePostPublishLease({ postId, userId, lockId });
     }
+    transitioned = false;
   }
 
   recordJobMetrics(queueName, duration, false, err);
@@ -404,32 +409,29 @@ export async function handleScheduledPostJobError(input: {
       correlationId
     );
 
-    try {
-      const post = await findPostUnique(
-        { id: postId },
-        { select: { publishAttemptId: true } }
-      );
-      const publishAttemptId =
-        post?.publishAttemptId ?? `failed_${postId}_${Date.now()}`;
-      const { sendPublishFailureNotification } =
-        await import("~/infra/notifications/push-notification.server");
-      await sendPublishFailureNotification(
-        userId,
-        postId,
-        publishAttemptId,
-        err.message
-      );
-    } catch (notificationError) {
-      logError(
-        notificationError instanceof Error
-          ? notificationError
-          : new Error(String(notificationError)),
-        {
-          message: "Failed to send publish failure notification",
-          postId,
-          userId,
-        }
-      );
+    if (transitioned) {
+      try {
+        const post = await findPostUnique(
+          { id: postId },
+          { select: { publishAttemptId: true } }
+        );
+        const publishAttemptId =
+          post?.publishAttemptId ?? `failed_${postId}_${Date.now()}`;
+        const { sendPublishFailureNotification } =
+          await import("~/infra/notifications/push-notification.server");
+        await sendPublishFailureNotification(userId, postId, publishAttemptId);
+      } catch (notificationError) {
+        logError(
+          notificationError instanceof Error
+            ? notificationError
+            : new Error(String(notificationError)),
+          {
+            message: "Failed to send publish failure notification",
+            postId,
+            userId,
+          }
+        );
+      }
     }
   }
 
@@ -561,7 +563,7 @@ export async function runScheduledPostJob(input: {
   }
 
   const scheduledForUnix = computeScheduledForUnix(existingPost.scheduledAtUtc);
-  const publishAttemptId = generatePublishAttemptId(
+  let publishAttemptId = generatePublishAttemptId(
     postId,
     scheduledForUnix,
     job.attemptsMade
@@ -775,23 +777,51 @@ export async function runScheduledPostJob(input: {
       return { success: true, postId, skipped: true };
     }
 
-    const statsRecord = await getPostStats([sourceEventId]);
-    const stats = statsRecord[sourceEventId];
-    const minReactions = conditions.minReactions;
-    let countedReactions: number | null = null;
-    if (typeof minReactions === "number" && minReactions > 0) {
-      countedReactions = await countNoteReactionsOnRelays(
-        sourceEventId,
-        relaysForReactionCount(await loadExecutionRelays()),
-        minReactions
-      );
+    const minReactions = conditions.minReactions ?? 0;
+    const needsCounts = [
+      conditions.minZaps,
+      conditions.minComments,
+      conditions.minReposts,
+      conditions.minSats,
+    ].some((minimum) => (minimum ?? 0) > 0);
+    const countedReactions =
+      minReactions > 0
+        ? await countNoteReactionsOnRelays(
+            sourceEventId,
+            relaysForReactionCount(await loadExecutionRelays()),
+            minReactions
+          )
+        : 0;
+    const stats =
+      needsCounts || (countedReactions ?? 0) < minReactions
+        ? await readPostStatsEvidence(sourceEventId)
+        : undefined;
+    if (!stats && (needsCounts || countedReactions === null)) {
+      const error = new Error("ETIMEDOUT while verifying repost evidence");
+      if (
+        computeWillRetry({
+          queueName,
+          attemptsMade: job.attemptsMade + 1,
+          error,
+        })
+      )
+        throw error;
+      await releasePostPublishLease({ postId, userId, lockId: lease.lockId });
+      input.ctx.lease = null;
+      await discardScheduledPost({
+        postId,
+        userId,
+        reason: "Repost skipped: engagement evidence was unavailable",
+        cancelJob: false,
+      });
+      return { success: true, postId, skipped: true };
     }
     const conditionsMet = repostConditionsMet({
       conditions,
       stats,
       countedReactions,
     });
-    if (typeof minReactions === "number") {
+    if (minReactions > 0) {
       logInfo(
         conditionsMet
           ? "Repost reaction condition met"
@@ -838,7 +868,8 @@ export async function runScheduledPostJob(input: {
     postId,
     userId,
     "PUBLISHING",
-    "Job started processing"
+    "Job started processing",
+    { publishLockId: lease.lockId }
   );
 
   let eventToPublish: SignedEvent | undefined =
@@ -874,71 +905,38 @@ export async function runScheduledPostJob(input: {
   requireScheduledEventOwner(validatedSignedEvent, existingPost.user.npub);
   const sanitizedRelays = await loadExecutionRelays();
 
-  const { publishLatencyMs, publishResult } = await publishWithQueueSpan({
-    queueName,
-    userId,
-    attributes: {
-      queue: queueName,
+  let publishLatencyMs = 0;
+  publishAttemptId = await deliverPublication(
+    {
       postId,
       userId,
-      correlationId,
-      relayCount: sanitizedRelays.length,
-      attempt: job.attemptsMade,
+      article: false,
+      attemptId: publishAttemptId,
+      event: validatedSignedEvent,
+      relays: sanitizedRelays,
+      lease,
     },
-    event: validatedSignedEvent,
-    relays: sanitizedRelays,
-    correlationId,
-  });
-
-  try {
-    await persistPublishRelayAcks({
-      publishAttemptId,
-      userId,
-      eventId: validatedSignedEvent.id,
-      results: publishResult.results,
-    });
-  } catch (ackError) {
-    logError(
-      ackError instanceof Error ? ackError : new Error(String(ackError)),
-      {
-        queue: queueName,
-        postId,
+    async (observe) => {
+      const result = await publishWithQueueSpan({
+        queueName,
         userId,
         correlationId,
-        publishAttemptId,
-        message: "Scheduled posts worker: Failed to persist publish ACKs",
-      }
-    );
-  }
-
-  if (allRelaysRejected(publishResult.results)) {
-    throw new Error(relayPublishFailureMessage(publishResult.results));
-  }
-
-  try {
-    await stateMachine.transition(
-      postId,
-      userId,
-      "PUBLISHED",
-      "Successfully published to Nostr",
-      {
-        additionalPostData: {
-          nostrEventId: validatedSignedEvent.id,
-          publishAttemptId,
-          publishedAt: new Date(),
-          publishingLockId: null,
-          publishingLockExpiresAt: null,
+        observe,
+        attributes: {
+          queue: queueName,
+          postId,
+          userId,
+          correlationId,
+          relayCount: sanitizedRelays.length,
+          attempt: job.attemptsMade,
         },
-      }
-    );
-  } catch (transitionError) {
-    await releasePostPublishLease({
-      postId,
-      userId,
-      lockId: lease.lockId,
-    });
-    throw transitionError;
-  }
+        event: validatedSignedEvent,
+        relays: sanitizedRelays,
+      });
+      publishLatencyMs = result.publishLatencyMs;
+      return result.publishResult;
+    }
+  );
 
   const duration = nowMillis() - input.startTime;
   recordJobMetrics(queueName, duration, true);

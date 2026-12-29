@@ -242,7 +242,10 @@ async function discoverAuthorPage(
 
 export async function collectTrackedSnapshot(
   source: PostAnalyticsSource,
-  directory: AnalyticsDirectory,
+  directory: Pick<
+    AnalyticsDirectory,
+    "claimSnapshot" | "appendObservation" | "observeSnapshot"
+  >,
   target: SnapshotTarget,
   checkedAt: Date,
   checkedBefore: Date,

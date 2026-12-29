@@ -11,6 +11,7 @@ import {
 const query = vi.hoisted(() => vi.fn());
 vi.mock("pg", () => ({
   Pool: class {
+    on = vi.fn();
     query = query;
   },
 }));

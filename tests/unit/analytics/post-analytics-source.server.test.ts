@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createPostAnalyticsSource } from "~/features/analytics/post-analytics-source.server";
+import { collectTrackedSnapshot } from "~/features/analytics/sweep";
 import { connectToPrimalCache } from "~/features/cache/primalCache.server";
 
 vi.mock("~/features/cache/primalCache.server", () => ({
@@ -60,7 +61,86 @@ describe("post analytics source", () => {
       counts: { reactionCount: 15, zapMsats: 15_000n },
     });
     expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
-      `https://nostrmash.example/api/v1/notes/${EVENT_ID}/summary?include_activity=false&include_report_count=true&include_index_timing=true`,
+      `https://nostrmash.example/api/v1/notes/${EVENT_ID}/summary?include_activity=false&include_report_count=true&include_index_timing=true&lookup_status=explicit`,
+      expect.any(Object)
+    );
+  });
+
+  it.each([
+    { step: "summary", status: 503 },
+    { step: "summary", status: 429 },
+    { step: "event", status: 503 },
+    { step: "event", status: 429 },
+  ])(
+    "defers $step HTTP $status without retrying or recording a miss",
+    async ({ step, status }) => {
+      if (step === "event") {
+        fetchMock.mockResolvedValueOnce(
+          new Response("unsupported", { status: 405 })
+        );
+      }
+      const limited =
+        status === 429
+          ? new Response("rate limited", { status })
+          : Response.json(
+              { error: { code: "lookup_unavailable" } },
+              { status }
+            );
+      // Without explicit status the same temporary failure looks like a miss.
+      fetchMock.mockImplementationOnce(async (input) =>
+        new URL(String(input)).searchParams.get("lookup_status") === "explicit"
+          ? limited
+          : Response.json({ error: { code: "not_found" } }, { status: 404 })
+      );
+      const directory = {
+        claimSnapshot: vi.fn().mockResolvedValue(true),
+        appendObservation: vi.fn(),
+        observeSnapshot: vi.fn(),
+      };
+      const result = await collectTrackedSnapshot(
+        source,
+        directory,
+        { userId: "test", nostrEventId: EVENT_ID, postId: null },
+        new Date(5000),
+        new Date(1000)
+      );
+      expect(result).toBe("unavailable");
+      expect(directory.observeSnapshot).toHaveBeenCalledExactlyOnceWith(
+        "unavailable"
+      );
+      expect(directory.appendObservation).not.toHaveBeenCalled();
+      expect(fetchMock).toHaveBeenCalledTimes(step === "summary" ? 1 : 2);
+      expect(readThread).not.toHaveBeenCalled();
+    }
+  );
+
+  it("keeps the proxy status even when the response stream fails", async () => {
+    const broken = new ReadableStream({
+      start(controller) {
+        controller.error(new Error("broken response"));
+      },
+    });
+    fetchMock.mockResolvedValueOnce(new Response(broken, { status: 503 }));
+    await expect(source.readSnapshot(EVENT_ID)).resolves.toEqual({
+      status: "unavailable",
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(readThread).not.toHaveBeenCalled();
+  });
+
+  it("requests explicit status on the fallback event and preserves a confirmed miss", async () => {
+    fetchMock
+      .mockResolvedValueOnce(new Response("unsupported", { status: 405 }))
+      .mockResolvedValueOnce(
+        Response.json({ error: { code: "not_found" } }, { status: 404 })
+      );
+    readThread.mockRejectedValueOnce(new Error("thread unavailable"));
+    await expect(source.readSnapshot(EVENT_ID)).resolves.toEqual({
+      status: "missing",
+    });
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
+      `https://nostrmash.example/api/v1/events/${EVENT_ID}?lookup_status=explicit`,
       expect.any(Object)
     );
   });

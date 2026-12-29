@@ -103,6 +103,24 @@ function isPollPost(post: PostData | CalendarPost): boolean {
   return false;
 }
 
+export function scheduledStatusLabel(
+  post: Pick<
+    PostData,
+    "currentState" | "publishAttemptId" | "publishingLockExpiresAt"
+  >
+) {
+  if (post.currentState === "FAILED") return "Failed";
+  if (post.currentState !== "PUBLISHING") return "Scheduled";
+  if (
+    post.publishAttemptId &&
+    (!post.publishingLockExpiresAt ||
+      post.publishingLockExpiresAt.getTime() <= Date.now())
+  ) {
+    return "Delivery unconfirmed";
+  }
+  return "Publishing";
+}
+
 export function scheduledPostViewModelFromPostData(
   post: PostData
 ): ScheduledPostViewModel {
@@ -117,7 +135,7 @@ export function scheduledPostViewModelFromPostData(
     entityKind: "post",
     entity: post,
     displayKind: displayKindFromPost(post, isPoll),
-    statusLabel: "Scheduled",
+    statusLabel: scheduledStatusLabel(post),
     captionText: post.caption ?? null,
     titleText: null,
     summaryText: null,
@@ -152,7 +170,7 @@ export function scheduledPostViewModelFromLongForm(
     entityKind: "longform",
     entity: post,
     displayKind: "Article",
-    statusLabel: "Scheduled",
+    statusLabel: scheduledStatusLabel(post),
     captionText: null,
     titleText: post.title ?? null,
     summaryText: post.summary ?? null,
