@@ -10,6 +10,9 @@ function publishTextPost(
     return cy
       .request({
         method: "POST",
+        headers: {
+          Origin: Cypress.config("baseUrl") ?? "http://localhost:3000",
+        },
         url: "/dashboard/compose?type=post",
         form: true,
         followRedirect: false,
@@ -18,7 +21,7 @@ function publishTextPost(
           _action: "post-text",
           content,
           queueType: "unassigned",
-          relays: JSON.stringify(["wss://relay.primal.net"]),
+          relays: JSON.stringify(["wss://relay.invalid"]),
           signedEvent: JSON.stringify(signedEvent),
           nostrEvent: JSON.stringify(signedEvent),
         },
@@ -75,6 +78,9 @@ describe("Core: Publish transaction", () => {
 
       cy.request({
         method: "POST",
+        headers: {
+          Origin: Cypress.config("baseUrl") ?? "http://localhost:3000",
+        },
         url: "/dashboard/published",
         form: true,
         body: {

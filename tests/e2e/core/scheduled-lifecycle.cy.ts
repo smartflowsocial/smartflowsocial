@@ -54,6 +54,9 @@ describe("Core: Scheduled lifecycle", () => {
     seedScheduledPost(caption).then((postId) => {
       cy.request({
         method: "POST",
+        headers: {
+          Origin: Cypress.config("baseUrl") ?? "http://localhost:3000",
+        },
         url: "/dashboard/scheduled",
         form: true,
         body: {
@@ -76,6 +79,9 @@ describe("Core: Scheduled lifecycle", () => {
     seedScheduledPost(caption).then((postId) => {
       cy.request({
         method: "POST",
+        headers: {
+          Origin: Cypress.config("baseUrl") ?? "http://localhost:3000",
+        },
         url: "/dashboard/scheduled",
         form: true,
         body: {
