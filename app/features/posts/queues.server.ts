@@ -26,6 +26,7 @@ import {
   QUEUE_SCHEDULED_LONGFORM_POSTS,
   QUEUE_POST_CHECKER,
 } from "~/features/posts/queue-handlers/shared.server";
+import { PublicationOutcomePendingError } from "~/infra/publishers/publish-outcome";
 import type { PublishLease } from "~/infra/publishing/publish-lease.server";
 import { getQueueInstance, redis, closeAllQueues } from "~/infra/queue";
 import type {
@@ -33,7 +34,7 @@ import type {
   LongFormPostJobData,
   BroadcastJobData,
 } from "~/infra/queue";
-import { logError, logInfo } from "~/lib/error-logger.server";
+import { logError, logInfo, logWarning } from "~/lib/error-logger.server";
 import {
   recordJobMetrics,
   recordJobStarted,
@@ -102,6 +103,14 @@ export const scheduledPostsWorker = new Worker<PostJobData>(
       });
       return await runScheduledPostJob({ job, startTime, ctx });
     } catch (error) {
+      if (error instanceof PublicationOutcomePendingError) {
+        logWarning("Scheduled publication is awaiting confirmation", {
+          postId,
+          correlationId,
+          accepted: error.accepted,
+        });
+        return { success: true, postId, skipped: true };
+      }
       await handleScheduledPostJobError({
         job,
         startTime,
@@ -152,6 +161,14 @@ export const scheduledLongFormPostsWorker = new Worker<LongFormPostJobData>(
       });
       return await runScheduledLongFormPostJob({ job, startTime, ctx });
     } catch (error) {
+      if (error instanceof PublicationOutcomePendingError) {
+        logWarning("Scheduled publication is awaiting confirmation", {
+          postId,
+          correlationId,
+          accepted: error.accepted,
+        });
+        return { success: true, postId, skipped: true };
+      }
       await handleScheduledLongFormPostJobError({
         job,
         startTime,

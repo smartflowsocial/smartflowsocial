@@ -11,13 +11,10 @@ import {
 } from "~/features/posts/state-machine/post-state";
 import { PostStateMachine } from "~/features/posts/state-machine/post-state-machine.server";
 import type { PublishNowInput } from "~/features/posts/use-cases/types";
-import {
-  persistIntendedPublishRelays,
-  persistPublishRelayAcks,
-} from "~/features/relays/publish-relay-acks.server";
 import { syncBlastrEntitlementBeforePublish } from "~/infra/blastr/entitlement-sync.server";
 import type { PublishPostKind } from "~/infra/notifications/publish-copy.server";
 import { getNostrPublisher } from "~/infra/publishers/nostr-publisher.server";
+import { PublicationOutcomePendingError } from "~/infra/publishers/publish-outcome";
 import {
   acquirePostPublishLease,
   releasePostPublishLease,
@@ -34,6 +31,11 @@ import { recordPublishLatency } from "~/lib/metrics/performance-metrics.server";
 import { buildObsContext } from "~/lib/observability-context.server";
 import { nowMillis } from "~/lib/temporal";
 import { validateSignedEventCryptographically } from "~/lib/validation/nostr-cryptographic.server";
+
+import {
+  deliverPublication,
+  mayFailPublication,
+} from "../../repositories/publication-delivery.server";
 
 /**
  * Thrown when a publish call arrives for a Post that is already PUBLISHED but
@@ -103,7 +105,7 @@ export class PublishNowUseCase {
     const lease = await this.acquireLeaseOrHandleMiss(input, correlationId);
     if (!lease) return;
 
-    const publishAttemptId = generatePublishAttemptId(
+    let publishAttemptId = generatePublishAttemptId(
       input.postId,
       validatedSignedEvent.created_at,
       0
@@ -124,94 +126,29 @@ export class PublishNowUseCase {
         relays: input.relays,
       });
 
-      // Pre-register intended relays as PENDING ACK rows so the
-      // PublishResultModal always shows the canonical user-configured set,
-      // not just the subset the publisher returned a result for. Any row
-      // left as PENDING after fanout is a true gap (publisher returned no
-      // result for that relay), not a UI inference.
-      try {
-        await persistIntendedPublishRelays({
-          publishAttemptId,
-          userId: input.userId,
-          eventId: validatedSignedEvent.id,
-          intendedRelays: input.relays,
-        });
-      } catch (intendedAckErr) {
-        // Best-effort: don't fail the publish if observability writes fail.
-        logErrorUtil(
-          intendedAckErr instanceof Error
-            ? intendedAckErr
-            : new Error(String(intendedAckErr)),
-          {
-            ...buildObsContext({ correlationId }),
-            postId: input.postId,
-            userId: input.userId,
-            publishAttemptId,
-            event: "publish.intended_acks.persist_failed",
-          }
-        );
-      }
-
-      // Blastr rejects a pubkey that is not entitled yet. A child uses the parent plan.
       await syncBlastrEntitlementBeforePublish(input.userId, input.relays);
-
-      // Publish to Nostr (flags will be set by state machine transition)
       const publisher = getNostrPublisher();
-      const publishResult = await publisher.publish(
-        validatedSignedEvent,
-        input.relays,
-        correlationId
+      publishAttemptId = await deliverPublication(
+        {
+          postId: input.postId,
+          userId: input.userId,
+          article: false,
+          attemptId: publishAttemptId,
+          event: validatedSignedEvent,
+          relays: input.relays,
+          lease,
+        },
+        (observe) =>
+          publisher.publish(
+            validatedSignedEvent,
+            input.relays,
+            correlationId,
+            undefined,
+            observe
+          )
       );
 
       const publishLatency = nowMillis() - publishStartTime;
-
-      // Persist per-relay outcomes for observability (best-effort).
-      try {
-        await persistPublishRelayAcks({
-          publishAttemptId,
-          userId: input.userId,
-          eventId: validatedSignedEvent.id,
-          results: publishResult.results,
-        });
-      } catch (ackError) {
-        logErrorUtil(
-          ackError instanceof Error ? ackError : new Error(String(ackError)),
-          {
-            ...buildObsContext({
-              postId: input.postId,
-              userId: input.userId,
-              correlationId,
-              publishAttemptId,
-            }),
-            message: "PublishNowUseCase: Failed to persist publish ACKs",
-          }
-        );
-      }
-
-      const relayResults = publishResult.results;
-      if (relayResults.length > 0 && relayResults.every((r) => !r.ok)) {
-        throw new Error(
-          "Publish failed on all relays: no relay accepted the event. Check Network settings and try again."
-        );
-      }
-
-      // Transition to PUBLISHED and atomically persist publish metadata.
-      await this.stateMachine.transition(
-        input.postId,
-        input.userId,
-        "PUBLISHED",
-        "Successfully published to Nostr",
-        {
-          additionalPostData: {
-            nostrEventId: validatedSignedEvent.id,
-            publishAttemptId,
-            publishedAt: new Date(),
-            publishingLockId: null,
-            publishingLockExpiresAt: null,
-          },
-        }
-      );
-
       // Record metrics
       recordPostPublished(post.postType, "immediate");
       recordPublishLatency(post.postType, "immediate", publishLatency);
@@ -232,6 +169,17 @@ export class PublishNowUseCase {
         publishedEventId: validatedSignedEvent.id,
       });
     } catch (error) {
+      if (error instanceof PublicationOutcomePendingError) throw error;
+      if (
+        !(await mayFailPublication({
+          postId: input.postId,
+          userId: input.userId,
+          article: false,
+          lockId: lease.lockId,
+        }))
+      ) {
+        throw new PublicationOutcomePendingError();
+      }
       const publishLatency = nowMillis() - publishStartTime;
       const errorType =
         error instanceof Error ? error.constructor.name : "UnknownError";
@@ -242,8 +190,9 @@ export class PublishNowUseCase {
           input.postId,
           input.userId,
           "FAILED",
-          `Publish failed: ${error instanceof Error ? error.message : String(error)}`,
+          "SmartFlowSocial could not publish this post",
           {
+            publishLockId: lease.lockId,
             additionalPostData: {
               publishingLockId: null,
               publishingLockExpiresAt: null,
@@ -400,6 +349,8 @@ export class PublishNowUseCase {
         latestState,
       }
     );
+    if (isPublishingState(latestState))
+      throw new PublicationOutcomePendingError();
     return null;
   }
 

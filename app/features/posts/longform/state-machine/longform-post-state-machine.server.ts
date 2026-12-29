@@ -30,6 +30,7 @@ export class LongFormPostStateMachine {
     targetState: LongFormPostState,
     reason: string,
     options?: {
+      publishLockId?: string;
       additionalPostData?: Prisma.LongFormPostUpdateInput;
     }
   ): Promise<void> {
@@ -54,10 +55,16 @@ export class LongFormPostStateMachine {
     );
 
     await runTransaction(async (tx) => {
-      await updateLongFormPostInTx(tx, postId, userId, {
-        currentState: targetState,
-        ...(options?.additionalPostData ?? {}),
-      });
+      await updateLongFormPostInTx(
+        tx,
+        postId,
+        userId,
+        {
+          currentState: targetState,
+          ...(options?.additionalPostData ?? {}),
+        },
+        { currentState, publishingLockId: options?.publishLockId }
+      );
       await createLongFormPostStateTransitionInTx(
         tx,
         postId,

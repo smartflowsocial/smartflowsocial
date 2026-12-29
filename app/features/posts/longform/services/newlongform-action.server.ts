@@ -45,11 +45,6 @@ export async function handleNewLongFormAction(
     formData = await request.formData();
   }
 
-  const sanitizedRelays = await resolveExecutionRelaysFromForm(
-    userId,
-    formData
-  );
-
   // Check for upload-image action first (handled separately)
   const _actionValue = formData.get("_action");
   const _action = _actionValue ? String(_actionValue) : "";
@@ -102,6 +97,10 @@ export async function handleNewLongFormAction(
   }
 
   if (_action === "publish") {
+    const sanitizedRelays = await resolveExecutionRelaysFromForm(
+      userId,
+      formData
+    );
     return handlePublish(
       userId,
       formData,

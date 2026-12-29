@@ -431,6 +431,9 @@ jobs:
       - name: Build production image
         run: docker build --build-arg SOURCE_COMMIT="${{ github.sha }}" --build-arg BUILD_TIME="$(date -u +%Y-%m-%dT%H:%M:%SZ)" --tag smartflowsocial:ci .
 
+      - name: Check the candidate against a private custody socket
+        run: bash scripts/test-custody-runtime.sh smartflowsocial:ci
+
       - name: Boot the image against Postgres and Redis
         run: |
           set -euo pipefail

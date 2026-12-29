@@ -7,7 +7,7 @@
 
 import { randomUUID } from "node:crypto";
 
-import type { Prisma } from "@prisma/client";
+import type { OutboxEvent, Prisma } from "@prisma/client";
 
 import type { SignedEvent } from "~/features/nostr/types";
 import { prisma } from "~/lib/prisma.server";
@@ -15,7 +15,11 @@ import { prisma } from "~/lib/prisma.server";
 // A dedicated eligibility lane consumes these non-publishing jobs.
 export const GIVEAWAY_RELATIONSHIP_JOB = "GIVEAWAY_RELATIONSHIP_VERIFY";
 
+export const POST_RETENTION_JOB = "NOSTRMASH_POST_RETENTION";
+
 export type OutboxEventType =
+  | typeof POST_RETENTION_JOB
+  | "FINALIZE_NOSTR_PUBLICATION"
   | "POST_SCHEDULED"
   | "LONGFORM_SCHEDULED"
   | "POST_CANCELLED"
@@ -73,7 +77,20 @@ export interface LongFormDeleteRequestedPayload {
   correlationId?: string;
 }
 
+export type PostRetentionPayload =
+  | { userId: string; scope: "creator"; eventId: string }
+  | { userId: string; scope: "references"; article: boolean };
+
+export interface PublicationFinalizationPayload {
+  userId: string;
+  article: boolean;
+  eventId: string;
+  attemptId: string;
+}
+
 export type OutboxPayload =
+  | PostRetentionPayload
+  | PublicationFinalizationPayload
   | PostScheduledPayload
   | LongFormPostScheduledPayload
   | PostDeleteRequestedPayload
@@ -121,7 +138,13 @@ export async function createOutboxEvent(
  * Create an outbox event within an existing transaction
  */
 export async function createOutboxEventInTransaction(
-  tx: Prisma.TransactionClient,
+  tx: {
+    outboxEvent: {
+      create(args: {
+        data: Prisma.OutboxEventCreateInput;
+      }): Promise<OutboxEvent>;
+    };
+  },
   eventType: OutboxEventType,
   aggregateId: string,
   aggregateType: "Post" | "LongFormPost",
@@ -143,13 +166,41 @@ export async function createOutboxEventInTransaction(
   });
 }
 
+/** Restore only items an older worker parked during an overlapping rollout or rollback. */
+export async function restorePublicationOutboxWork() {
+  await prisma.outboxEvent.updateMany({
+    where: {
+      processedAt: null,
+      deadLetteredAt: { not: null },
+      eventType: { in: [POST_RETENTION_JOB, "FINALIZE_NOSTR_PUBLICATION"] },
+      lastError: {
+        in: [
+          "Unknown event type: " + POST_RETENTION_JOB,
+          "Unknown event type: FINALIZE_NOSTR_PUBLICATION",
+        ],
+      },
+    },
+    data: {
+      deadLetteredAt: null,
+      nextAttemptAt: null,
+      lastError: null,
+      processingError: null,
+      attempts: 0,
+    },
+  });
+}
+
 /**
  * Get unprocessed outbox events
  */
 export async function getUnprocessedOutboxEvents(
   limit = 50,
   now: Date = new Date(),
-  options?: { correlationId?: string; giveawayRelationships?: boolean }
+  options?: {
+    correlationId?: string;
+    giveawayRelationships?: boolean;
+    postRetention?: boolean;
+  }
 ) {
   return prisma.outboxEvent.findMany({
     where: {
@@ -158,7 +209,9 @@ export async function getUnprocessedOutboxEvents(
         : {}),
       eventType: options?.giveawayRelationships
         ? GIVEAWAY_RELATIONSHIP_JOB
-        : { not: GIVEAWAY_RELATIONSHIP_JOB },
+        : options?.postRetention
+          ? POST_RETENTION_JOB
+          : { notIn: [GIVEAWAY_RELATIONSHIP_JOB, POST_RETENTION_JOB] },
       processedAt: null,
       deadLetteredAt: null,
       OR: [{ scheduledFor: null }, { scheduledFor: { lte: now } }],

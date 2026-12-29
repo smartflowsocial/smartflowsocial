@@ -7,7 +7,7 @@ import type { Prisma } from "@prisma/client";
 import type { Post } from "~/features/posts/data/posts-prisma-types.server";
 import {
   postReferenceCustodyEnabled,
-  protectPersistedPost,
+  queuePostReferenceCustody,
 } from "~/features/posts/repositories/post-reference-custody.server";
 import { prisma } from "~/lib/prisma.server";
 
@@ -81,7 +81,7 @@ export async function updatePost(
 ) {
   if (postReferenceCustodyEnabled())
     return prisma.$transaction(async (tx) =>
-      protectPersistedPost(
+      queuePostReferenceCustody(
         tx,
         await tx.post.update({ where: { id: postId, userId }, data })
       )

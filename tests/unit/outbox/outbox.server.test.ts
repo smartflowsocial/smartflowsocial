@@ -189,8 +189,7 @@ describe("Outbox Server Functions", () => {
       };
 
       const result = await createOutboxEventInTransaction(
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Test mock transaction
-        mockTx as any,
+        mockTx,
         "POST_SCHEDULED",
         "post-1",
         "Post",
@@ -252,7 +251,9 @@ describe("Outbox Server Functions", () => {
       expect(result).toEqual(mockEvents);
       expect(prisma.outboxEvent.findMany).toHaveBeenCalledWith({
         where: {
-          eventType: { not: "GIVEAWAY_RELATIONSHIP_VERIFY" },
+          eventType: {
+            notIn: ["GIVEAWAY_RELATIONSHIP_VERIFY", "NOSTRMASH_POST_RETENTION"],
+          },
           processedAt: null,
           deadLetteredAt: null,
           OR: [{ scheduledFor: null }, { scheduledFor: { lte: now } }],

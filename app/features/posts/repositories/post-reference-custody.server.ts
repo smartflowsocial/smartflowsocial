@@ -3,6 +3,10 @@ import { createHash } from "node:crypto";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { verifyEvent } from "nostr-tools";
 
+import {
+  createOutboxEventInTransaction,
+  POST_RETENTION_JOB,
+} from "~/infra/outbox/outbox.server";
 import { reserveWithLockRetry } from "~/lib/nostrmash-reservation.server";
 import { configuredUserReferenceCustody } from "~/lib/nostrmash-user-custody.server";
 import type { prisma } from "~/lib/prisma.server";
@@ -132,35 +136,86 @@ export function signedPostReferences(source: SignedSource) {
   return [...ids].sort();
 }
 
-type PersistedSource = SignedSource & {
+type PersistedSource = ReferenceSource & {
+  id: string;
+  userId: string;
   currentState: string;
   publishedAt: Date | null;
+  scheduledAtUtc: Date | null;
 };
 
-export async function protectPersistedPost<T extends PersistedSource>(
+type ReferenceSource = SignedSource & {
+  replyToEventId?: string | null;
+  expectedParentEventId?: string | null;
+  quoteOfPostId?: string | null;
+  repostOfPostId?: string | null;
+};
+
+function includesSignedReferences(row: PersistedSource) {
+  return Boolean(
+    row.publishedAt ||
+    row.scheduledAtUtc ||
+    ["SCHEDULED", "PUBLISHING", "PUBLISHED"].includes(row.currentState)
+  );
+}
+
+function hasReferenceTags(value: unknown) {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "sig" in value &&
+    "tags" in value &&
+    Array.isArray(value.tags) &&
+    value.tags.some(
+      (tag: unknown) =>
+        Array.isArray(tag) && ["q", "e", "E"].includes(String(tag[0]))
+    )
+  );
+}
+
+export async function queuePostReferenceCustody<T extends PersistedSource>(
   tx: PostSourceTransaction,
-  row: T
+  row: T,
+  article = false
 ) {
   if (
     postReferenceCustodyEnabled() &&
-    (row.publishedAt ||
-      ["SCHEDULED", "PUBLISHING", "PUBLISHED"].includes(row.currentState))
+    (row.replyToEventId ||
+      row.expectedParentEventId ||
+      (includesSignedReferences(row) &&
+        (hasReferenceTags(row.signedEvent) ||
+          hasReferenceTags(row.nostrEvent) ||
+          row.quoteOfPostId ||
+          row.repostOfPostId)))
   ) {
-    await protectScheduledPostSources(tx, row, true);
+    await createOutboxEventInTransaction(
+      tx,
+      POST_RETENTION_JOB,
+      row.id,
+      article ? "LongFormPost" : "Post",
+      { userId: row.userId, scope: "references", article }
+    );
   }
   return row;
+}
+
+export async function reservePersistedPostReferences(
+  tx: PostSourceTransaction,
+  row: PersistedSource
+) {
+  if (!postReferenceCustodyEnabled()) {
+    throw new Error("Post reference custody is unconfigured");
+  }
+  if (row.currentState === "CANCELLED" && !row.publishedAt && !row.signedEvent)
+    return;
+  await protectScheduledPostSources(tx, row, includesSignedReferences(row));
 }
 
 // A scheduled in-product quote or repost is backed by the exact published
 // source. Other kinds and unpublished attached parents use their own paths.
 export async function protectScheduledPostSources(
   tx: PostSourceTransaction,
-  source: SignedSource & {
-    replyToEventId?: string | null;
-    expectedParentEventId?: string | null;
-    quoteOfPostId?: string | null;
-    repostOfPostId?: string | null;
-  },
+  source: ReferenceSource,
   scheduled: boolean
 ) {
   if (!postReferenceCustodyEnabled()) return;

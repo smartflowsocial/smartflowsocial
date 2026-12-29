@@ -27,6 +27,7 @@ import {
 import type {
   NostrPublisher,
   NostrPublishResult,
+  ObserveRelayResult,
   PublishPolicy,
   RelayPublishResult,
 } from "./nostr-publisher.server";
@@ -311,7 +312,8 @@ export class InternalNostrPublisher implements NostrPublisher {
     event: SignedEvent,
     relays: string[],
     correlationId?: string,
-    policy: PublishPolicy = "default"
+    policy: PublishPolicy = "default",
+    observe?: ObserveRelayResult
   ): Promise<NostrPublishResult> {
     const limits = limitsFor(policy, this.options);
     await new Promise((resolve) => {
@@ -344,8 +346,17 @@ export class InternalNostrPublisher implements NostrPublisher {
     const published = await mapPool(
       selected,
       limits.fanoutConcurrency,
-      (relay) =>
-        this.publishRelay(event, relay, limits, deadline, correlationId)
+      async (relay) => {
+        const result = await this.publishRelay(
+          event,
+          relay,
+          limits,
+          deadline,
+          correlationId
+        );
+        if (result.ok) await observe?.(result);
+        return result;
+      }
     );
     const overflowResults: AttemptResult[] = overflow.map((relay) => ({
       relay,
@@ -359,12 +370,16 @@ export class InternalNostrPublisher implements NostrPublisher {
     this.logResults(event, attempts, correlationId);
     setInternalPublisherOpenSockets(internalPublisherOpenSocketCount());
     return {
-      results: attempts.map(({ relay, ok, latencyMs, error }) => ({
-        relay,
-        ok,
-        latencyMs,
-        ...(error && !ok ? { error } : {}),
-      })),
+      results: attempts.map(
+        ({ relay, ok, latencyMs, error, receivedAt, uncertain }) => ({
+          relay,
+          ok,
+          latencyMs,
+          ...(receivedAt && { receivedAt }),
+          ...(uncertain && { uncertain }),
+          ...(error && !ok ? { error } : {}),
+        })
+      ),
     };
   }
 
@@ -441,6 +456,10 @@ export class InternalNostrPublisher implements NostrPublisher {
         relay,
         ok: true,
         latencyMs: 0,
+        receivedAt: await this.readConfirmedAt(
+          event.id,
+          assessed.target.canonical
+        ),
         cached: true,
         failureCategory: "none",
       };
@@ -470,6 +489,23 @@ export class InternalNostrPublisher implements NostrPublisher {
       };
     } finally {
       release?.();
+    }
+  }
+
+  async confirmedAt(eventId: string, relay: string): Promise<Date | undefined> {
+    const target = assessRelayUrl(relay, this.allowPrivateRelays);
+    if (target.ok)
+      return this.readConfirmedAt(eventId, target.target.canonical);
+  }
+
+  private async readConfirmedAt(
+    eventId: string,
+    relayKey: string
+  ): Promise<Date | undefined> {
+    try {
+      return await (await this.ledgerClient()).confirmedAt?.(eventId, relayKey);
+    } catch {
+      return undefined;
     }
   }
 
@@ -509,6 +545,7 @@ export class InternalNostrPublisher implements NostrPublisher {
     let lastCategory: PublishFailureCategory = "connection_failed";
     let lastMessage = "relay connection failed";
     let attempts = 0;
+    let uncertain = false;
     const maxAttempts = limits.transientRetries + 1;
     while (attempts < maxAttempts) {
       attempts += 1;
@@ -524,7 +561,14 @@ export class InternalNostrPublisher implements NostrPublisher {
         });
         const latencyMs = Date.now() - started;
         if (outcome.ok) {
-          await this.remember(event.id, relayKey, correlationId, relay);
+          const receivedAt = new Date();
+          await this.remember(
+            event.id,
+            relayKey,
+            correlationId,
+            relay,
+            receivedAt
+          );
           this.logAttempt({
             correlationId,
             eventId: event.id,
@@ -538,6 +582,7 @@ export class InternalNostrPublisher implements NostrPublisher {
             relay,
             ok: true,
             latencyMs,
+            receivedAt,
             cached: false,
             failureCategory: "none",
           };
@@ -559,11 +604,16 @@ export class InternalNostrPublisher implements NostrPublisher {
           ok: false,
           latencyMs,
           error: message,
+          uncertain,
           cached: false,
           failureCategory: "rejected",
         };
       } catch (error) {
         lastCategory = failureCategory(error);
+        uncertain ||=
+          lastCategory === "ack_timeout" ||
+          lastCategory === "closed" ||
+          lastCategory === "too_large";
         lastMessage = failureMessage(error);
         const retry =
           isTransientPublishFailure(lastCategory) && attempts < maxAttempts;
@@ -586,6 +636,7 @@ export class InternalNostrPublisher implements NostrPublisher {
       ok: false,
       latencyMs,
       error: lastMessage,
+      uncertain,
       cached: false,
       failureCategory: lastCategory,
     };
@@ -616,11 +667,12 @@ export class InternalNostrPublisher implements NostrPublisher {
     eventId: string,
     relayKey: string,
     correlationId: string | undefined,
-    relay: string
+    relay: string,
+    receivedAt: Date
   ): Promise<void> {
     try {
       const ledger = await this.ledgerClient();
-      await ledger.markConfirmed(eventId, relayKey);
+      await ledger.markConfirmed(eventId, relayKey, receivedAt);
     } catch (error) {
       logWarning(
         "Nostr publisher: could not record the relay acknowledgement; a retry may publish again",

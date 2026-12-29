@@ -28,6 +28,7 @@ import { buildObsContext } from "~/lib/observability-context.server";
 import { queueClient } from "../queue/queue-client.server";
 import type { PostJobData, LongFormPostJobData } from "../queue/queue-types";
 
+import { POST_RETENTION_JOB } from "./outbox.server";
 import type {
   PostScheduledPayload,
   LongFormPostScheduledPayload,
@@ -570,9 +571,26 @@ export async function processOutboxEvent(
       await handleLongFormDeleteRequested(event);
       break;
 
+    case POST_RETENTION_JOB: {
+      const { processPublicationRetention } =
+        await import("~/features/posts/repositories/publication-retention.server");
+      await processPublicationRetention(event.aggregateId, event.payload);
+      break;
+    }
+    case "FINALIZE_NOSTR_PUBLICATION": {
+      const { recoverPublication } =
+        await import("~/features/posts/repositories/publication-delivery.server");
+      await recoverPublication(event.aggregateId, event.payload);
+      break;
+    }
+    case "POST_PUBLISHED": {
+      const { movePostToPublishedRead } =
+        await import("./read-model-worker.server");
+      await movePostToPublishedRead(event.aggregateId);
+      break;
+    }
     case "POST_CREATED":
     case "POST_UPDATED":
-    case "POST_PUBLISHED":
     case "POST_DELETED":
     case "LONGFORM_CREATED":
     case "LONGFORM_UPDATED":

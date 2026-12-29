@@ -8,26 +8,10 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
-const { mockPublish, mockAcquireLease, mockReleaseLease } = vi.hoisted(() => {
-  return {
-    mockPublish: vi.fn(),
-    mockAcquireLease: vi.fn().mockResolvedValue({
-      lockId: "test-lock-id",
-      expiresAt: new Date(Date.now() + 30_000),
-    }),
-    mockReleaseLease: vi.fn().mockResolvedValue(undefined),
-  };
-});
+const { mockPublish } = vi.hoisted(() => ({ mockPublish: vi.fn() }));
 
 vi.mock("~/infra/publishers/nostr-publisher.server", () => ({
-  getNostrPublisher: vi.fn(() => ({
-    publish: mockPublish,
-  })),
-}));
-
-vi.mock("~/infra/publishing/publish-lease.server", () => ({
-  acquireLongFormPostPublishLease: mockAcquireLease,
-  releaseLongFormPostPublishLease: mockReleaseLease,
+  getNostrPublisher: vi.fn(() => ({ publish: mockPublish })),
 }));
 
 import { createValidSignedEvent } from "../../utils/test-helpers";
@@ -52,7 +36,9 @@ describe.skipIf(!TEST_DATABASE_URL || SHOULD_SKIP_DB_TESTS)(
 
     beforeEach(async () => {
       vi.clearAllMocks();
-      mockPublish.mockResolvedValue({ results: [] });
+      mockPublish.mockResolvedValue({
+        results: [{ relay: "wss://relay1.com", ok: true }],
+      });
 
       // Create a test user - use upsert to handle duplicates
       const npub = `test-${Date.now()}-${Math.random()}`;
@@ -131,7 +117,9 @@ describe.skipIf(!TEST_DATABASE_URL || SHOULD_SKIP_DB_TESTS)(
           created_at: signedEvent.created_at,
         }),
         ["wss://relay.example.com"],
-        correlationId
+        correlationId,
+        undefined,
+        expect.any(Function)
       );
     });
 

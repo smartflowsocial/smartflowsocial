@@ -56,6 +56,7 @@ import { ThreadSegmentsMenu } from "~/features/posts/components/ThreadSegmentsMe
 import { dashboardKeys } from "~/features/posts/hooks/useDashboardQuery";
 import { invalidateDependentCaches } from "~/features/posts/hooks/useRefreshPostViews";
 import { needsResignAfterQueueResume } from "~/features/posts/queue-status";
+import { scheduledStatusLabel } from "~/features/posts/scheduled/scheduled-post-view-model";
 import type { CombinedContent, PostData } from "~/features/posts/types";
 import {
   attachedPostsByParentId,
@@ -813,11 +814,14 @@ export function ScheduledPostsTable({
                         </div>
                       ) : (
                         <span className="text-text-secondary text-xs font-medium">
-                          {post.queueHoldStatus === "HELD_BY_QUEUE"
-                            ? "Paused"
-                            : post.signedEvent
-                              ? "Signed"
-                              : "Scheduled"}
+                          {post.currentState === "PUBLISHING" ||
+                          post.currentState === "FAILED"
+                            ? scheduledStatusLabel(post)
+                            : post.queueHoldStatus === "HELD_BY_QUEUE"
+                              ? "Paused"
+                              : post.signedEvent
+                                ? "Signed"
+                                : "Scheduled"}
                         </span>
                       )}
                     </td>

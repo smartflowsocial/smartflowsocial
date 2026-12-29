@@ -84,7 +84,7 @@ describe("API: Publish", () => {
       undefined
     );
     (publishSignedEventToRelays as ReturnType<typeof vi.fn>).mockResolvedValue({
-      results: [],
+      results: [{ relay: "wss://resolved.example.com", ok: true }],
     });
   });
 
@@ -145,7 +145,7 @@ describe("API: Publish", () => {
         publishAttemptId: `api:${mockEvent.id}`,
         userId: TEST_USER_ID,
         eventId: mockEvent.id,
-        results: [],
+        results: [{ relay: "wss://resolved.example.com", ok: true }],
       });
       expect(data).toEqual({ success: true });
     });
@@ -237,7 +237,7 @@ describe("API: Publish", () => {
         publishAttemptId: `api:${mockEvent.id}`,
         userId: TEST_USER_ID,
         eventId: mockEvent.id,
-        results: [],
+        results: [{ relay: "wss://resolved.example.com", ok: true }],
       });
       expect(data).toEqual({ success: true });
     });
@@ -412,9 +412,8 @@ describe("API: Publish", () => {
 
       expect(firstBody).toEqual({ success: true });
       expect(secondBody).toEqual({ success: true, deduped: true });
-      // Relays may be called twice (publishing is intrinsically idempotent
-      // by event id) but the side-effect surface MUST run exactly once.
-      expect(persistPublishRelayAcks).toHaveBeenCalledTimes(1);
+      // Every relay observation can upgrade the durable ACK. The optional side effects dedupe.
+      expect(persistPublishRelayAcks).toHaveBeenCalledTimes(2);
     });
 
     it("treats distinct attemptIds as independent (both run side effects)", async () => {

@@ -1,4 +1,4 @@
-import { PublishRelayAckStatus } from "@prisma/client";
+import { PublishRelayAckStatus, type Prisma } from "@prisma/client";
 
 import type { RelayPublishResult } from "~/infra/publishers/nostr-publisher.server";
 import { prisma } from "~/lib/prisma.server";
@@ -24,16 +24,25 @@ import { mapPublisherOkToAckStatus } from "../relay-resolution.server";
  * safe to call more than once for the same attempt; later results will
  * upgrade these rows in-place via {@link persistPublishRelayAcks}.
  */
-export async function persistIntendedPublishRelays(input: {
-  publishAttemptId: string;
-  userId: string;
-  eventId: string;
-  intendedRelays: readonly string[];
-}): Promise<void> {
+export async function persistIntendedPublishRelays(
+  input: {
+    publishAttemptId: string;
+    userId: string;
+    eventId: string;
+    intendedRelays: readonly string[];
+  },
+  client: {
+    publishRelayAck: {
+      createMany(
+        args: Prisma.PublishRelayAckCreateManyArgs
+      ): Promise<Prisma.BatchPayload>;
+    };
+  } = prisma
+): Promise<void> {
   const relays = Array.from(new Set(input.intendedRelays.filter(Boolean)));
   if (relays.length === 0) return;
 
-  await prisma.publishRelayAck.createMany({
+  await client.publishRelayAck.createMany({
     data: relays.map((relayUrl) => ({
       publishAttemptId: input.publishAttemptId,
       userId: input.userId,
@@ -56,39 +65,37 @@ export async function persistPublishRelayAcks(input: {
   if (results.length === 0) return;
 
   const now = new Date();
+  const identity = {
+    publishAttemptId: input.publishAttemptId,
+    userId: input.userId,
+    eventId: input.eventId,
+  };
+  const observations = results.map((result) => {
+    const status =
+      !result.ok && result.uncertain
+        ? PublishRelayAckStatus.TIMEOUT
+        : mapPublisherOkToAckStatus(result);
+    return {
+      ...identity,
+      relayUrl: result.relay,
+      status,
+      receivedAt: status === "ACCEPTED" ? (result.receivedAt ?? now) : null,
+    };
+  });
 
-  // Upgrade strategy: each publisher result either lands as a brand-new ACK
-  // row (no PENDING preregistration ran, e.g. legacy callers / API route)
-  // or upgrades an existing PENDING row created by
-  // persistIntendedPublishRelays. We keep both paths working by issuing an
-  // upsert per relay rather than relying on createMany+skipDuplicates,
-  // which would silently drop the upgrade.
-  await Promise.all(
-    results.map(async (r) => {
-      const status = mapPublisherOkToAckStatus({ ok: r.ok, error: r.error });
-      const receivedAt = status === "ACCEPTED" ? now : null;
-      await prisma.publishRelayAck.upsert({
-        where: {
-          publishAttemptId_relayUrl: {
-            publishAttemptId: input.publishAttemptId,
-            relayUrl: r.relay,
-          },
-        },
-        create: {
-          publishAttemptId: input.publishAttemptId,
-          userId: input.userId,
-          eventId: input.eventId,
-          relayUrl: r.relay,
-          status,
-          receivedAt,
-        },
-        update: {
-          status,
-          receivedAt,
-        },
+  await prisma.$transaction(async (tx) => {
+    await tx.publishRelayAck.createMany({
+      data: observations,
+      skipDuplicates: true,
+    });
+    for (const { relayUrl, status, receivedAt } of observations) {
+      // An accepted event is immutable evidence, including its initial observed time.
+      await tx.publishRelayAck.updateMany({
+        where: { ...identity, relayUrl, status: { not: "ACCEPTED" } },
+        data: { status, receivedAt },
       });
-    })
-  );
+    }
+  });
 }
 
 /**

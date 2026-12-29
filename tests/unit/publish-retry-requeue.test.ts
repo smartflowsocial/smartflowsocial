@@ -8,6 +8,13 @@ const { noteTransitions, longformTransitions, mockFindPost, mockFindLongForm } =
     mockFindLongForm: vi.fn(),
   }));
 
+vi.mock(
+  "~/features/posts/repositories/publication-delivery.server",
+  async (importOriginal) => ({
+    ...(await importOriginal<typeof PublicationDelivery>()),
+    mayFailPublication: vi.fn(async () => true),
+  })
+);
 vi.mock("~/features/posts/repositories/post-queries-data.server", () => ({
   findPostUnique: mockFindPost,
 }));
@@ -78,6 +85,7 @@ vi.mock("~/lib/metrics/business-metrics.server", () => ({
 
 import { handleScheduledLongFormPostJobError } from "~/features/posts/queue-handlers/longform-job.server";
 import { handleScheduledPostJobError } from "~/features/posts/queue-handlers/post-job.server";
+import type * as PublicationDelivery from "~/features/posts/repositories/publication-delivery.server";
 
 function job(attemptsMade: number) {
   return {

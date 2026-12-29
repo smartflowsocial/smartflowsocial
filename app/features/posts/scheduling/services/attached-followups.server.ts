@@ -1,7 +1,7 @@
 /* eslint-disable-next-line no-restricted-imports -- Scheduling service needs Prisma primitives for JSON null updates. */
 import { Prisma } from "@prisma/client";
 
-import { protectPostReferences } from "~/features/posts/repositories/post-reference-custody.server";
+import { queuePostReferenceCustody } from "~/features/posts/repositories/post-reference-custody.server";
 import { cancelPostJob } from "~/infra/queue/queue-operations.server";
 /* eslint-disable-next-line no-restricted-imports -- Scheduling service performs transactionally consistent follow-up cascades. */
 import { prisma } from "~/lib/prisma.server";
@@ -242,23 +242,12 @@ export async function resyncAttachedChildrenAfterParentMutation(input: {
   if (directChildren.length === 0) return [];
 
   await prisma.$transaction(async (tx) => {
-    if (
-      directChildren.some(
-        (child) =>
-          child.currentState !== "CANCELLED" ||
-          child.signedEvent ||
-          child.publishedAt ||
-          child.nostrEventId
-      )
-    ) {
-      await protectPostReferences(tx, input.parentPredictedEventId);
-    }
     for (const child of directChildren) {
       const hasSignedPayload =
         child.signedEvent != null &&
         typeof child.signedEvent === "object" &&
         !Array.isArray(child.signedEvent);
-      await tx.post.update({
+      const updated = await tx.post.update({
         where: { id: child.id, userId: input.userId },
         data: {
           expectedParentEventId: input.parentPredictedEventId,
@@ -268,6 +257,7 @@ export async function resyncAttachedChildrenAfterParentMutation(input: {
               : "invalidated",
         },
       });
+      await queuePostReferenceCustody(tx, updated);
     }
   });
 

@@ -4,7 +4,6 @@
  * Manages post state transitions with database persistence.
  */
 
-import { creatorHistoryCustodyEnabled } from "~/features/analytics/data/checkpoint-custody.server";
 import type { Prisma } from "~/features/posts/data/posts-prisma-types.server";
 import { recordPostStateTransition } from "~/lib/metrics/business-metrics.server";
 
@@ -34,6 +33,7 @@ export class PostStateMachine {
     targetState: PostState,
     reason: string,
     options?: {
+      publishLockId?: string;
       additionalPostData?: Prisma.PostUpdateInput;
     }
   ): Promise<void> {
@@ -51,11 +51,10 @@ export class PostStateMachine {
       const data = options?.additionalPostData;
       if (data) {
         if (
-          (state === "PUBLISHED" && creatorHistoryCustodyEnabled()) ||
-          (postReferenceCustodyEnabled() &&
-            (state === "SCHEDULED" ||
-              state === "PUBLISHING" ||
-              state === "PUBLISHED"))
+          postReferenceCustodyEnabled() &&
+          (state === "SCHEDULED" ||
+            state === "PUBLISHING" ||
+            state === "PUBLISHED")
         ) {
           await runTransaction((tx) =>
             updatePostInTx(tx, postId, userId, data)
@@ -71,10 +70,16 @@ export class PostStateMachine {
 
     await runTransaction(async (tx) => {
       try {
-        await updatePostInTx(tx, postId, userId, {
-          currentState: targetState,
-          ...(options?.additionalPostData ?? {}),
-        });
+        await updatePostInTx(
+          tx,
+          postId,
+          userId,
+          {
+            currentState: targetState,
+            ...(options?.additionalPostData ?? {}),
+          },
+          { currentState: state, publishingLockId: options?.publishLockId }
+        );
       } catch (error: unknown) {
         if (
           error &&

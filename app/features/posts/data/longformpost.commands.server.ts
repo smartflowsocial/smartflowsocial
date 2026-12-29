@@ -5,7 +5,7 @@ import type { LongFormPost, Prisma } from "@prisma/client";
 
 import {
   postReferenceCustodyEnabled,
-  protectPersistedPost,
+  queuePostReferenceCustody,
 } from "~/features/posts/repositories/post-reference-custody.server";
 import {
   calculateLongFormStatus,
@@ -224,7 +224,7 @@ export async function createLongFormPost({
   } satisfies Prisma.LongFormPostCreateArgs;
   if (!postReferenceCustodyEnabled()) return prisma.longFormPost.create(args);
   return prisma.$transaction(async (tx) =>
-    protectPersistedPost(tx, await tx.longFormPost.create(args))
+    queuePostReferenceCustody(tx, await tx.longFormPost.create(args), true)
   );
 }
 
@@ -326,12 +326,13 @@ export async function updateLongFormPost({
 
   if (postReferenceCustodyEnabled())
     return prisma.$transaction(async (tx) =>
-      protectPersistedPost(
+      queuePostReferenceCustody(
         tx,
         await tx.longFormPost.update({
           where: { id, userId },
           data: updateData,
-        })
+        }),
+        true
       )
     );
   return prisma.longFormPost.update({
@@ -374,7 +375,7 @@ export async function deleteLongFormPost({
         await import("~/infra/outbox/outbox.server");
 
       await createOutboxEventInTransaction(
-        tx as Prisma.TransactionClient,
+        tx,
         "LONGFORM_DELETED",
         row.id,
         "LongFormPost",
@@ -387,7 +388,7 @@ export async function deleteLongFormPost({
       if (isNostrDeleteEventsEnabled() && deleteRef) {
         try {
           await createOutboxEventInTransaction(
-            tx as Prisma.TransactionClient,
+            tx,
             "LONGFORM_DELETE_REQUESTED",
             row.id,
             "LongFormPost",

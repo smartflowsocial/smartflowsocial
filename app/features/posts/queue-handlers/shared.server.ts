@@ -9,7 +9,9 @@ import { syncBlastrEntitlementBeforePublish } from "~/infra/blastr/entitlement-s
 import {
   getNostrPublisher,
   type NostrPublishResult,
+  type ObserveRelayResult,
 } from "~/infra/publishers/nostr-publisher.server";
+import { PublicationRejectedError } from "~/infra/publishers/publish-outcome";
 import type { QueueType } from "~/infra/queue/queue-types";
 import { getRetryPolicy, shouldRetry } from "~/infra/queue/retry-policy.server";
 import { isRetryableErrorEnhanced } from "~/lib/error-classification.server";
@@ -43,6 +45,7 @@ export async function publishWithQueueSpan(input: {
   event: SignedEvent;
   relays: string[];
   correlationId?: string;
+  observe?: ObserveRelayResult;
 }): Promise<{
   publishLatencyMs: number;
   publishResult: NostrPublishResult;
@@ -57,7 +60,13 @@ export async function publishWithQueueSpan(input: {
       attributes: input.attributes,
     },
     async () =>
-      await publisher.publish(input.event, input.relays, input.correlationId)
+      await publisher.publish(
+        input.event,
+        input.relays,
+        input.correlationId,
+        undefined,
+        input.observe
+      )
   );
   return { publishLatencyMs: nowMillis() - publishStartTime, publishResult };
 }
@@ -70,6 +79,8 @@ export function computeWillRetry(input: {
   const policy = getRetryPolicy(input.queueName);
   return (
     shouldRetry(input.attemptsMade, policy) &&
-    isRetryableErrorEnhanced(input.error)
+    (input.error instanceof PublicationRejectedError
+      ? input.error.retryable
+      : isRetryableErrorEnhanced(input.error))
   );
 }

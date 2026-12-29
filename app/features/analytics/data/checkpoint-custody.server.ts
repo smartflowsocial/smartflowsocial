@@ -1,9 +1,12 @@
 import { createHash } from "node:crypto";
 
 import type { Prisma, PrismaClient } from "@prisma/client";
-import { Pool } from "pg";
+import type { Pool } from "pg";
 
-import { reserveWithLockRetry } from "~/lib/nostrmash-reservation.server";
+import {
+  createCustodyPool,
+  reserveWithLockRetry,
+} from "~/lib/nostrmash-reservation.server";
 
 const eventID = /^[a-f0-9]{64}$/;
 let pool: Pool | undefined;
@@ -26,12 +29,7 @@ function connection() {
       "Checkpoint custody requires the dedicated creator login and exact lifecycle generation"
     );
   }
-  pool ??= new Pool({
-    connectionString,
-    max: 2,
-    connectionTimeoutMillis: 1000,
-    query_timeout: 2250,
-  });
+  pool ??= createCustodyPool(connectionString, "creator");
   return { pool, generation, digest };
 }
 
