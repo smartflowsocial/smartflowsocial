@@ -212,7 +212,7 @@ describe("longform post command branches", () => {
       })
     ).resolves.toEqual({ id: "created" });
     expect(createdData()).toMatchObject({
-      userId: USER,
+      user: { connect: { id: USER } },
       title: "Draft",
       content: "Body",
       tags: [],
@@ -220,8 +220,8 @@ describe("longform post command branches", () => {
       currentState: "DRAFT",
       postedAt: null,
       nostrEventId: null,
-      hashTagPresetId: "preset-1",
-      queueTypeId: "queue-1",
+      hashTagPreset: { connect: { id: "preset-1", userId: USER } },
+      queueType: { connect: { id: "queue-1", userId: USER } },
     });
     expect(createdData()["scheduledAtUtc"]).toBeUndefined();
 
@@ -348,7 +348,9 @@ describe("longform post command branches", () => {
       signedEvent: signed({ id: 5 }),
     });
     expect("tags" in updatedData()).toBe(false);
-    expect(updatedData()["queueType"]).toEqual({ connect: { id: "queue-9" } });
+    expect(updatedData()["queueType"]).toEqual({
+      connect: { id: "queue-9", userId: USER },
+    });
     expect(updatedData()["nostrEventId"]).toBe("5");
 
     await updateLongFormPost({

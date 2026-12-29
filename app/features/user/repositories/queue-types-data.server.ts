@@ -44,7 +44,9 @@ export function updateQueueType(
     if (data.hashTagPresetId === null) {
       updateData.hashTagPreset = { disconnect: true };
     } else if (data.hashTagPresetId) {
-      updateData.hashTagPreset = { connect: { id: data.hashTagPresetId } };
+      updateData.hashTagPreset = {
+        connect: { id: data.hashTagPresetId, userId },
+      };
     }
     return prisma.queueType.update({
       where: { id: data.id, userId },
@@ -64,7 +66,9 @@ export function updateQueueType(
     includeHashtagsInNoteBody: data.includeHashtagsInNoteBody ?? true,
   };
   if (data.hashTagPresetId) {
-    createData.hashTagPreset = { connect: { id: data.hashTagPresetId } };
+    createData.hashTagPreset = {
+      connect: { id: data.hashTagPresetId, userId },
+    };
   }
   return prisma.queueType.create({
     data: createData,

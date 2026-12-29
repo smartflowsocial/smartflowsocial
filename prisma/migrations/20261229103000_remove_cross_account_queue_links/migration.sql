@@ -19,3 +19,18 @@ UPDATE "LongFormPost" AS post
 SET "queueTypeId" = NULL
 FROM "QueueType" AS queue
 WHERE post."queueTypeId" = queue.id AND post."userId" <> queue."userId";
+
+UPDATE "Post" AS post
+SET "hashTagPresetId" = NULL
+FROM "HashTagPreset" AS preset
+WHERE post."hashTagPresetId" = preset.id AND post."userId" <> preset."userId";
+
+UPDATE "LongFormPost" AS post
+SET "hashTagPresetId" = NULL
+FROM "HashTagPreset" AS preset
+WHERE post."hashTagPresetId" = preset.id AND post."userId" <> preset."userId";
+
+UPDATE "QueueType" AS queue
+SET "hashTagPresetId" = NULL
+FROM "HashTagPreset" AS preset
+WHERE queue."hashTagPresetId" = preset.id AND queue."userId" <> preset."userId";

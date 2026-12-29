@@ -396,7 +396,9 @@ describe("post command branches", () => {
       expect(data["queueType"]).toEqual({
         connect: { id: "queue-1", userId: "user-1" },
       });
-      expect(data["hashTagPreset"]).toEqual({ connect: { id: "preset-1" } });
+      expect(data["hashTagPreset"]).toEqual({
+        connect: { id: "preset-1", userId: "user-1" },
+      });
       expect(data["repostOf"]).toEqual({ connect: { id: "repost-1" } });
       expect(data["quoteOf"]).toEqual({ connect: { id: "quote-1" } });
       expect(data["quoteOfLongForm"]).toEqual({ connect: { id: "long-1" } });
@@ -823,7 +825,9 @@ describe("post command branches", () => {
       expect(connected["signedEvent"]).toBe(signed);
       expect(connected["nostrEvent"]).toBe(nostr);
       expect(connected["nostrEventId"]).toBe("next-evt");
-      expect(connected["queueType"]).toEqual({ connect: { id: "queue-2" } });
+      expect(connected["queueType"]).toEqual({
+        connect: { id: "queue-2", userId: USER_ID },
+      });
       expect(prismaMock.post.update.mock.calls.at(-1)?.[0].where).toEqual({
         id: POST_ID,
         userId: USER_ID,
@@ -887,8 +891,12 @@ describe("post command branches", () => {
       expect(data["tags"]).toEqual(["tag"]);
       expect(data["isRecyclable"]).toBe(true);
       expect(data["user"]).toEqual({ connect: { id: "user-2" } });
-      expect(data["hashTagPreset"]).toEqual({ connect: { id: "preset-1" } });
-      expect(data["queueType"]).toEqual({ connect: { id: "queue-1" } });
+      expect(data["hashTagPreset"]).toEqual({
+        connect: { id: "preset-1", userId: "user-2" },
+      });
+      expect(data["queueType"]).toEqual({
+        connect: { id: "queue-1", userId: "user-2" },
+      });
       expect(data["scheduledAtUtc"]).toEqual(SCHEDULED_AT);
       expect(data["nominalScheduledAtUtc"]).toEqual(SCHEDULED_AT);
       expect(data["queueHoldStatus"]).toBe("NONE");
