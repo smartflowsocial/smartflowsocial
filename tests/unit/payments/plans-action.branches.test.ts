@@ -69,6 +69,9 @@ const btcpay = vi.hoisted(() => ({
 }));
 
 const payments = vi.hoisted(() => ({
+  getPaymentUserId: vi.fn(
+    async (_id: string): Promise<string | null> => "user-1"
+  ),
   checkPaymentStatus: vi.fn(
     async (_paymentId: string): Promise<PaymentStatus> => ({
       paid: false,
@@ -170,6 +173,7 @@ vi.mock("~/features/payments/data", () => ({
     disabled: "disabled",
   },
   checkPaymentStatus: payments.checkPaymentStatus,
+  getPaymentUserId: payments.getPaymentUserId,
   countActiveSubscriptionsForPlan: payments.countActiveSubscriptionsForPlan,
   createPlanInvoice: payments.createPlanInvoice,
   getPlanById: payments.getPlanById,
@@ -432,6 +436,25 @@ describe("handlePlansAction", () => {
       success: false,
       error: "Failed to check payment status",
     });
+  });
+
+  it("returns the same response for someone else's payment and an absent payment", async () => {
+    payments.getPaymentUserId
+      .mockResolvedValueOnce("other-user")
+      .mockResolvedValueOnce(null);
+    const lookup = () =>
+      handlePlansAction(
+        form({ intent: "check_payment", paymentId: "pay_1" }),
+        postRequest()
+      );
+    const notFound = {
+      success: false,
+      error: "Payment not found",
+      status: 404,
+    };
+    await expect(lookup()).resolves.toEqual(notFound);
+    await expect(lookup()).resolves.toEqual(notFound);
+    expect(payments.checkPaymentStatus).not.toHaveBeenCalled();
   });
 
   it("blocks a linked child before opening checkout", async () => {
@@ -700,7 +723,10 @@ describe("handlePlansAction", () => {
     expect(
       payments.createPlanInvoice.mock.calls.at(-1)?.[0].amountUsdOverride
     ).toBe(200);
-    await select({ paymentMode: "auto_renew" });
+    await select({
+      paymentMode: "auto_renew",
+      nwcString: "nostr+walletconnect://fixture",
+    });
     expect(payments.createPlanInvoice.mock.calls.at(-1)?.[0]).toMatchObject({
       billingPaymentMethod: "nwc_auto_renew",
       accessDurationMonths: 1,
@@ -765,13 +791,12 @@ describe("handlePlansAction", () => {
       { userId: "user-1", planId: "pro", paymentMode: "auto_renew" }
     );
 
-    users.getDecryptedUserNWC.mockResolvedValueOnce(null);
     await expect(
       select({ paymentMode: "auto_renew", nwcString: "  " })
     ).resolves.toEqual({
       success: false,
       error:
-        "Connect a wallet with Nostr Wallet Connect to enable automatic renewals.",
+        "Enter a wallet connection to authorize the first payment and renewals.",
       status: 400,
     });
     expect(nwc.payBolt11WithUserNwc).toHaveBeenCalledTimes(1);
@@ -779,19 +804,34 @@ describe("handlePlansAction", () => {
     nwc.payBolt11WithUserNwc.mockRejectedValueOnce(
       new nwc.NwcChargeError("connection_dead", "socket closed")
     );
-    await expect(select({ paymentMode: "auto_renew" })).resolves.toEqual({
+    await expect(
+      select({
+        paymentMode: "auto_renew",
+        nwcString: "nostr+walletconnect://fixture",
+      })
+    ).resolves.toEqual({
       success: false,
       error: "Wallet notice: connection_dead",
       status: 502,
     });
     nwc.payBolt11WithUserNwc.mockRejectedValueOnce(new Error("rejected"));
-    await expect(select({ paymentMode: "auto_renew" })).resolves.toEqual({
+    await expect(
+      select({
+        paymentMode: "auto_renew",
+        nwcString: "nostr+walletconnect://fixture",
+      })
+    ).resolves.toEqual({
       success: false,
       error: "Wallet notice: wallet_rejected",
       status: 502,
     });
     nwc.payBolt11WithUserNwc.mockRejectedValueOnce("wallet string");
-    await expect(select({ paymentMode: "auto_renew" })).resolves.toEqual({
+    await expect(
+      select({
+        paymentMode: "auto_renew",
+        nwcString: "nostr+walletconnect://fixture",
+      })
+    ).resolves.toEqual({
       success: false,
       error: "Wallet notice: wallet_rejected",
       status: 502,
@@ -812,7 +852,12 @@ describe("handlePlansAction", () => {
     nwc.payBolt11WithUserNwc.mockRejectedValueOnce(
       new nwc.NwcChargeError("unconfirmed", "slow")
     );
-    await expect(select({ paymentMode: "auto_renew" })).resolves.toEqual({
+    await expect(
+      select({
+        paymentMode: "auto_renew",
+        nwcString: "nostr+walletconnect://fixture",
+      })
+    ).resolves.toEqual({
       success: true,
       paid: true,
       message: "Subscription started with auto-renew enabled.",
@@ -826,7 +871,10 @@ describe("handlePlansAction", () => {
       .mockResolvedValueOnce({ success: true, paid: true });
     vi.useFakeTimers();
     try {
-      const pending = select({ paymentMode: "auto_renew" });
+      const pending = select({
+        paymentMode: "auto_renew",
+        nwcString: "nostr+walletconnect://fixture",
+      });
       await vi.advanceTimersByTimeAsync(2000);
       await expect(pending).resolves.toMatchObject({
         success: true,
@@ -845,7 +893,10 @@ describe("handlePlansAction", () => {
         success: true,
         paid: false,
       });
-      const pending = select({ paymentMode: "auto_renew" });
+      const pending = select({
+        paymentMode: "auto_renew",
+        nwcString: "nostr+walletconnect://fixture",
+      });
       await vi.advanceTimersByTimeAsync(2000);
       await expect(pending).resolves.toEqual(
         checkoutPayload("auto_renew", "lightning")

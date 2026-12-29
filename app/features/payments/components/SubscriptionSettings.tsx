@@ -677,7 +677,7 @@ export function SubscriptionSettings({
                     >
                       {nwcEnabled ? (
                         <option value="nwc_auto_renew">
-                          Connected wallet (NWC)
+                          Lightning invoice with auto-renew
                         </option>
                       ) : null}
                       <option value="lightning_one_time">

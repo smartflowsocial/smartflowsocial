@@ -90,10 +90,8 @@ export {
   createMediaIfMissing,
   listMediaForUser,
   getMediaAggregateForUser,
+  removeHostedMediaFromLibrary,
   getCanonicalOwnedBytesForUser,
-  findMediaByIdForUser,
-  deleteMediaById,
-  deleteRemoteBlossomObject,
   type CreateMediaParams,
 } from "./services/media.server";
 

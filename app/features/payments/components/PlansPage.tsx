@@ -169,7 +169,6 @@ export function PlansPage(): ReactNode {
     user,
     linkedChildAccount,
     currentSubscription,
-    nwc,
     subscriptionCheckoutV2Enabled,
     manualDurationsByCadence,
     btcpayYearlyOnChainEnabled,
@@ -758,8 +757,6 @@ export function PlansPage(): ReactNode {
         onSelectedManualDurationMonthsChange={(months) => {
           setManualDurationMonths(months);
         }}
-        nwcEnabled={Boolean(nwc?.enabled)}
-        maskedNwcString={nwc?.maskedString}
         nwcString={nwcString}
         onNwcStringChange={setNwcString}
         onSelectManual={() => {

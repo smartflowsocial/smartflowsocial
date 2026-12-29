@@ -11,6 +11,7 @@ import {
   checkPaymentStatus,
   countActiveSubscriptionsForPlan,
   createPlanInvoice,
+  getPaymentUserId,
   getPlanById,
   getPlanPriceUsd,
   getUserSubscription,
@@ -24,18 +25,17 @@ import {
   nwcChargeFailureNotice,
   payBolt11WithUserNwc,
 } from "~/features/payments/services/nwc-user-pay.server";
-import {
-  getDecryptedUserNWC,
-  touchUserNwcLastUsed,
-  updateUserNWC,
-} from "~/features/user";
+import { touchUserNwcLastUsed, updateUserNWC } from "~/features/user";
 import { planSubscriptionDescription } from "~/lib/brand";
 import { logError } from "~/lib/error-logger.server";
 import { trackProductEvent } from "~/lib/product-events.server";
 import { plansActionSchema, validateFormDataOrRespond } from "~/lib/validation";
 
-async function handleCheckPaymentIntent(paymentId: string) {
+async function handleCheckPaymentIntent(paymentId: string, userId: string) {
   try {
+    if ((await getPaymentUserId(paymentId)) !== userId) {
+      return { success: false, error: "Payment not found", status: 404 };
+    }
     trackProductEvent("checkout_payment_status_checked", { paymentId });
     const paymentStatus = await checkPaymentStatus(paymentId);
 
@@ -133,37 +133,21 @@ async function createInvoiceForSelection(params: {
 async function attemptImmediateNwcPayment(params: {
   userId: string;
   planId: string;
-  nwcString?: string;
+  nwcString: string;
   invoice: { invoice: string; paymentId: string };
 }) {
-  const nwcString = params.nwcString;
-
-  if (nwcString && nwcString.length > 0) {
-    trackProductEvent("nwc_connect_attempted", {
-      userId: params.userId,
-      planId: params.planId,
-    });
-    await updateUserNWC(params.userId, nwcString, true);
-    trackProductEvent("nwc_connect_succeeded", {
-      userId: params.userId,
-      planId: params.planId,
-    });
-  }
-
-  const decryptedNwc = nwcString?.length
-    ? nwcString
-    : await getDecryptedUserNWC(params.userId);
-  if (!decryptedNwc) {
-    return {
-      ok: false as const,
-      error:
-        "Connect a wallet with Nostr Wallet Connect to enable automatic renewals.",
-      status: 400 as const,
-    };
-  }
+  trackProductEvent("nwc_connect_attempted", {
+    userId: params.userId,
+    planId: params.planId,
+  });
+  await updateUserNWC(params.userId, params.nwcString, true);
+  trackProductEvent("nwc_connect_succeeded", {
+    userId: params.userId,
+    planId: params.planId,
+  });
 
   try {
-    await payBolt11WithUserNwc(decryptedNwc, params.invoice.invoice);
+    await payBolt11WithUserNwc(params.nwcString, params.invoice.invoice);
     await touchUserNwcLastUsed(params.userId);
   } catch (error) {
     if (!(error instanceof NwcChargeError) || error.kind !== "unconfirmed") {
@@ -415,6 +399,18 @@ async function handleSelectPlanIntent(
     };
   }
 
+  if (
+    selectData.paymentMode === "auto_renew" &&
+    !selectData.nwcString?.trim()
+  ) {
+    return {
+      success: false,
+      error:
+        "Enter a wallet connection to authorize the first payment and renewals.",
+      status: 400,
+    };
+  }
+
   const invoice = await createInvoiceForSelection({
     planId: selectData.planId,
     userId: user.id,
@@ -424,7 +420,7 @@ async function handleSelectPlanIntent(
     priceUsd: resolvedPriceUsd,
   });
 
-  if (selectData.paymentMode === "auto_renew") {
+  if (selectData.paymentMode === "auto_renew" && selectData.nwcString) {
     const immediate = await attemptImmediateNwcPayment({
       userId: user.id,
       planId: selectData.planId,
@@ -490,11 +486,13 @@ export async function handlePlansAction(formData: FormData, request: Request) {
 
   try {
     if (result.data.intent === "check_payment") {
-      return await handleCheckPaymentIntent(result.data.paymentId);
+      const user = await requireUser(request);
+      return await handleCheckPaymentIntent(result.data.paymentId, user.id);
     }
 
     return await handleSelectPlanIntent(result.data, request);
   } catch (error) {
+    if (error instanceof Response) return error;
     const userForLog = await (async () => {
       try {
         return await requireUser(request);
