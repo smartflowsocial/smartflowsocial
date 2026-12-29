@@ -29,4 +29,4 @@ export default defineConfig({
     retries: browserName === "firefox" && process.env["CI"] === "true" ? 2 : 0,
     use: { browserName },
   })),
-}));
+});
