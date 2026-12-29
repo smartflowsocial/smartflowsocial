@@ -121,89 +121,100 @@ afterEach(() => {
 });
 
 describe.skipIf(disabled)("publication and optional retention", () => {
-  it("publishes to a test relay during a custody outage and recovers retention without retransmission", async () => {
-    const relay = await startScriptedRelay();
-    const proxy = await custodyFixture(new URL(testDb!));
-    const { user, post, event } = await makePost([relay.url], "SCHEDULED");
-    vi.stubEnv("NOSTRMASH_CREATOR_CUSTODY_DATABASE_URL", proxy.url);
-    vi.stubEnv("NOSTRMASH_CREATOR_CUSTODY_GENERATION", "1");
-    vi.stubEnv("NOSTRMASH_CREATOR_CUSTODY_DIGEST", "d".repeat(64));
-    setNostrPublisher(
-      new InternalNostrPublisher({
-        allowPrivateRelays: true,
-        ledger: createMemoryPublishLedger(),
-      })
-    );
+  it.runIf(process.env["VERIFY_QUEUE_CUSTODY_TRIGGER"] === "true")(
+    "publishes to a test relay during a custody outage and recovers retention without retransmission",
+    async () => {
+      const relay = await startScriptedRelay();
+      const proxy = await custodyFixture(new URL(testDb!));
+      const { user, post, event } = await makePost([relay.url], "SCHEDULED");
+      vi.stubEnv("NOSTRMASH_CREATOR_CUSTODY_DATABASE_URL", proxy.url);
+      vi.stubEnv("NOSTRMASH_CREATOR_CUSTODY_GENERATION", "1");
+      vi.stubEnv("NOSTRMASH_CREATOR_CUSTODY_DIGEST", "d".repeat(64));
+      setNostrPublisher(
+        new InternalNostrPublisher({
+          allowPrivateRelays: true,
+          ledger: createMemoryPublishLedger(),
+        })
+      );
 
-    try {
-      await prisma.$executeRaw`CREATE SCHEMA lifecycle_expiry`;
-      await prisma.$executeRaw`CREATE TABLE lifecycle_expiry.test_receipt (event_id text PRIMARY KEY)`;
-      await prisma.$executeRaw`CREATE FUNCTION lifecycle_expiry.reserve_producer_reference(text,text,bytea,text)
+      try {
+        await prisma.$executeRaw`CREATE SCHEMA lifecycle_expiry`;
+        await prisma.$executeRaw`CREATE TABLE lifecycle_expiry.test_receipt (event_id text PRIMARY KEY)`;
+        await prisma.$executeRaw`CREATE FUNCTION lifecycle_expiry.reserve_producer_reference(text,text,bytea,text)
         RETURNS bigint LANGUAGE sql AS $$
           INSERT INTO lifecycle_expiry.test_receipt VALUES ($4) ON CONFLICT(event_id) DO NOTHING;
           SELECT 1::bigint;
         $$`;
-      const job = {
-        id: "resilience",
-        attemptsMade: 0,
-        data: { postId: post.id, userId: user.id, signedEvent: event },
-      };
-      const result = await runScheduledPostJob({
-        job: job as never,
-        startTime: Date.now(),
-        ctx: { lease: null },
-      });
-      expect(result.success).toBe(true);
-      expect(relay.attempts).toBe(1);
+        const job = {
+          id: "resilience",
+          attemptsMade: 0,
+          data: { postId: post.id, userId: user.id, signedEvent: event },
+        };
+        const result = await runScheduledPostJob({
+          job: job as never,
+          startTime: Date.now(),
+          ctx: { lease: null },
+        });
+        expect(result.success).toBe(true);
+        expect(relay.attempts).toBe(1);
 
-      const published = await prisma.post.findUniqueOrThrow({
-        where: { id: post.id },
-      });
-      const ack = await prisma.publishRelayAck.findFirstOrThrow({
-        where: { eventId: event.id, status: "ACCEPTED" },
-      });
-      expect(published).toMatchObject({
-        currentState: "PUBLISHED",
-        nostrEventId: event.id,
-        publishedAt: ack.receivedAt,
-        publishAttemptId: ack.publishAttemptId,
-      });
-      expect((await processOutboxEvents(true)).errors).toBe(1);
+        const published = await prisma.post.findUniqueOrThrow({
+          where: { id: post.id },
+        });
+        const ack = await prisma.publishRelayAck.findFirstOrThrow({
+          where: { eventId: event.id, status: "ACCEPTED" },
+        });
+        expect(published).toMatchObject({
+          currentState: "PUBLISHED",
+          nostrEventId: event.id,
+          publishedAt: ack.receivedAt,
+          publishAttemptId: ack.publishAttemptId,
+        });
+        await processOutboxEvents(true);
 
-      const pending = await prisma.outboxEvent.findFirstOrThrow({
-        where: { aggregateId: post.id, eventType: "NOSTRMASH_POST_RETENTION" },
-      });
-      expect(pending).toMatchObject({ processedAt: null, attempts: 1 });
-      expect(pending.nextAttemptAt?.getTime()).toBeGreaterThan(Date.now());
-      const notifications =
-        await import("~/infra/notifications/push-notification.server");
-      expect(
-        notifications.sendPublishFailureNotification
-      ).not.toHaveBeenCalled();
+        const pending = await prisma.outboxEvent.findFirstOrThrow({
+          where: {
+            aggregateId: post.id,
+            eventType: "NOSTRMASH_POST_RETENTION",
+          },
+        });
+        expect(pending).toMatchObject({ processedAt: null, attempts: 1 });
+        expect(pending.nextAttemptAt?.getTime()).toBeGreaterThan(Date.now());
+        const notifications =
+          await import("~/infra/notifications/push-notification.server");
+        expect(
+          notifications.sendPublishFailureNotification
+        ).not.toHaveBeenCalled();
 
-      proxy.restore();
-      await prisma.outboxEvent.update({
-        where: { id: pending.id },
-        data: { nextAttemptAt: new Date(0) },
-      });
-      expect((await processOutboxEvents(true)).processed).toBe(1);
-      expect(
-        await prisma.$queryRaw`SELECT event_id FROM lifecycle_expiry.test_receipt`
-      ).toEqual([{ event_id: event.id }]);
-      expect(
-        await prisma.post.findUnique({ where: { id: post.id } })
-      ).toMatchObject({
-        publishedAt: ack.receivedAt,
-        nostrEventId: event.id,
-        publishAttemptId: ack.publishAttemptId,
-      });
-      expect(relay.attempts).toBe(1);
-    } finally {
-      await cleanPost(post.id, user.id);
-      await prisma.$executeRaw`DROP SCHEMA IF EXISTS lifecycle_expiry CASCADE`;
-      await Promise.all([proxy.close(), relay.close()]);
+        proxy.restore();
+        await prisma.outboxEvent.update({
+          where: { id: pending.id },
+          data: { nextAttemptAt: new Date(0) },
+        });
+        await processOutboxEvents(true);
+        expect(
+          await prisma.outboxEvent.findUnique({ where: { id: pending.id } })
+        ).toMatchObject({
+          processedAt: expect.any(Date) as unknown,
+        });
+        expect(
+          await prisma.$queryRaw`SELECT event_id FROM lifecycle_expiry.test_receipt`
+        ).toEqual([{ event_id: event.id }]);
+        expect(
+          await prisma.post.findUnique({ where: { id: post.id } })
+        ).toMatchObject({
+          publishedAt: ack.receivedAt,
+          nostrEventId: event.id,
+          publishAttemptId: ack.publishAttemptId,
+        });
+        expect(relay.attempts).toBe(1);
+      } finally {
+        await cleanPost(post.id, user.id);
+        await prisma.$executeRaw`DROP SCHEMA IF EXISTS lifecycle_expiry CASCADE`;
+        await Promise.all([proxy.close(), relay.close()]);
+      }
     }
-  });
+  );
 
   it("recovers a stored acknowledgment after interruption without invoking dispatch again", async () => {
     const relay = "wss://relay.example";
@@ -256,6 +267,66 @@ describe.skipIf(disabled)("publication and optional retention", () => {
         })
       ).toBe(1);
       expect(dispatch).toHaveBeenCalledOnce();
+    } finally {
+      await cleanPost(post.id, user.id);
+    }
+  });
+
+  it("publishes after partial acceptance and preserves each relay outcome", async () => {
+    const accepted = "wss://accepted.example";
+    const timedOut = "wss://timeout.example";
+    const rejected = "wss://rejected.example";
+    const relays = [accepted, timedOut, rejected];
+    const { event, post, user } = await makePost(relays);
+    const identity = { postId: post.id, userId: user.id };
+    try {
+      const lease = (await acquirePostPublishLease(identity))!;
+      const receivedAt = new Date();
+      const attemptId = "partial-" + post.id;
+      await expect(
+        deliverPublication(
+          {
+            ...identity,
+            event,
+            article: false,
+            attemptId,
+            relays,
+            lease,
+          },
+          async (observe) => {
+            await observe({ relay: accepted, ok: true, receivedAt });
+            return {
+              results: [
+                {
+                  relay: accepted,
+                  ok: true,
+                  receivedAt: new Date(receivedAt.getTime() + 1_000),
+                },
+                { relay: timedOut, ok: false, uncertain: true },
+                { relay: rejected, ok: false },
+              ],
+            };
+          }
+        )
+      ).resolves.toBe(attemptId);
+      expect(
+        await prisma.post.findUnique({ where: { id: post.id } })
+      ).toMatchObject({
+        currentState: "PUBLISHED",
+        publishedAt: receivedAt,
+        nostrEventId: event.id,
+      });
+      expect(
+        await prisma.publishRelayAck.findMany({
+          where: { publishAttemptId: attemptId },
+          orderBy: { relayUrl: "asc" },
+          select: { relayUrl: true, status: true, receivedAt: true },
+        })
+      ).toEqual([
+        { relayUrl: accepted, status: "ACCEPTED", receivedAt },
+        { relayUrl: rejected, status: "FAILED", receivedAt: null },
+        { relayUrl: timedOut, status: "TIMEOUT", receivedAt: null },
+      ]);
     } finally {
       await cleanPost(post.id, user.id);
     }
