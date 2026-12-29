@@ -15,6 +15,8 @@ export interface RelayPublishResult {
   relay: string;
   ok: boolean;
   latencyMs?: number;
+  receivedAt?: Date;
+  uncertain?: boolean;
   error?: string;
 }
 
@@ -31,14 +33,18 @@ export interface NostrPublishResult {
  * The internal publisher records the requested policy. Relay delivery
  * uses the same acknowledgement rules for every policy.
  */
+export type ObserveRelayResult = (result: RelayPublishResult) => Promise<void>;
+
 export type PublishPolicy = "default" | "conservative" | "aggressive";
 
 export interface NostrPublisher {
+  confirmedAt?(eventId: string, relay: string): Promise<Date | undefined>;
   publish(
     event: SignedEvent,
     relays: string[],
     correlationId?: string,
-    policy?: PublishPolicy
+    policy?: PublishPolicy,
+    observe?: ObserveRelayResult
   ): Promise<NostrPublishResult>;
 }
 

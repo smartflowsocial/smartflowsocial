@@ -35,8 +35,12 @@ describe("API: Media Commit", () => {
   it("returns commit payload for valid request", async () => {
     const request = new Request("http://localhost:3000/api/media/commit", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        Origin: "http://localhost:3000",
+        "Content-Type": "application/json",
+      },
       body: JSON.stringify({
+        intentId: "owned-intent",
         items: [
           {
             fileName: "photo.jpg",
@@ -66,7 +70,10 @@ describe("API: Media Commit", () => {
   it("returns 400 for invalid payload", async () => {
     const request = new Request("http://localhost:3000/api/media/commit", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        Origin: "http://localhost:3000",
+        "Content-Type": "application/json",
+      },
       body: JSON.stringify({ items: [{ fileName: "photo.jpg" }] }),
     });
 

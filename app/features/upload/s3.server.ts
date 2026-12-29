@@ -2,9 +2,12 @@ import { S3Client, PutObjectCommand } from "@aws-sdk/client-s3";
 import type { FileUpload } from "@remix-run/form-data-parser";
 import { v4 as uuidv4 } from "uuid";
 
+import { ownedKeyEmbeddedInPath } from "~/features/user/account-object-cleanup";
 import { env } from "~/lib/env.server";
 import { logError } from "~/lib/error-logger.server";
 
+import { parseMediaUrl } from "./services/media-url.server";
+import { createMedia } from "./services/media.server";
 import { validateUpload, getS3ContentType } from "./validation.server";
 
 const ERROR_UPLOAD_VALIDATION_FAILED = "Upload validation failed";
@@ -22,13 +25,27 @@ function buildPublicS3Url(key: string): string {
   return `https://${String(env.STORAGE_BUCKET ?? "")}.s3.${String(env.STORAGE_REGION ?? "")}.amazonaws.com/${key}`;
 }
 
+export function ownedS3MediaUrl(raw: string, userId: string): URL | null {
+  const url = parseMediaUrl(raw);
+  if (!url || !env.STORAGE_BUCKET || !env.STORAGE_REGION) return null;
+  const key = ownedKeyEmbeddedInPath(url.href, userId);
+  if (!key) return null;
+  const defaultUrl = `https://${env.STORAGE_BUCKET}.s3.${env.STORAGE_REGION}.amazonaws.com/${key}`;
+  if (
+    url.href !== URL.parse(buildPublicS3Url(key))?.href &&
+    url.href !== URL.parse(defaultUrl)?.href
+  )
+    return null;
+  return url;
+}
+
 const uploadStreamToS3 = async (
   stream: UploadStream,
   key: string,
   s3Client: S3Client,
   filename: string,
   contentType?: string
-): Promise<string> => {
+) => {
   // Convert stream to buffer (required for MIME type detection)
   const chunks: Buffer[] = [];
   for await (const chunk of stream) {
@@ -61,7 +78,11 @@ const uploadStreamToS3 = async (
     const command = new PutObjectCommand(params);
     await s3Client.send(command);
     // Construct a stable direct URL (prefer CDN domain when configured).
-    return buildPublicS3Url(key);
+    return {
+      url: buildPublicS3Url(key),
+      size: buffer.byteLength,
+      mimeType: s3ContentType,
+    };
   } catch (error) {
     logError(error instanceof Error ? error : new Error(String(error)), {
       key,
@@ -95,13 +116,15 @@ export function createUploadHandler(userId: string) {
 
       const s3Client = createS3Client();
 
-      return await uploadStreamToS3(
+      const media = await uploadStreamToS3(
         fileBytes(file),
         key,
         s3Client,
         filename,
         file.type || undefined
       );
+      await createMedia({ userId, ...media, provider: "S3" });
+      return media.url;
     } catch (error) {
       logError(error instanceof Error ? error : new Error(String(error)), {
         userId,

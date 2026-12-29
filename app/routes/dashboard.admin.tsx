@@ -9,7 +9,7 @@ import { isReferralAdmin } from "~/features/referral/referral-admin.server";
 export async function loader({ request }: LoaderFunctionArgs) {
   const user = await requireUser(request);
   if (!isReferralAdmin(user.npub)) {
-    return { adminFx: null, adminFxError: false as const };
+    throw new Response("Forbidden", { status: 403 });
   }
   try {
     const rates = await getAdminBtcSpotRates();

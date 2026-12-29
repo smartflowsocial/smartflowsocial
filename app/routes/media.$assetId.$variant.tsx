@@ -1,7 +1,8 @@
 import type { LoaderFunctionArgs, MetaFunction } from "react-router";
 import { redirect } from "react-router";
 
-import { getMediaAssetStatus, resolveMediaVariantUrl } from "~/features/upload";
+import { getUserId } from "~/features/auth/session.server";
+import { resolveMediaDelivery } from "~/features/upload";
 import { jsonResponse } from "~/lib/http/json-response";
 import { buildSeoMeta, siteOriginFromMatches } from "~/lib/seo";
 
@@ -11,29 +12,29 @@ export const meta: MetaFunction = ({ matches }) =>
     { siteOrigin: siteOriginFromMatches(matches) }
   );
 
-export async function loader({ params }: LoaderFunctionArgs) {
-  const assetId = params["assetId"] ?? "";
+const responseHeaders = { "Cache-Control": "private, no-store" };
+
+export async function loader({ request, params }: LoaderFunctionArgs) {
+  const assetId = params["assetId"];
   const variant = params["variant"] ?? "original";
-  if (!assetId) {
-    return jsonResponse({ error: "missing_asset_id" }, { status: 400 });
+  const userId = await getUserId(request);
+  const canonical = new URL(request.url);
+  const target = assetId
+    ? await resolveMediaDelivery(
+        assetId,
+        userId,
+        variant,
+        canonical.origin + canonical.pathname
+      )
+    : null;
+  if (!target) {
+    return jsonResponse(
+      { error: "media_not_found" },
+      {
+        status: 404,
+        headers: responseHeaders,
+      }
+    );
   }
-
-  const status = await getMediaAssetStatus(assetId);
-  if (!status) {
-    return jsonResponse({ error: "media_not_found" }, { status: 404 });
-  }
-  if (status !== "ready") {
-    return jsonResponse({ error: "media_not_ready", status }, { status: 409 });
-  }
-
-  const resolved = await resolveMediaVariantUrl(assetId, variant);
-  if (!resolved) {
-    return jsonResponse({ error: "variant_not_found" }, { status: 404 });
-  }
-
-  return redirect(resolved, {
-    headers: {
-      "Cache-Control": "public, max-age=31536000, immutable",
-    },
-  });
+  return redirect(target.href, { headers: responseHeaders });
 }

@@ -23,6 +23,7 @@ import {
 } from "../repositories/blossom-data.server";
 import { findMediaUploadIntentByIntentId } from "../repositories/media-intent-data.server";
 
+import { blossomMediaUrl } from "./media-url.server";
 import { getCanonicalOwnedBytesForUser } from "./media.server";
 
 const TOKEN_TTL_SECONDS = 180;
@@ -473,7 +474,29 @@ export async function commitBlossomBatch(
   items: CommitItem[]
 ): Promise<CommitBatchResult> {
   const periodStartUtc = getCommitPeriodDate();
-  return commitBlossomBatchInRepo(items, batchId, periodStartUtc);
+  const accepted = [];
+  const rejected: CommitBatchResult["statuses"] = [];
+  for (const item of items) {
+    const target = blossomMediaUrl(item.url, item.sha256, "BLOSSOM_SFS");
+    if (target) {
+      accepted.push({ ...item, url: target.href });
+    } else {
+      rejected.push({
+        jti: item.jti,
+        status: "failed",
+        reason: "invalid_media_destination",
+      });
+    }
+  }
+  const result =
+    accepted.length > 0
+      ? await commitBlossomBatchInRepo(accepted, batchId, periodStartUtc)
+      : { processed: 0, duplicate: 0, failed: 0, statuses: [] };
+  return {
+    ...result,
+    failed: result.failed + rejected.length,
+    statuses: [...result.statuses, ...rejected],
+  };
 }
 
 export async function expireBlossomReservations(

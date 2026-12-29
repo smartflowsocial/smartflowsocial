@@ -20,11 +20,10 @@ import {
   requireScheduledEventOwner,
 } from "~/features/posts/queue-payload.server";
 import { isHeldByQueue, isQueuePaused } from "~/features/posts/queue-status";
-import { persistPublishRelayAcks } from "~/features/relays/publish-relay-acks.server";
 import {
-  allRelaysRejected,
-  relayPublishFailureMessage,
-} from "~/infra/publishers/publish-outcome";
+  deliverPublication,
+  mayFailPublication,
+} from "~/features/posts/server/publishing";
 import type { PublishLease } from "~/infra/publishing/publish-lease.server";
 import {
   acquireLongFormPostPublishLease,
@@ -126,7 +125,8 @@ async function transitionLongFormPostToFailed(input: {
       input.postId,
       input.userId,
       "PUBLISHING",
-      "Job started processing (before error)"
+      "Job started processing (before error)",
+      { publishLockId: input.lockId ?? null }
     );
   }
 
@@ -135,14 +135,15 @@ async function transitionLongFormPostToFailed(input: {
     input.userId,
     "FAILED",
     input.errorMessage,
-    input.lockId
-      ? {
-          additionalPostData: {
-            publishingLockId: null,
-            publishingLockExpiresAt: null,
-          },
-        }
-      : undefined
+    {
+      publishLockId: input.lockId ?? null,
+      ...(input.lockId && {
+        additionalPostData: {
+          publishingLockId: null,
+          publishingLockExpiresAt: null,
+        },
+      }),
+    }
   );
 }
 
@@ -200,6 +201,8 @@ export async function handleScheduledLongFormPostJobError(input: {
   const attemptsMade = input.job.attemptsMade + 1;
   const willRetry = computeWillRetry({ queueName, attemptsMade, error: err });
   const lockId = input.lease?.lockId;
+  if (!(await mayFailPublication({ postId, userId, article: true, lockId })))
+    return;
 
   if (willRetry) {
     recordJobRetry(queueName);
@@ -207,7 +210,8 @@ export async function handleScheduledLongFormPostJobError(input: {
       await requeueLongFormAfterRetryableFailure({
         postId,
         userId,
-        errorMessage: `Publish failed: ${err.message}`,
+        errorMessage:
+          "SmartFlowSocial could not publish this scheduled article",
         lockId,
       });
     } catch (stateError) {
@@ -232,6 +236,36 @@ export async function handleScheduledLongFormPostJobError(input: {
   }
 
   if (!willRetry) {
+    try {
+      const stateMachine = new LongFormPostStateMachine();
+      await transitionLongFormPostToFailed({
+        stateMachine,
+        postId,
+        userId,
+        errorMessage:
+          "SmartFlowSocial could not publish this scheduled article",
+        lockId,
+      });
+    } catch (stateError) {
+      logError(
+        stateError instanceof Error
+          ? stateError
+          : new Error(String(stateError)),
+        {
+          postId,
+          userId,
+          correlationId,
+          message: "Failed to transition to FAILED state",
+        }
+      );
+      if (lockId) {
+        await releaseLongFormPostPublishLease({ postId, userId, lockId });
+      }
+      return;
+    }
+  }
+
+  if (!willRetry) {
     await createDeadLetterEntry(
       queueName,
       input.job.id ?? "unknown",
@@ -251,12 +285,7 @@ export async function handleScheduledLongFormPostJobError(input: {
         longformPost?.publishAttemptId ?? `failed_${postId}_${Date.now()}`;
       const { sendPublishFailureNotification } =
         await import("~/infra/notifications/push-notification.server");
-      await sendPublishFailureNotification(
-        userId,
-        postId,
-        publishAttemptId,
-        err.message
-      );
+      await sendPublishFailureNotification(userId, postId, publishAttemptId);
     } catch (notificationError) {
       logError(
         notificationError instanceof Error
@@ -268,34 +297,6 @@ export async function handleScheduledLongFormPostJobError(input: {
           userId,
         }
       );
-    }
-  }
-
-  if (!willRetry) {
-    try {
-      const stateMachine = new LongFormPostStateMachine();
-      await transitionLongFormPostToFailed({
-        stateMachine,
-        postId,
-        userId,
-        errorMessage: `Publish failed: ${err.message}`,
-        lockId,
-      });
-    } catch (stateError) {
-      logError(
-        stateError instanceof Error
-          ? stateError
-          : new Error(String(stateError)),
-        {
-          postId,
-          userId,
-          correlationId,
-          message: "Failed to transition to FAILED state",
-        }
-      );
-      if (lockId) {
-        await releaseLongFormPostPublishLease({ postId, userId, lockId });
-      }
     }
   }
 
@@ -431,7 +432,7 @@ export async function runScheduledLongFormPostJob(input: {
   const validatedSignedEvent =
     validateSignedEventCryptographically(signedEvent);
   const scheduledForUnix = computeScheduledForUnix(existingPost.scheduledAtUtc);
-  const publishAttemptId = generatePublishAttemptId(
+  let publishAttemptId = generatePublishAttemptId(
     postId,
     scheduledForUnix,
     job.attemptsMade
@@ -474,77 +475,43 @@ export async function runScheduledLongFormPostJob(input: {
     postId,
     userId,
     "PUBLISHING",
-    "Publishing longform post from queue"
+    "Publishing longform post from queue",
+    { publishLockId: lease.lockId }
   );
 
   requireScheduledEventOwner(validatedSignedEvent, existingPost.user.npub);
   const sanitizedRelays = await getSanitizedUserRelays(userId);
 
-  const { publishResult } = await publishWithQueueSpan({
-    queueName,
-    userId,
-    attributes: {
-      queue: queueName,
-      longFormPostId: postId,
+  publishAttemptId = await deliverPublication(
+    {
+      postId,
       userId,
-      correlationId,
-      relayCount: sanitizedRelays.length,
-      attempt: job.attemptsMade,
+      article: true,
+      attemptId: publishAttemptId,
+      event: validatedSignedEvent,
+      relays: sanitizedRelays,
+      lease,
     },
-    event: validatedSignedEvent,
-    relays: sanitizedRelays,
-    correlationId,
-  });
-
-  try {
-    await persistPublishRelayAcks({
-      publishAttemptId,
-      userId,
-      eventId: validatedSignedEvent.id,
-      results: publishResult.results,
-    });
-  } catch (ackError) {
-    logError(
-      ackError instanceof Error ? ackError : new Error(String(ackError)),
-      {
-        queue: queueName,
-        longFormPostId: postId,
+    async (observe) => {
+      const result = await publishWithQueueSpan({
+        queueName,
         userId,
         correlationId,
-        publishAttemptId,
-        message: "Scheduled longform worker: Failed to persist publish ACKs",
-      }
-    );
-  }
-
-  if (allRelaysRejected(publishResult.results)) {
-    throw new Error(relayPublishFailureMessage(publishResult.results));
-  }
-
-  try {
-    await stateMachine.transition(
-      postId,
-      userId,
-      "PUBLISHED",
-      "Successfully published to Nostr",
-      {
-        additionalPostData: {
-          nostrEventId: validatedSignedEvent.id,
-          publishAttemptId,
-          publishedAt: new Date(),
-          publishingLockId: null,
-          publishingLockExpiresAt: null,
+        observe,
+        attributes: {
+          queue: queueName,
+          longFormPostId: postId,
+          userId,
+          correlationId,
+          relayCount: sanitizedRelays.length,
+          attempt: job.attemptsMade,
         },
-      }
-    );
-  } catch (transitionError) {
-    await releaseLongFormPostPublishLease({
-      postId,
-      userId,
-      lockId: lease.lockId,
-    });
-    throw transitionError;
-  }
+        event: validatedSignedEvent,
+        relays: sanitizedRelays,
+      });
+      return result.publishResult;
+    }
+  );
 
   recordJobMetrics(queueName, nowMillis() - input.startTime, true);
   recordPostPublished("LONGFORM", "scheduled");

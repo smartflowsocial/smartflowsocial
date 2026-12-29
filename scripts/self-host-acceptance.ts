@@ -16,6 +16,7 @@
 import "dotenv/config";
 
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { connect as connectNet, createServer } from "node:net";
 import path from "node:path";
@@ -292,6 +293,9 @@ async function main(): Promise<void> {
   });
 
   const relay = await startEphemeralRelay();
+  // The acceptance run exercises core workflows with both optional reader
+  // upstreams disconnected. All writes still go to the loopback test relay.
+  const offlineReaderPort = await freePort();
   const httpPort = await freePort();
   const metricsPort = await freePort();
   const workerMetricsPort = await freePort();
@@ -304,6 +308,7 @@ async function main(): Promise<void> {
     sourceCommit = "";
   }
 
+  const metricsToken = randomBytes(32).toString("hex");
   const childEnv: NodeJS.ProcessEnv = {
     PATH: process.env["PATH"],
     HOME: process.env["HOME"],
@@ -311,12 +316,16 @@ async function main(): Promise<void> {
     HOST: "127.0.0.1",
     PORT: String(httpPort),
     METRICS_PORT: String(metricsPort),
+    METRICS_TOKEN: metricsToken,
     WORKER_METRICS_PORT: String(workerMetricsPort),
     DATABASE_URL: databaseUrl,
     REDIS_URL: redisUrl,
     SESSION_SECRET: process.env["SESSION_SECRET"],
     CRON_SECRET: process.env["CRON_SECRET"],
     SFS_DEPLOYMENT_MODE: "self_hosted",
+    NOSTRMASH_BASE_URL: `http://127.0.0.1:${offlineReaderPort}`,
+    NOSTRMASH_WS_URL: `ws://127.0.0.1:${offlineReaderPort}/primal/ws/v1`,
+    PRIMAL_UPSTREAM_URLS: `ws://127.0.0.1:${offlineReaderPort}/primal/ws/v1`,
     NOSTR_PUBLISHER_ALLOW_PRIVATE_RELAYS: "true",
     REFERRAL_PAYOUTS_ENABLED: "false",
     SOURCE_COMMIT: sourceCommit,
@@ -398,10 +407,19 @@ async function main(): Promise<void> {
       [...serverLogs, ...workerLogs]
     );
 
-    const webMetrics = await fetch(`http://127.0.0.1:${metricsPort}/metrics`);
-    const workerMetrics = await fetch(
-      `http://127.0.0.1:${workerMetricsPort}/metrics`
-    );
+    const webMetricsUrl = `http://127.0.0.1:${metricsPort}/metrics`;
+    const workerMetricsUrl = `http://127.0.0.1:${workerMetricsPort}/metrics`;
+    const metricsAuth = {
+      headers: { Authorization: `Bearer ${metricsToken}` },
+    };
+    for (const url of [webMetricsUrl, workerMetricsUrl]) {
+      const anonymous = await fetch(url);
+      await anonymous.body?.cancel();
+      if (anonymous.status !== 401)
+        fail("Metrics accepted an unauthenticated scrape");
+    }
+    const webMetrics = await fetch(webMetricsUrl, metricsAuth);
+    const workerMetrics = await fetch(workerMetricsUrl, metricsAuth);
     const webBody = await webMetrics.text();
     const workerBody = await workerMetrics.text();
     if (

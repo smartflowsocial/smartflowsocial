@@ -10,33 +10,17 @@ behaves.
 
 ## Core Guarantees
 
-### 1. Exactly-Once Publishing
+### 1. Confirmed relay delivery
 
-**Promise:** "If I schedule a post, it will publish exactly once (not zero times, not twice)."
+SmartFlowSocial reports a post as published once a configured relay confirms acceptance. It
+preserves the original event, publish attempt and acknowledgement time. A failure in analytics,
+retention or notification delivery cannot undo a confirmed publication.
 
-**What this means:**
-
-- Post will attempt to publish at scheduled time
-- If successful → published once
-- If failed → not published (can retry)
-- Idempotency prevents duplicate publishes
-
-**Edge cases:**
-
-- **Worker crash:** Job retries, but idempotency prevents duplicate publish
-- **Network blip:** Retries up to 5 times, but only one successful publish
-- **Race condition:** Idempotency keys prevent double-publish
-
-**What we cannot guarantee:**
-
-- 100% delivery (network issues may prevent publishing)
-- Immediate publishing (may be delayed by retries)
-
-**How we achieve it:**
-
-- Idempotency keys (`enqueueIdempotencyKey`) prevent duplicate job enqueueing
-- State machine prevents invalid transitions
-- Database constraints prevent duplicate publishes
+A worker interruption or lost network response can leave the delivery unconfirmed. Recovery checks
+the existing acceptance evidence before deciding what happened. When a retry is appropriate, it uses
+the same signed event identity. Relay delivery can be delayed, and a request whose response was lost
+may reach a relay more than once. Read the
+[publication integrity runbook](../operations/publication-integrity.md) for recovery details.
 
 ---
 

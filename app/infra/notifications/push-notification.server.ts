@@ -448,8 +448,7 @@ export async function sendPublishSuccessNotification(
 export async function sendPublishFailureNotification(
   userId: string,
   postId: string,
-  publishAttemptId: string,
-  errorMessage?: string
+  publishAttemptId: string
 ): Promise<void> {
   // Check user preferences
   const user = await prisma.user.findUnique({
@@ -470,8 +469,7 @@ export async function sendPublishFailureNotification(
 
   const payload: NotificationPayload = {
     title: "Publish failed",
-    body:
-      errorMessage ?? "Your post failed to publish. Please check and retry.",
+    body: "SmartFlowSocial could not publish this post. Open the post to check its status.",
     icon: DEFAULT_ICON,
     badge: DEFAULT_ICON,
     data: {

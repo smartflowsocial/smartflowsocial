@@ -57,6 +57,9 @@ describe("Core: Follow-up chain integrity", () => {
       ({ parentId, childId }) => {
         cy.request({
           method: "POST",
+          headers: {
+            Origin: Cypress.config("baseUrl") ?? "http://localhost:3000",
+          },
           url: "/dashboard/calendar",
           form: true,
           failOnStatusCode: false,
@@ -90,6 +93,9 @@ describe("Core: Follow-up chain integrity", () => {
       ({ parentId, childId }) => {
         cy.request({
           method: "POST",
+          headers: {
+            Origin: Cypress.config("baseUrl") ?? "http://localhost:3000",
+          },
           url: "/dashboard/calendar",
           form: true,
           failOnStatusCode: false,

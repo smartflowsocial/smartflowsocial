@@ -9,6 +9,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/) and this 
 
 ## [Unreleased]
 
+## [1.0.8]
+
+- Preserve confirmed relay delivery and its original timestamp when analytics retention is
+  unavailable.
+- Recover publication records without resending the signed event, and report unconfirmed delivery
+  separately from rejection.
+- Verify configured custody roles from the candidate container and monitor retention backlog
+  independently of publishing.
+
+## [1.0.7]
+
+- Remove automatic NIP-46 signer fallback and delete saved server-side pairing profiles. Existing
+  browser connections, manual pairing, and delivery of previously signed posts continue to work.
+- Stop older web and worker processes before applying the database migration. Protect older backups
+  and review previously saved pairings in the remote signer app for revocation.
+
 ## [1.0.1]
 
 - Document the stable Docker Compose install, including host and proxy requirements, migration and

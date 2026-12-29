@@ -587,11 +587,6 @@ export async function handleLongFormEditAction(
     formData = await request.formData();
   }
 
-  const sanitizedRelays = await resolveExecutionRelaysFromForm(
-    userId,
-    formData
-  );
-
   // Check for upload-image and restore-version first (handled separately)
   const _actionValue = formData.get("_action");
   const _action = _actionValue ? String(_actionValue) : "";
@@ -658,6 +653,10 @@ export async function handleLongFormEditAction(
   }
 
   if (_action === "publish") {
+    const sanitizedRelays = await resolveExecutionRelaysFromForm(
+      userId,
+      formData
+    );
     return handlePublish(
       postId,
       userId,

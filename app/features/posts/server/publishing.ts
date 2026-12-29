@@ -15,3 +15,8 @@ export type {
   RecyclePostInput,
   RecyclePostResult,
 } from "../publishing/index.server";
+
+export {
+  deliverPublication,
+  mayFailPublication,
+} from "../repositories/publication-delivery.server";

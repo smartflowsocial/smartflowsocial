@@ -15,6 +15,18 @@ vi.mock("~/infra/blastr/entitlement-sync.server", () => ({
   syncBlastrEntitlementBeforePublish: mockSyncBlastrBeforePublish,
 }));
 
+const { mockDeliver } = vi.hoisted(() => ({
+  mockDeliver: vi.fn<typeof PublicationDelivery.deliverPublication>(),
+}));
+vi.mock(
+  "~/features/posts/repositories/publication-delivery.server",
+  async (importOriginal) => ({
+    ...(await importOriginal<typeof PublicationDelivery>()),
+    deliverPublication: mockDeliver,
+    mayFailPublication: vi.fn(async () => true),
+  })
+);
+
 const mockPublish = vi.fn();
 vi.mock("~/infra/publishers/nostr-publisher.server", () => ({
   getNostrPublisher: vi.fn(() => ({
@@ -72,6 +84,7 @@ import {
 } from "../../utils/test-helpers";
 
 import { PublishNowUseCase } from "~/features/posts/publishing/index.server";
+import type * as PublicationDelivery from "~/features/posts/repositories/publication-delivery.server";
 import { getPostById } from "~/features/posts/server";
 import {
   recordPostPublished,
@@ -84,6 +97,10 @@ describe("PublishNowUseCase", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    mockDeliver.mockImplementation(async (input, send) => {
+      await send(vi.fn());
+      return input.attemptId;
+    });
     mockTransition.mockResolvedValue(undefined);
     mockPublish.mockResolvedValue({ results: [] });
     mockSyncBlastrBeforePublish.mockResolvedValue(undefined);
@@ -157,26 +174,14 @@ describe("PublishNowUseCase", () => {
           content: signedEvent.content,
         }),
         relays,
-        expect.any(String)
+        expect.any(String),
+        undefined,
+        expect.any(Function)
       );
-      expect(mockTransition).toHaveBeenCalledWith(
-        TEST_POST_ID,
-        TEST_USER_ID,
-        "PUBLISHED",
-        "Successfully published to Nostr",
-        expect.objectContaining({
-          // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment -- Jest expect matchers have complex types
-          additionalPostData: expect.objectContaining({
-            nostrEventId: signedEvent.id,
-            // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment -- Jest expect matchers have complex types
-            publishAttemptId: expect.any(String),
-            // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment -- Jest expect matchers have complex types
-            publishedAt: expect.any(Date),
-            publishingLockId: null,
-            publishingLockExpiresAt: null,
-          }),
-        })
-      );
+      const delivery = mockDeliver.mock.calls[0]?.[0];
+      expect(delivery?.postId).toBe(TEST_POST_ID);
+      expect(delivery?.userId).toBe(TEST_USER_ID);
+      expect(delivery?.event.id).toBe(signedEvent.id);
       expect(recordPostPublished).toHaveBeenCalledWith("IMAGE", "immediate");
       expect(recordPublishLatency).toHaveBeenCalled();
       expect(mockSendPublishSuccessNotification).toHaveBeenCalledWith(
@@ -314,7 +319,7 @@ describe("PublishNowUseCase", () => {
         TEST_POST_ID,
         TEST_USER_ID,
         "FAILED",
-        expect.stringContaining("Publish failed"),
+        expect.stringContaining("could not publish"),
         expect.objectContaining({
           // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment -- Jest expect matchers have complex types
           additionalPostData: expect.objectContaining({
@@ -331,7 +336,7 @@ describe("PublishNowUseCase", () => {
       expect(recordPublishLatency).toHaveBeenCalled();
     });
 
-    it("should treat lease miss as idempotent when post is already publishing", async () => {
+    it("reports an in-flight publish as pending on a lease miss", async () => {
       const mockPost = {
         id: TEST_POST_ID,
         userId: TEST_USER_ID,
@@ -349,7 +354,7 @@ describe("PublishNowUseCase", () => {
           signedEvent: createValidSignedEvent({ content: "test" }),
           relays: ["wss://relay1.com"],
         })
-      ).resolves.toBeUndefined();
+      ).rejects.toThrow("Delivery is unconfirmed");
 
       expect(mockTransition).toHaveBeenCalledWith(
         TEST_POST_ID,
@@ -399,7 +404,9 @@ describe("PublishNowUseCase", () => {
           content: signedEvent.content,
         }),
         ["wss://relay1.com"],
-        "custom-correlation-id"
+        "custom-correlation-id",
+        undefined,
+        expect.any(Function)
       );
     });
 
@@ -417,9 +424,11 @@ describe("PublishNowUseCase", () => {
       mockPublish.mockResolvedValue({
         results: [{ relay: "wss://relay1.com", ok: true }],
       });
-      mockTransition
-        .mockResolvedValueOnce(undefined) // PUBLISHING transition succeeds
-        .mockRejectedValueOnce(new Error("State transition failed")); // PUBLISHED transition fails
+      const { PublicationOutcomePendingError } =
+        await import("~/infra/publishers/publish-outcome");
+      mockDeliver.mockRejectedValueOnce(
+        new PublicationOutcomePendingError(true)
+      );
 
       await expect(
         useCase.execute({
@@ -428,7 +437,14 @@ describe("PublishNowUseCase", () => {
           signedEvent,
           relays: ["wss://relay1.com"],
         })
-      ).rejects.toThrow("State transition failed");
+      ).rejects.toMatchObject({ accepted: true });
+      expect(mockTransition).not.toHaveBeenCalledWith(
+        TEST_POST_ID,
+        TEST_USER_ID,
+        "FAILED",
+        expect.anything(),
+        expect.anything()
+      );
     });
   });
 });

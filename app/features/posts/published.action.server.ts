@@ -20,6 +20,7 @@ import {
   getPostsByIds,
 } from "~/features/posts/server";
 import { isPureRepostSourcePost } from "~/features/posts/utils/repost-chain-policy";
+import { withCSRFProtection } from "~/lib/csrf.server";
 import { logError } from "~/lib/error-logger.server";
 import { QUERY_SESSION_HEADER } from "~/lib/query/session-query-header";
 import { nowSeconds } from "~/lib/temporal";
@@ -590,7 +591,11 @@ async function handleLongformQuote(formData: FormData, userId: string) {
 /**
  * Main action handler for published posts
  */
-export async function publishedPostsAction({ request }: { request: Request }) {
+export const publishedPostsAction = withCSRFProtection(
+  handlePublishedPostsAction
+);
+
+async function handlePublishedPostsAction({ request }: { request: Request }) {
   const { userId, sessionId } = await requireSession(request);
   const formData = await request.formData();
   const _action = formData.get("_action");

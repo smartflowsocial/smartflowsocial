@@ -195,8 +195,8 @@ function waitForOk(
           error instanceof RelaySocketError
             ? error
             : new RelaySocketError(
-                error.message || "relay connection failed",
-                "connection_failed"
+                "relay connection lost before acknowledgment",
+                "closed"
               )
         )
       );

@@ -32,6 +32,7 @@ import { getEffectiveBroadcastPlanLimits } from "~/features/payments/entitlement
 import { getSubscriptionData } from "~/features/payments/subscriptions.server";
 import { getUserById } from "~/features/user";
 import { appUrlFromRequest } from "~/lib/app-url";
+import { withCSRFProtection } from "~/lib/csrf.server";
 import { dateLikeToIsoString } from "~/lib/date";
 import { streamLoaderData } from "~/lib/remix/stream-loader-data.server";
 
@@ -321,7 +322,9 @@ async function handleBroadcastResolveIntent(userId: string, form: FormData) {
   );
 }
 
-export async function action({ request }: ActionFunctionArgs) {
+export const action = withCSRFProtection(handleAction);
+
+async function handleAction({ request }: ActionFunctionArgs) {
   const userId = await requireUserId(request);
   await requireAnySubscription(userId);
 

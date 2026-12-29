@@ -3,15 +3,12 @@
  */
 
 import {
-  creatorHistoryCustodyEnabled,
-  protectCreatorHistorySources,
-} from "~/features/analytics/data/checkpoint-custody.server";
+  createOutboxEventInTransaction,
+  POST_RETENTION_JOB,
+} from "~/infra/outbox/outbox.server";
 import { prisma } from "~/lib/prisma.server";
 
-import {
-  postReferenceCustodyEnabled,
-  protectScheduledPostSources,
-} from "./post-reference-custody.server";
+import { queuePostReferenceCustody } from "./post-reference-custody.server";
 
 export type Tx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
 
@@ -27,38 +24,59 @@ export async function findPostCurrentState(postId: string, userId: string) {
   return post?.currentState ?? null;
 }
 
+export function creatorPublicationRetentionConfigured(): boolean {
+  return Boolean(
+    process.env["NOSTRMASH_CREATOR_CUSTODY_DATABASE_URL"] ||
+    process.env["NOSTRMASH_CREATOR_CUSTODY_GENERATION"] ||
+    process.env["NOSTRMASH_CREATOR_CUSTODY_DIGEST"]
+  );
+}
+
 export async function updatePostInTx(
   tx: Tx,
   postId: string,
   userId: string,
-  data: Parameters<typeof prisma.post.update>[0]["data"]
+  data: Parameters<typeof prisma.post.update>[0]["data"],
+  expected?: {
+    currentState?: string;
+    publishAttemptId?: string;
+    publishingLockId?: string | null;
+  }
 ) {
   const updated = await tx.post.update({
-    where: { id: postId, userId },
+    where: { id: postId, userId, ...expected },
     data,
   });
-  if (
-    postReferenceCustodyEnabled() &&
-    (updated.currentState === "SCHEDULED" ||
-      updated.currentState === "PUBLISHING" ||
-      updated.currentState === "PUBLISHED")
-  ) {
-    await protectScheduledPostSources(tx, updated, true);
-  }
+  if (updated.currentState !== "PUBLISHING")
+    await queuePostReferenceCustody(tx, updated);
   if (
     updated.currentState === "PUBLISHED" &&
     updated.nostrEventId &&
-    creatorHistoryCustodyEnabled()
+    creatorPublicationRetentionConfigured()
   ) {
-    // The trigger has already applied the history reset and publication rules.
-    // Only its actual kind-1 receipt establishes this creator obligation.
     const publication = await tx.analyticsQueuePublication.findUnique({
       where: { userId_eventId: { userId, eventId: updated.nostrEventId } },
       select: { eventId: true, kind: true },
     });
     if (publication?.kind === 1) {
-      await protectCreatorHistorySources(tx, [publication.eventId]);
+      await tx.outboxEvent.createMany({
+        skipDuplicates: true,
+        data: {
+          eventType: POST_RETENTION_JOB,
+          aggregateId: postId,
+          aggregateType: "Post",
+          payload: { userId, scope: "creator", eventId: publication.eventId },
+          idempotencyKey:
+            "creator-retention:" + userId + ":" + publication.eventId,
+        },
+      });
     }
+  }
+  if (data.currentState === "PUBLISHED" && updated.publishedAt) {
+    await createOutboxEventInTransaction(tx, "POST_PUBLISHED", postId, "Post", {
+      postId,
+      userId,
+    });
   }
   return updated;
 }

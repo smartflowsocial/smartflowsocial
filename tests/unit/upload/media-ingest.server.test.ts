@@ -1,3 +1,5 @@
+import type * as nodeCrypto from "node:crypto";
+
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 interface PolicyInput {
@@ -30,10 +32,7 @@ interface IntentRow {
   userId: string;
   provider: string;
   expiresAt: Date;
-}
-
-interface MediaResult {
-  id: string;
+  fileCount?: number;
 }
 
 interface AssetRow {
@@ -113,6 +112,18 @@ const policyApi = vi.hoisted(() => ({
 }));
 
 const mediaData = vi.hoisted(() => ({
+  findMediaByUserAndUrl: vi.fn(
+    async (
+      _userId: string,
+      _url: string
+    ): Promise<{
+      id: string;
+      provider: string;
+      sha256: string | null;
+      mimeType: string;
+      size: number;
+    } | null> => null
+  ),
   createMediaAsset: vi.fn(async (_data: AssetCreate): Promise<AssetRow> => ({
     id: "asset-new",
   })),
@@ -148,20 +159,10 @@ const processing = vi.hoisted(() => ({
   enqueueMediaProcessing: vi.fn((_assetId: string) => undefined),
 }));
 
-const mediaApi = vi.hoisted(() => ({
-  createMediaIfMissing: vi.fn(
-    async (_data: {
-      userId: string;
-      url: string;
-      sha256: string | null;
-      size: number;
-      mimeType: string;
-      provider: string;
-    }): Promise<MediaResult> => ({ id: "media-1" })
-  ),
+vi.mock("node:crypto", async (original) => ({
+  ...(await original<typeof nodeCrypto>()),
+  randomUUID: () => ids.next(),
 }));
-
-vi.mock("node:crypto", () => ({ randomUUID: () => ids.next() }));
 vi.mock("~/features/user", () => ({
   loadUploadProviderSettings: settingsApi.loadUploadProviderSettings,
 }));
@@ -174,7 +175,6 @@ vi.mock(
   () => intentData
 );
 vi.mock("~/features/upload/services/media-processing.server", () => processing);
-vi.mock("~/features/upload/services/media.server", () => mediaApi);
 
 import {
   commitMediaIngest,
@@ -224,8 +224,6 @@ describe("media ingest", () => {
     intentData.findMediaUploadIntentByIntentId.mockReset();
     intentData.findMediaUploadIntentByIntentId.mockResolvedValue(null);
     processing.enqueueMediaProcessing.mockClear();
-    mediaApi.createMediaIfMissing.mockReset();
-    mediaApi.createMediaIfMissing.mockResolvedValue({ id: "media-1" });
   });
 
   afterEach(() => {
@@ -396,7 +394,8 @@ describe("media ingest", () => {
     intentData.findMediaUploadIntentByIntentId.mockResolvedValueOnce({
       userId: "user-1",
       provider: "S3",
-      expiresAt: NOW,
+      expiresAt: EXPIRES,
+      fileCount: 1,
     });
     await expect(
       commitMediaIngest(
@@ -407,153 +406,101 @@ describe("media ingest", () => {
     ).rejects.toThrow("MEDIA_PROVIDER_MISMATCH");
   });
 
-  it("accepts an unexpired intent and commits new and existing assets", async () => {
-    intentData.findMediaUploadIntentByIntentId.mockResolvedValueOnce({
-      userId: "user-1",
-      provider: "S3",
-      expiresAt: NOW,
+  const hash = "a".repeat(64);
+  const remote = `https://blossom.primal.net/${hash}.png`;
+  const intent = {
+    userId: "user-1",
+    provider: "BLOSSOM_PRIMAL",
+    expiresAt: EXPIRES,
+    fileCount: 2,
+  };
+
+  it("uses the registered object's metadata and reuses an existing asset", async () => {
+    settingsApi.loadUploadProviderSettings.mockResolvedValueOnce(
+      settings(intent.provider)
+    );
+    intentData.findMediaUploadIntentByIntentId.mockResolvedValueOnce(intent);
+    mediaData.findMediaByUserAndUrl.mockResolvedValueOnce({
+      id: "media-existing",
+      provider: intent.provider,
+      sha256: hash,
+      mimeType: "image/png",
+      size: 120,
     });
     mediaData.findMediaAssetByUserAndSha256.mockResolvedValueOnce({
       id: "asset-existing",
     });
-    mediaData.findMediaVariantByAssetKindProviderUrl.mockResolvedValueOnce({
-      id: "variant-existing",
-    });
-    mediaApi.createMediaIfMissing
-      .mockResolvedValueOnce({ id: "media-a" })
-      .mockResolvedValueOnce({ id: "media-b" });
 
     const result = await commitMediaIngest(
       "user-1",
       [
-        commitItem({ fileName: "a.png", sha256: "abc", url: "https://cdn/a" }),
         commitItem({
-          fileName: "b.png",
-          sha256: undefined,
-          url: "https://cdn/b",
-          provider: "S3",
+          provider: "BLOSSOM_PRIMAL",
+          url: remote,
+          sha256: hash,
+          size: 5,
+          mimeType: "video/webm",
         }),
       ],
-      { intentId: "intent-1" }
+      { intentId: "owned" }
     );
 
-    expect(result).toEqual({
-      committed: [
-        {
-          mediaId: "media-a",
-          assetId: "asset-existing",
-          status: "processing",
-          fileName: "a.png",
-          url: "https://cdn/a",
-        },
-        {
-          mediaId: "media-b",
-          assetId: "asset-new",
-          status: "processing",
-          fileName: "b.png",
-          url: "https://cdn/b",
-        },
-      ],
+    expect(result.committed[0]).toMatchObject({
+      mediaId: "media-existing",
+      assetId: "asset-existing",
+      url: remote,
     });
-    expect(mediaData.findMediaAssetByUserAndSha256).toHaveBeenCalledTimes(1);
-    expect(mediaData.findMediaAssetByUserAndSha256).toHaveBeenCalledWith(
+    expect(mediaData.findMediaByUserAndUrl).toHaveBeenCalledWith(
       "user-1",
-      "abc"
+      remote
     );
-    expect(mediaData.createMediaAsset).toHaveBeenCalledTimes(1);
-    expect(mediaData.createMediaAsset).toHaveBeenCalledWith({
-      userId: "user-1",
-      status: "uploaded",
-      sourceMimeType: "image/png",
-      sourceBytes: 100,
-      sha256: null,
-      sourceProvider: "S3",
-    });
-    expect(mediaData.createMediaVariant).toHaveBeenCalledTimes(1);
-    expect(mediaData.createMediaVariant).toHaveBeenCalledWith({
-      assetId: "asset-new",
-      variantKind: "original",
-      mimeType: "image/png",
-      bytes: 100,
-      url: "https://cdn/b",
-      provider: "S3",
-      isPrimary: true,
-      status: "pending",
-    });
-    expect(
-      mediaData.findMediaVariantByAssetKindProviderUrl
-    ).toHaveBeenNthCalledWith(
-      1,
-      "asset-existing",
-      "original",
-      "S3",
-      "https://cdn/a"
+    expect(mediaData.createMediaAsset).not.toHaveBeenCalled();
+    expect(mediaData.createMediaVariant).toHaveBeenCalledWith(
+      expect.objectContaining({
+        mimeType: "image/png",
+        bytes: 120,
+        url: remote,
+      })
     );
-    expect(mediaData.updateMediaAssetStatus).toHaveBeenNthCalledWith(
-      1,
-      "asset-existing",
-      { status: "processing" }
-    );
-    expect(mediaData.updateMediaAssetStatus).toHaveBeenNthCalledWith(
-      2,
-      "asset-new",
-      { status: "processing" }
-    );
-    expect(processing.enqueueMediaProcessing).toHaveBeenNthCalledWith(
-      1,
+    expect(processing.enqueueMediaProcessing).toHaveBeenCalledWith(
       "asset-existing"
     );
-    expect(processing.enqueueMediaProcessing).toHaveBeenNthCalledWith(
-      2,
-      "asset-new"
-    );
-    expect(mediaApi.createMediaIfMissing).toHaveBeenNthCalledWith(2, {
-      userId: "user-1",
-      url: "https://cdn/b",
-      sha256: null,
-      size: 100,
-      mimeType: "image/png",
-      provider: "S3",
-    });
   });
 
-  it("creates a variant when the asset is new and skips intent checks without an id", async () => {
-    mediaData.findMediaAssetByUserAndSha256.mockResolvedValueOnce(null);
-    const result = await commitMediaIngest("user-1", [
-      commitItem({ sha256: "fresh", provider: "BLOSSOM_BLOSSTR" }),
-    ]);
-    expect(intentData.findMediaUploadIntentByIntentId).not.toHaveBeenCalled();
-    expect(result.committed[0]?.assetId).toBe("asset-new");
-    expect(mediaData.createMediaAsset).toHaveBeenCalledWith({
-      userId: "user-1",
-      status: "uploaded",
-      sourceMimeType: "image/png",
-      sourceBytes: 100,
-      sha256: "fresh",
-      sourceProvider: "BLOSSOM_BLOSSTR",
-    });
-    expect(mediaData.createMediaVariant).toHaveBeenCalledTimes(1);
-
-    intentData.findMediaUploadIntentByIntentId.mockResolvedValueOnce({
-      userId: "user-1",
-      provider: "S3",
-      expiresAt: EXPIRES,
-    });
+  it.each([
+    "data:image/png;base64,",
+    "http://blossom.primal.net/",
+    "https://blossom.primal.net.example.invalid/",
+    "https://blossom.primal.net/other.png?target=https://elsewhere.invalid/",
+  ])("rejects unapproved destinations before persistence", async (url) => {
+    settingsApi.loadUploadProviderSettings.mockResolvedValueOnce(
+      settings(intent.provider)
+    );
+    intentData.findMediaUploadIntentByIntentId.mockResolvedValueOnce(intent);
     await expect(
-      commitMediaIngest("user-1", [], { intentId: "empty" })
-    ).resolves.toEqual({ committed: [] });
+      commitMediaIngest(
+        "user-1",
+        [commitItem({ provider: "BLOSSOM_PRIMAL", url, sha256: hash })],
+        { intentId: "owned" }
+      )
+    ).rejects.toThrow("Invalid media destination");
+    expect(mediaData.findMediaByUserAndUrl).not.toHaveBeenCalled();
+    expect(mediaData.createMediaAsset).not.toHaveBeenCalled();
   });
 
-  it("propagates commit dependency failures", async () => {
-    mediaApi.createMediaIfMissing.mockRejectedValueOnce(
-      new Error("media down")
+  it("rejects a provider URL without a media row scoped to this account", async () => {
+    settingsApi.loadUploadProviderSettings.mockResolvedValueOnce(
+      settings(intent.provider)
     );
-    await expect(commitMediaIngest("user-1", [commitItem()])).rejects.toThrow(
-      "media down"
-    );
-    mediaApi.createMediaIfMissing.mockRejectedValueOnce("media string");
-    await expect(commitMediaIngest("user-1", [commitItem()])).rejects.toBe(
-      "media string"
-    );
+    intentData.findMediaUploadIntentByIntentId.mockResolvedValueOnce(intent);
+    await expect(
+      commitMediaIngest(
+        "user-1",
+        [commitItem({ provider: "BLOSSOM_PRIMAL", url: remote, sha256: hash })],
+        { intentId: "owned" }
+      )
+    ).rejects.toThrow("No matching verified media upload");
+    expect(mediaData.createMediaAsset).not.toHaveBeenCalled();
+    expect(processing.enqueueMediaProcessing).not.toHaveBeenCalled();
   });
 });

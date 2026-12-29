@@ -8,6 +8,7 @@ import { getUserByNpub } from "~/features/user";
 import { env } from "~/lib/env.server";
 import { jsonResponse } from "~/lib/http/json-response";
 import { nostrAdapter } from "~/lib/nostr-adapter.server";
+import { secretsMatch } from "~/lib/secret-match.server";
 import { buildSeoMeta, siteOriginFromMatches } from "~/lib/seo";
 
 const BLOSSOM_INTERNAL_SECRET = env.BLOSSOM_INTERNAL_SECRET?.trim() ?? "";
@@ -20,7 +21,7 @@ export const meta: MetaFunction = ({ matches }) =>
 
 function authorizeInternalRequest(request: Request): boolean {
   const provided = request.headers.get("x-internal-secret") ?? "";
-  return BLOSSOM_INTERNAL_SECRET !== "" && BLOSSOM_INTERNAL_SECRET === provided;
+  return secretsMatch(provided, BLOSSOM_INTERNAL_SECRET);
 }
 
 export async function loader({ request, url }: LoaderFunctionArgs) {

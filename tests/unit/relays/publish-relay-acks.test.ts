@@ -28,23 +28,21 @@ interface CreateManyArg {
   }>;
 }
 
-interface UpsertArg {
-  where: {
-    publishAttemptId_relayUrl: { publishAttemptId: string; relayUrl: string };
-  };
-  create: Record<string, unknown>;
-  update: { status: PublishRelayAckStatus; receivedAt: Date | null };
-}
-
 const mockPrisma = {
   publishRelayAck: {
     createMany: vi.fn<(arg: CreateManyArg) => Promise<{ count: number }>>(),
-    upsert: vi.fn<(arg: UpsertArg) => Promise<unknown>>(),
+    updateMany: vi.fn(),
     findMany: vi.fn(),
   },
 };
 
-vi.mock("~/lib/prisma.server", () => ({ prisma: mockPrisma }));
+vi.mock("~/lib/prisma.server", () => ({
+  prisma: {
+    ...mockPrisma,
+    $transaction: (run: (tx: typeof mockPrisma) => Promise<unknown>) =>
+      run(mockPrisma),
+  },
+}));
 
 describe("publish-relay-acks repository", () => {
   beforeEach(() => {
@@ -94,7 +92,7 @@ describe("publish-relay-acks repository", () => {
     expect(mockPrisma.publishRelayAck.createMany).not.toHaveBeenCalled();
   });
 
-  it("persistPublishRelayAcks upserts each result so PENDING rows upgrade to final status without losing untouched rows", async () => {
+  it("upgrades pending outcomes while preserving accepted and unobserved relay rows", async () => {
     const { persistPublishRelayAcks } =
       await import("~/features/relays/repositories/publish-relay-acks.server");
 
@@ -109,44 +107,28 @@ describe("publish-relay-acks repository", () => {
       ],
     });
 
-    expect(mockPrisma.publishRelayAck.upsert).toHaveBeenCalledTimes(3);
-    const upserts: UpsertArg[] =
-      mockPrisma.publishRelayAck.upsert.mock.calls.map((c) => c[0]);
-
-    const accepted = upserts.find(
-      (u) =>
-        u.where.publishAttemptId_relayUrl.relayUrl === "wss://relay.damus.io"
-    );
-    if (!accepted) throw new Error("expected damus upsert");
-    expect(accepted.update.status).toBe("ACCEPTED");
-    expect(accepted.update.receivedAt).toBeInstanceOf(Date);
-
-    const timeout = upserts.find(
-      (u) =>
-        u.where.publishAttemptId_relayUrl.relayUrl === "wss://relay.primal.net"
-    );
-    if (!timeout) throw new Error("expected primal upsert");
-    expect(timeout.update.status).toBe("TIMEOUT");
-    expect(timeout.update.receivedAt).toBeNull();
-
-    const failed = upserts.find(
-      (u) => u.where.publishAttemptId_relayUrl.relayUrl === "wss://nos.lol"
-    );
-    if (!failed) throw new Error("expected nos.lol upsert");
-    expect(failed.update.status).toBe("FAILED");
-    expect(failed.update.receivedAt).toBeNull();
-
-    // Critically: a relay that was preregistered as PENDING but for which
-    // the publisher returned NO result must NOT be touched here, so that
-    // it stays visible in PublishResultModal as PENDING (true gap, not
-    // hidden subset).
-    expect(
-      upserts.some(
-        (u) =>
-          u.where.publishAttemptId_relayUrl.relayUrl ===
-          "wss://uncalled.example"
-      )
-    ).toBe(false);
+    expect(mockPrisma.publishRelayAck.updateMany).toHaveBeenCalledTimes(3);
+    const received =
+      mockPrisma.publishRelayAck.createMany.mock.calls[0]?.[0].data[0]
+        ?.receivedAt;
+    expect(received).toBeInstanceOf(Date);
+    const expected: Array<[string, PublishRelayAckStatus, Date | null]> = [
+      ["wss://relay.damus.io", "ACCEPTED", received ?? null],
+      ["wss://relay.primal.net", "TIMEOUT", null],
+      ["wss://nos.lol", "FAILED", null],
+    ];
+    for (const [relayUrl, status, receivedAt] of expected) {
+      expect(mockPrisma.publishRelayAck.updateMany).toHaveBeenCalledWith({
+        where: {
+          userId: "user-1",
+          publishAttemptId: "attempt-1",
+          eventId: "event-1",
+          relayUrl,
+          status: { not: "ACCEPTED" },
+        },
+        data: { status, receivedAt },
+      });
+    }
   });
 
   it("persistPublishRelayAcks is a no-op when the publisher returned an empty result list", async () => {
@@ -160,6 +142,6 @@ describe("publish-relay-acks repository", () => {
       results: [],
     });
 
-    expect(mockPrisma.publishRelayAck.upsert).not.toHaveBeenCalled();
+    expect(mockPrisma.publishRelayAck.updateMany).not.toHaveBeenCalled();
   });
 });

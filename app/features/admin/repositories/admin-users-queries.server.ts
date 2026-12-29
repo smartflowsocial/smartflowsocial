@@ -5,7 +5,6 @@
 import type { Prisma } from "@prisma/client";
 import { SubscriptionStatus } from "@prisma/client";
 
-import { isPrimarySignerProfile } from "~/features/auth/signer/primary-signer-profile";
 import { convertHexToNpub } from "~/lib/nostr-conversion";
 import { prisma } from "~/lib/prisma.server";
 
@@ -37,7 +36,6 @@ export interface AdminUserRow {
   segment: AdminUserSegment;
   /** Rolling ~30d product session rows touching this user. */
   sessionsIn30d: number;
-  signerModality: "nip46" | "other";
   reconnectFailures30d: number;
 }
 
@@ -393,7 +391,6 @@ export async function getAdminUsersPageData(options: {
       updatedAt: true,
       engagementLastCheckedAt: true,
       nwcLastUsed: true,
-      primarySignerProfile: true,
       Subscription: {
         select: { status: true, plan: true, startDate: true, createdAt: true },
       },
@@ -524,9 +521,6 @@ export async function getAdminUsersPageData(options: {
       recent7dPublishes,
       segment,
       sessionsIn30d: sessionsByUser.get(u.id) ?? 0,
-      signerModality: isPrimarySignerProfile(u.primarySignerProfile)
-        ? "nip46"
-        : "other",
       reconnectFailures30d: reconnectFailByUser.get(u.id) ?? 0,
     };
   });

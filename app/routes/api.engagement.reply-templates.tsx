@@ -6,6 +6,7 @@ import {
   deleteReplyTemplate,
   listReplyTemplates,
 } from "~/features/engagement/engagement-reply-templates.server";
+import { withCSRFProtection } from "~/lib/csrf.server";
 import { jsonResponse } from "~/lib/http/json-response";
 
 export async function loader({ request }: LoaderFunctionArgs) {
@@ -25,7 +26,9 @@ function parseJsonBody(value: unknown): Record<string, unknown> | null {
   return value as Record<string, unknown>;
 }
 
-export async function action({ request }: ActionFunctionArgs) {
+export const action = withCSRFProtection(handleAction);
+
+async function handleAction({ request }: ActionFunctionArgs) {
   if (request.method !== "POST") {
     return jsonResponse(
       { success: false, error: "Method not allowed" },

@@ -29,8 +29,6 @@ import { ConnectionStatusBadge } from "./ConnectionStatusBadge";
 interface SessionCardProps {
   connection: RemoteSignerConnection;
   isActive: boolean;
-  /** Matches server-stored primary fallback signer profile (same pubkey). */
-  isPrimaryFallback?: boolean;
   onReconnect: (connectionId: string) => void;
   onSetActive: (connectionId: string) => void;
   onViewDetails: (connectionId: string) => void;
@@ -40,7 +38,6 @@ interface SessionCardProps {
 export function SessionCard({
   connection,
   isActive,
-  isPrimaryFallback = false,
   onReconnect,
   onSetActive,
   onViewDetails,
@@ -89,11 +86,6 @@ export function SessionCard({
             <div className="flex flex-wrap items-center gap-2">
               <CardTitle className="text-base">{connection.label}</CardTitle>
               {isActive ? <Badge variant="brand">Active signer</Badge> : null}
-              {isPrimaryFallback ? (
-                <Badge variant="secondary" className="text-xs">
-                  Primary fallback signer
-                </Badge>
-              ) : null}
             </div>
             <CardDescription className="mt-1">
               {connection.metadata.signerAppName ?? "Unknown signer"}

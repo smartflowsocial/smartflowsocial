@@ -592,22 +592,6 @@ Get the current user's upload provider setting.
 
 ---
 
-#### GET `/api/primary-signer-profile`
-
-Get the current user's preferred NIP-46 signer profile (non-secret metadata only).
-
-**Response:**
-
-```json
-{
-  "primarySignerProfile": { ... } | null
-}
-```
-
-**Note:** Used for account-level preferred remote signer display/settings.
-
----
-
 #### POST `/api/signer-reconnect`
 
 Record NIP-46 signer reconnect outcome telemetry.

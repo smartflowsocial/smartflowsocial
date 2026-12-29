@@ -495,7 +495,7 @@ describe("redis rate limiters", () => {
     );
   });
 
-  it("allows post creation when tests or redis bypass the limiter", async () => {
+  it("keeps test overrides but refuses post creation when the limiter is unavailable", async () => {
     envState.NODE_ENV = "test";
     const tested = await checkUserPostCreationLimit("user-1", 3, 15, 9);
     expect(tested.allowed).toBe(true);
@@ -515,11 +515,9 @@ describe("redis rate limiters", () => {
     envState.DISABLE_RATE_LIMIT = undefined;
     redisState.status = "wait";
     const bypass = await checkUserPostCreationLimit("user-1", 4, 10, 12);
-    expect(bypass.allowed).toBe(true);
-    expect(bypass.remaining).toBe(12);
-    expect(logs.logWarning).toHaveBeenCalledWith(
-      "Redis not available for post creation rate limiting, allowing request"
-    );
+    expect(bypass.allowed).toBe(false);
+    expect(bypass.remaining).toBe(0);
+    expect(bypass.error).toContain("temporarily unavailable");
     expect(limiters.created).toHaveLength(0);
   });
 
@@ -596,8 +594,8 @@ describe("redis rate limiters", () => {
 
     created.consume.mockRejectedValueOnce(new Error("post down"));
     const failOpen = await checkUserPostCreationLimit("user-1", 2, 10, 3);
-    expect(failOpen.allowed).toBe(true);
-    expect(failOpen.remaining).toBe(3);
+    expect(failOpen.allowed).toBe(false);
+    expect(failOpen.remaining).toBe(0);
     expect((logs.logError.mock.calls[0]?.[0] as Error).message).toBe(
       "post down"
     );
@@ -611,7 +609,7 @@ describe("redis rate limiters", () => {
 
     created.consume.mockRejectedValueOnce("post string");
     const failString = await checkUserPostCreationLimit("user-1", 2, 10, 3);
-    expect(failString.allowed).toBe(true);
+    expect(failString.allowed).toBe(false);
     expect((logs.logError.mock.calls[1]?.[0] as Error).message).toBe(
       "post string"
     );
@@ -640,12 +638,13 @@ describe("redis rate limiters", () => {
 
     envState.NODE_ENV = "production";
     redisState.status = "wait";
-    await expect(checkProductFeedbackRateLimit("user-1")).resolves.toEqual({
-      allowed: true,
+    await expect(
+      checkProductFeedbackRateLimit("user-1")
+    ).resolves.toMatchObject({
+      allowed: false,
+      error:
+        "Feedback submission is temporarily unavailable. Please try again.",
     });
-    expect(logs.logWarning).toHaveBeenCalledWith(
-      "Redis not available for product feedback rate limit, allowing request"
-    );
 
     redisState.status = "ready";
     const pending = checkProductFeedbackRateLimit("user-1");
@@ -668,16 +667,20 @@ describe("redis rate limiters", () => {
     );
 
     created.consume.mockRejectedValueOnce(new Error("feedback down"));
-    await expect(checkProductFeedbackRateLimit("user-1")).resolves.toEqual({
-      allowed: true,
+    await expect(
+      checkProductFeedbackRateLimit("user-1")
+    ).resolves.toMatchObject({
+      allowed: false,
     });
     expect((logs.logError.mock.calls[0]?.[0] as Error).message).toBe(
       "feedback down"
     );
 
     created.consume.mockRejectedValueOnce("feedback string");
-    await expect(checkProductFeedbackRateLimit("user-1")).resolves.toEqual({
-      allowed: true,
+    await expect(
+      checkProductFeedbackRateLimit("user-1")
+    ).resolves.toMatchObject({
+      allowed: false,
     });
     expect((logs.logError.mock.calls[1]?.[0] as Error).message).toBe(
       "feedback string"

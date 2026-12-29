@@ -3,19 +3,14 @@ import { Search, Plus, X, KeyRound } from "lucide-react";
 import { Button } from "~/components/ui/button";
 import { EmptyState } from "~/components/ui/empty-state";
 import { Input } from "~/components/ui/input";
-import type {
-  PrimarySignerProfile,
-  RemoteSignerConnection,
-} from "~/features/auth/signer";
+import type { RemoteSignerConnection } from "~/features/auth/signer";
 import { BRAND_NAME } from "~/lib/brand";
-import { convertToHex } from "~/lib/nostr-conversion";
 
 import { SessionCard } from "./SessionCard";
 
 interface RemoteSignerConnectionListProps {
   connections: RemoteSignerConnection[];
   activeConnection: RemoteSignerConnection | null;
-  primarySignerProfile: PrimarySignerProfile | null;
   searchQuery: string;
   onSearchChange: (value: string) => void;
   onReconnect: (connectionId: string) => void;
@@ -32,7 +27,6 @@ const SHOW_SEARCH_MIN_CONNECTIONS = 4;
 export function RemoteSignerConnectionList({
   connections,
   activeConnection,
-  primarySignerProfile,
   searchQuery,
   onSearchChange,
   onReconnect,
@@ -130,10 +124,6 @@ export function RemoteSignerConnectionList({
               key={connection.id}
               connection={connection}
               isActive={activeConnection?.id === connection.id}
-              isPrimaryFallback={primarySignerProfileMatchesConnection(
-                primarySignerProfile,
-                connection
-              )}
               onReconnect={onReconnect}
               onSetActive={onSetActive}
               onViewDetails={onViewDetails}
@@ -144,20 +134,4 @@ export function RemoteSignerConnectionList({
       )}
     </div>
   );
-}
-
-function primarySignerProfileMatchesConnection(
-  profile: PrimarySignerProfile | null,
-  connection: RemoteSignerConnection
-): boolean {
-  if (!profile?.expectedPubkey || !connection.metadata.pubkey) {
-    return false;
-  }
-  const a =
-    convertToHex(profile.expectedPubkey) ??
-    profile.expectedPubkey.toLowerCase();
-  const b =
-    convertToHex(connection.metadata.pubkey) ??
-    connection.metadata.pubkey.toLowerCase();
-  return a.toLowerCase() === b.toLowerCase();
 }

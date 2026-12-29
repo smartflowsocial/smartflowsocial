@@ -36,7 +36,7 @@ describe.skipIf(!TEST_DATABASE_URL || SHOULD_SKIP_DB_TESTS)(
     beforeEach(async () => {
       vi.clearAllMocks();
       mockPublish.mockResolvedValue({
-        results: [{ ok: true, relayUrl: "wss://relay.example.com" }],
+        results: [{ ok: true, relay: "wss://relay.example.com" }],
       });
 
       // Create a test user - use upsert to handle duplicates
@@ -132,7 +132,9 @@ describe.skipIf(!TEST_DATABASE_URL || SHOULD_SKIP_DB_TESTS)(
           content: signedEvent.content,
         }),
         ["wss://relay.example.com"],
-        expect.any(String)
+        expect.any(String),
+        undefined,
+        expect.any(Function)
       );
     });
 

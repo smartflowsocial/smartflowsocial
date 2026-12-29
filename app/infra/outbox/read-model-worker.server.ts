@@ -146,7 +146,7 @@ async function updateScheduledPostRead(postId: string): Promise<void> {
 /**
  * Move post from scheduled to published read model
  */
-async function movePostToPublishedRead(postId: string): Promise<void> {
+export async function movePostToPublishedRead(postId: string): Promise<void> {
   const post = await prisma.post.findUnique({
     where: { id: postId },
     include: {

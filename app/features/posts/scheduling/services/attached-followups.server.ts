@@ -1,7 +1,7 @@
 /* eslint-disable-next-line no-restricted-imports -- Scheduling service needs Prisma primitives for JSON null updates. */
 import { Prisma } from "@prisma/client";
 
-import { protectPostReferences } from "~/features/posts/repositories/post-reference-custody.server";
+import { queuePostReferenceCustody } from "~/features/posts/repositories/post-reference-custody.server";
 import { cancelPostJob } from "~/infra/queue/queue-operations.server";
 /* eslint-disable-next-line no-restricted-imports -- Scheduling service performs transactionally consistent follow-up cascades. */
 import { prisma } from "~/lib/prisma.server";
@@ -87,18 +87,16 @@ export async function discardScheduledPost(input: {
   reason: string;
   cancelJob?: boolean;
 }): Promise<boolean> {
-  const post = await prisma.post.findFirst({
-    where: { id: input.postId, userId: input.userId },
-    select: { currentState: true },
-  });
-  if (post?.currentState !== "SCHEDULED") {
-    return false;
-  }
-
-  await prisma.$transaction(async (tx) => {
-    await tx.post.update({
-      where: { id: input.postId, userId: input.userId },
+  const discarded = await prisma.$transaction(async (tx) => {
+    const changed = await tx.post.updateMany({
+      where: {
+        id: input.postId,
+        userId: input.userId,
+        currentState: "SCHEDULED",
+        publishingLockId: null,
+      },
       data: {
+        currentState: "CANCELLED",
         scheduledAtUtc: null,
         signingState: "invalidated",
         signedEvent: Prisma.DbNull,
@@ -106,19 +104,18 @@ export async function discardScheduledPost(input: {
         signedChildEventId: null,
       },
     });
+    if (changed.count !== 1) return false;
     await tx.postStateTransition.create({
       data: {
         postId: input.postId,
-        fromState: post.currentState,
+        fromState: "SCHEDULED",
         toState: "CANCELLED",
         reason: input.reason,
       },
     });
-    await tx.post.update({
-      where: { id: input.postId, userId: input.userId },
-      data: { currentState: "CANCELLED" },
-    });
+    return true;
   });
+  if (!discarded) return false;
 
   if (input.cancelJob ?? true) {
     await cancelPostJob(input.postId);
@@ -242,23 +239,12 @@ export async function resyncAttachedChildrenAfterParentMutation(input: {
   if (directChildren.length === 0) return [];
 
   await prisma.$transaction(async (tx) => {
-    if (
-      directChildren.some(
-        (child) =>
-          child.currentState !== "CANCELLED" ||
-          child.signedEvent ||
-          child.publishedAt ||
-          child.nostrEventId
-      )
-    ) {
-      await protectPostReferences(tx, input.parentPredictedEventId);
-    }
     for (const child of directChildren) {
       const hasSignedPayload =
         child.signedEvent != null &&
         typeof child.signedEvent === "object" &&
         !Array.isArray(child.signedEvent);
-      await tx.post.update({
+      const updated = await tx.post.update({
         where: { id: child.id, userId: input.userId },
         data: {
           expectedParentEventId: input.parentPredictedEventId,
@@ -268,6 +254,7 @@ export async function resyncAttachedChildrenAfterParentMutation(input: {
               : "invalidated",
         },
       });
+      await queuePostReferenceCustody(tx, updated);
     }
   });
 

@@ -14,6 +14,7 @@ import { schedulePostInTx } from "../../../app/features/posts/repositories/sched
 const query = vi.hoisted(() => vi.fn());
 vi.mock("pg", () => ({
   Pool: class {
+    on = vi.fn();
     query = query;
   },
 }));
@@ -160,20 +161,23 @@ it("reconciles only its own receipt after locking and rechecking the post source
   expect(query.mock.calls[1]?.[1]).toEqual(["1", "c".repeat(64), "1", key]);
 });
 
-it("holds an exact predecessor before an existing post is rescheduled", async () => {
+it("queues reference retention in the schedule transaction when the socket is down", async () => {
   enableCustody();
+  query.mockRejectedValue(new Error("connect EACCES"));
   const tx = {
-    $executeRaw: vi.fn(),
     post: {
-      findUniqueOrThrow: vi.fn().mockResolvedValue({ replyToEventId: parent }),
-      update: vi.fn(),
+      update: vi.fn().mockResolvedValue({
+        id: "post",
+        userId: "owner",
+        replyToEventId: parent,
+        currentState: "SCHEDULED",
+        publishedAt: null,
+        scheduledAtUtc: new Date(),
+      }),
     },
     postStateTransition: { create: vi.fn() },
+    outboxEvent: { create: vi.fn() },
   };
-  query.mockImplementationOnce(async () => {
-    expect(tx.post.update).not.toHaveBeenCalled();
-    return { rows: [{ receipt: "1" }] };
-  });
   await schedulePostInTx(
     tx as unknown as Parameters<typeof schedulePostInTx>[0],
     "post",
@@ -187,6 +191,13 @@ it("holds an exact predecessor before an existing post is rescheduled", async ()
   );
   expect(tx.post.update).toHaveBeenCalledOnce();
   expect(tx.postStateTransition.create).toHaveBeenCalledOnce();
+  expect(tx.outboxEvent.create).toHaveBeenCalledWith({
+    data: expect.objectContaining({
+      aggregateId: "post",
+      eventType: "NOSTRMASH_POST_RETENTION",
+    }) as unknown,
+  });
+  expect(query).not.toHaveBeenCalled();
 });
 
 it("verifies and deduplicates standalone short and long-form signed dependencies", async () => {
@@ -232,23 +243,33 @@ it("verifies and deduplicates standalone short and long-form signed dependencies
   expect(query).toHaveBeenCalledOnce();
 });
 
-it("reserves signed sources on publishing and leaves unrelated drafts alone", async () => {
+it("queues signed sources on publishing and leaves unrelated drafts alone", async () => {
   enableCustody();
-  const { protectPersistedPost } =
+  const { queuePostReferenceCustody } =
     await import("../../../app/features/posts/repositories/post-reference-custody.server");
   const signedEvent = finalizeEvent(
     { kind: 30023, content: "article", tags: [["e", parent]], created_at: 123 },
     generateSecretKey()
   );
-  const tx = { $executeRaw: vi.fn() } as unknown as Parameters<
-    typeof protectPersistedPost
-  >[0];
-  const row = { signedEvent, currentState: "DRAFT", publishedAt: null };
-  await protectPersistedPost(tx, row);
+  const mock = { outboxEvent: { create: vi.fn() } };
+  const tx = mock as unknown as Parameters<typeof queuePostReferenceCustody>[0];
+  const row = {
+    id: "id",
+    userId: "owner",
+    signedEvent,
+    currentState: "DRAFT",
+    publishedAt: null,
+    scheduledAtUtc: null,
+  };
+  await queuePostReferenceCustody(tx, row, true);
+  expect(mock.outboxEvent.create).not.toHaveBeenCalled();
+  await queuePostReferenceCustody(
+    tx,
+    { ...row, currentState: "PUBLISHING" },
+    true
+  );
+  expect(mock.outboxEvent.create).toHaveBeenCalledOnce();
   expect(query).not.toHaveBeenCalled();
-  query.mockResolvedValueOnce({ rows: [{ receipt: "1" }] });
-  await protectPersistedPost(tx, { ...row, currentState: "PUBLISHING" });
-  expect((query.mock.calls[0]?.[1] as unknown[])[3]).toEqual([parent]);
 });
 
 it("protects the full contest snapshot and refuses missing evidence", async () => {

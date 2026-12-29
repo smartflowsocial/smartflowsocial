@@ -59,6 +59,7 @@ function actionArgs(fields: Record<string, string>): ActionFunctionArgs {
   }
   const request = new Request("http://localhost/dashboard/contests/new", {
     method: "POST",
+    headers: { Origin: "http://localhost" },
     body: form,
   });
   return {

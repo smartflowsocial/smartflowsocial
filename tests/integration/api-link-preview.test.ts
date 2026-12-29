@@ -12,6 +12,12 @@ global.fetch = vi.fn();
 import { asRouteResponse } from "../utils/action-test-helpers";
 
 import { loader } from "~/routes/api.link-preview";
+const { getUserId } = vi.hoisted(() => ({
+  getUserId: vi.fn(
+    async (_request: Request): Promise<string | null> => "preview-user"
+  ),
+}));
+vi.mock("~/features/auth/session.server", () => ({ getUserId }));
 
 describe("API: Link Preview", () => {
   beforeEach(() => {

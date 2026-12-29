@@ -28,7 +28,6 @@ const userApi = vi.hoisted(() => ({
   getUserMutedList: vi.fn(),
   getUserNWC: vi.fn(),
   getUserPreferredNostrClient: vi.fn(),
-  getUserPrimarySignerProfile: vi.fn(),
   getUserPushNotificationPreferences: vi.fn(),
   getUserThemePreference: vi.fn(),
   getUserTimeFormat: vi.fn(),
@@ -113,17 +112,6 @@ vi.mock(
   () => acks
 );
 vi.mock("~/lib/error-logger.server", () => logger);
-interface PrimarySignerModule {
-  isPrimarySignerProfile: (value: unknown) => boolean;
-}
-
-vi.mock("~/features/auth/signer", async () => {
-  const profile = await vi.importActual<PrimarySignerModule>(
-    "~/features/auth/signer/primary-signer-profile"
-  );
-  return { isPrimarySignerProfile: profile.isPrimarySignerProfile };
-});
-
 import { getQueueAccentHex } from "~/features/posts/queue-colors";
 import { BLASTR_KNOWN_SYSTEM_RELAYS } from "~/features/relays/relay-constants";
 import {
@@ -153,14 +141,6 @@ const EMPTY_REFERRAL = {
   payoutDestination: null,
   payoutDestinationType: null,
 };
-const SIGNER_PROFILE = {
-  type: "nip46",
-  method: "bunker_input",
-  bunkerInput: "bunker://alice",
-  label: "Phone",
-  expectedPubkey: null,
-  updatedAt: "2026-01-02T00:00:00.000Z",
-} as const;
 
 function primeSettings(): void {
   userApi.getUserTimezone.mockResolvedValue(null);
@@ -204,7 +184,6 @@ function primeSettings(): void {
   userApi.getUserDateFormat.mockResolvedValue("mmddyyyy");
   userApi.getUserPreferredNostrClient.mockResolvedValue("");
   userApi.getUserCustomNostrClientBaseUrl.mockResolvedValue(null);
-  userApi.getUserPrimarySignerProfile.mockResolvedValue(null);
   userApi.getUserBlastrRelayEnabled.mockResolvedValue(true);
   userApi.getUserThemePreference.mockResolvedValue(null);
   userApi.getUserDefaultZapAmountSatsStored.mockResolvedValue(null);
@@ -323,7 +302,6 @@ describe("settings loader", () => {
     expect(data.dateFormat).toBe("mmddyyyy");
     expect(data.preferredNostrClient).toBe("");
     expect(data.customNostrClientBaseUrl).toBeNull();
-    expect(data.primarySignerProfile).toBeNull();
     expect(data.blastrRelayEnabled).toBe(true);
     expect(data.themePreference).toBeNull();
     expect(data.canToggleBlastr).toBe(false);
@@ -469,7 +447,6 @@ describe("settings loader", () => {
     userApi.getUserCustomNostrClientBaseUrl.mockResolvedValue(
       "https://client.example"
     );
-    userApi.getUserPrimarySignerProfile.mockResolvedValue(SIGNER_PROFILE);
     userApi.getUserBlastrRelayEnabled.mockResolvedValue(false);
     userApi.getUserThemePreference.mockResolvedValue("dark");
     userApi.getUserDefaultZapAmountSatsStored.mockResolvedValue(21);
@@ -639,7 +616,6 @@ describe("settings loader", () => {
     expect(data.dateFormat).toBe("yyyymmdd");
     expect(data.preferredNostrClient).toBe("DAMUS");
     expect(data.customNostrClientBaseUrl).toBe("https://client.example");
-    expect(data.primarySignerProfile).toBe(SIGNER_PROFILE);
     expect(data.blastrRelayEnabled).toBe(false);
     expect(data.themePreference).toBe("dark");
     expect(data.defaultZapAmountSats).toBe(21);
@@ -863,7 +839,6 @@ describe("settings loader", () => {
       " 4 ",
     ]);
     userApi.getUserNWC.mockResolvedValue({ enabled: true });
-    userApi.getUserPrimarySignerProfile.mockResolvedValue({ type: "nip46" });
     userApi.getQueueTypes.mockResolvedValue([
       {
         id: "q-fixed",
@@ -981,7 +956,6 @@ describe("settings loader", () => {
     expect(data.nwcEnabled).toBe(true);
     expect(data.maskedNwcString).toBeNull();
     expect(data.nwcLastUsed).toBeNull();
-    expect(data.primarySignerProfile).toBeNull();
     expect(fixed.scheduleType).toBe("FIXED_SLOTS");
     expect(fixed.status).toBe("paused");
     expect(fixed.color).toBe(getQueueAccentHex("nope"));

@@ -9,20 +9,43 @@ vi.mock("~/features/user", () => ({
   loadUploadProviderSettings: vi.fn(),
 }));
 
-vi.mock("~/features/upload", () => ({
-  createMediaIfMissing: vi.fn(),
-  recordBlossomCompatUsage: vi.fn(),
-}));
+vi.mock("~/features/upload", async (original) => {
+  const { blossomMediaUrl, inspectExternalBlossomObject } =
+    await original<typeof uploadModule>();
+  return {
+    blossomMediaUrl,
+    inspectExternalBlossomObject,
+    createMediaIfMissing: vi.fn(),
+    recordBlossomCompatUsage: vi.fn(),
+  };
+});
 
 import { asRouteResponse } from "../utils/action-test-helpers";
 
 import { requireUserId } from "~/features/auth/auth.server";
+import type * as uploadModule from "~/features/upload";
 import {
   createMediaIfMissing,
   recordBlossomCompatUsage,
 } from "~/features/upload";
 import { loadUploadProviderSettings } from "~/features/user";
+import type * as envModule from "~/lib/env.server";
+import type * as outboundModule from "~/lib/outbound-url.server";
 import { action, loader } from "~/routes/api.upload-blossom";
+
+const hash = "a".repeat(64);
+const hostedUrl = `https://blossom.example/${hash}.jpg`;
+const foreignProviderUrl = `https://blossom.primal.net/${hash}.jpg`;
+
+vi.mock("~/lib/env.server", async (original) => {
+  const { env } = await original<typeof envModule>();
+  return { env: { ...env, BLOSSOM_SFS_PUBLIC_URL: "https://blossom.example" } };
+});
+const upstream = vi.hoisted(() => vi.fn());
+vi.mock("~/lib/outbound-url.server", async (original) => ({
+  ...(await original<typeof outboundModule>()),
+  fetchPublicResource: upstream,
+}));
 
 describe("API: Upload Blossom", () => {
   beforeEach(() => {
@@ -44,13 +67,14 @@ describe("API: Upload Blossom", () => {
     const request = new Request("http://localhost:3000/api/upload-blossom", {
       method: "POST",
       headers: {
+        Origin: "http://localhost:3000",
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
         fileName: "cover.jpg",
         tags: [
-          ["url", "https://blossom.smartflow.social/media/cover.jpg"],
-          ["x", "abc123"],
+          ["url", hostedUrl],
+          ["x", hash],
           ["size", "1024"],
           ["m", "image/jpeg"],
         ],
@@ -72,10 +96,9 @@ describe("API: Upload Blossom", () => {
 
     expect(responseObj.status).toBe(200);
     expect(data.success).toBe(true);
-    expect(data.data?.file?.url).toBe(
-      "https://blossom.smartflow.social/media/cover.jpg"
-    );
+    expect(data.data?.file?.url).toBe(hostedUrl);
     expect(data.data?.file?.provider).toBe("BLOSSOM_SFS");
+    expect(createMediaIfMissing).not.toHaveBeenCalled();
   });
 
   it("rejects when user provider is not blossom", async () => {
@@ -86,6 +109,7 @@ describe("API: Upload Blossom", () => {
     const request = new Request("http://localhost:3000/api/upload-blossom", {
       method: "POST",
       headers: {
+        Origin: "http://localhost:3000",
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
@@ -109,6 +133,7 @@ describe("API: Upload Blossom", () => {
     const request = new Request("http://localhost:3000/api/upload-blossom", {
       method: "POST",
       headers: {
+        Origin: "http://localhost:3000",
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
@@ -138,16 +163,22 @@ describe("API: Upload Blossom", () => {
     (loadUploadProviderSettings as ReturnType<typeof vi.fn>).mockResolvedValue({
       provider: "BLOSSOM_PRIMAL",
     });
+    upstream.mockResolvedValueOnce(
+      new Response(null, {
+        headers: { "content-type": "image/jpeg", "content-length": "1024" },
+      })
+    );
     const request = new Request("http://localhost:3000/api/upload-blossom", {
       method: "POST",
       headers: {
+        Origin: "http://localhost:3000",
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
         fileName: "cover.jpg",
         tags: [
-          ["url", "https://blossom.primal.net/media/cover.jpg"],
-          ["x", "abc123"],
+          ["url", foreignProviderUrl],
+          ["x", hash],
           ["size", "1024"],
           ["m", "image/jpeg"],
         ],

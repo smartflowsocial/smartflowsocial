@@ -113,7 +113,6 @@ function makeUser(
     parentNpub: null,
     pendingParentRequests: [],
     preferredNostrClient: "PRIMAL",
-    primarySignerProfile: null,
     pushNotificationsEnabled: true,
     pushNotifyIncludePreview: true,
     pushNotifyPublishFailure: true,
@@ -320,38 +319,17 @@ describe("processPrimalData", () => {
     });
   });
 
-  it("throws on bad profile or stats json and keeps null media", () => {
-    expect(() =>
-      processPrimalData(asEvents([["EVENT", "sub", { content: "{", kind: 0 }]]))
-    ).toThrow(SyntaxError);
-    expect(() => processPrimalData(asEvents([["EVENT", "sub"]]))).toThrow(
-      TypeError
-    );
-    expect(() =>
-      processPrimalData(
-        asEvents([
-          ["EVENT", "sub", { content: "{}", kind: 0 }],
-          ["EVENT", "sub", { content: "null", kind: 10000105 }],
-        ])
-      )
-    ).toThrow(TypeError);
+  it("treats malformed profile frames as missing enrichment", () => {
     expect(
       processPrimalData(
         asEvents([
-          ["EVENT", "sub", { content: "{}", kind: 0 }],
+          ["EVENT", "sub"],
+          ["EVENT", "sub", { content: "{", kind: 0 }],
+          ["EVENT", "sub", { content: "null", kind: 10000105 }],
           ["EVENT", "sub", { content: "null", kind: 10000119 }],
         ])
       )
-    ).toEqual({
-      profile: {
-        followers_count: 0,
-        following_count: 0,
-        media: null,
-        posts_count: 0,
-        total_satszapped: 0,
-        zaps_count: 0,
-      },
-    });
+    ).toEqual({ profile: EMPTY_PROFILE });
   });
 });
 
@@ -381,13 +359,14 @@ describe("getCompleteProfile", () => {
     });
   });
 
-  it("propagates invalid profile json", async () => {
+  it("still supplies a usable profile result for login when enrichment is invalid", async () => {
     primal.connectToPrimalCache.mockResolvedValueOnce(
       asEvents([["EVENT", "sub", { content: "{", kind: 0 }]])
     );
-    await expect(getCompleteProfile({ npub: NPUB })).rejects.toThrow(
-      SyntaxError
-    );
+    await expect(getCompleteProfile({ npub: NPUB })).resolves.toEqual({
+      lud16: undefined,
+      nostrProfile: EMPTY_PROFILE,
+    });
   });
 
   it("returns an empty profile when the login budget expires", async () => {

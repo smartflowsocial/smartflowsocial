@@ -8,7 +8,12 @@
 
 export interface PublishConfirmationLedger {
   confirmed(eventId: string, relayKey: string): Promise<boolean>;
-  markConfirmed(eventId: string, relayKey: string): Promise<void>;
+  markConfirmed(
+    eventId: string,
+    relayKey: string,
+    receivedAt?: Date
+  ): Promise<void>;
+  confirmedAt?(eventId: string, relayKey: string): Promise<Date | undefined>;
 }
 
 export interface PublishLedgerRedis {
@@ -24,6 +29,7 @@ export interface PublishLedgerRedis {
 }
 
 const KEY_PREFIX = "nostr-publish:v1:";
+const MAX_MEMORY_CONFIRMATIONS = 16_384;
 const DEFAULT_TTL_SECONDS = 7 * 24 * 60 * 60;
 
 function ledgerKey(eventId: string, relayKey: string): string {
@@ -33,13 +39,22 @@ function ledgerKey(eventId: string, relayKey: string): string {
 export function createMemoryPublishLedger(): PublishConfirmationLedger & {
   size(): number;
 } {
-  const confirmed = new Set<string>();
+  const confirmed = new Map<string, Date | undefined>();
   return {
     async confirmed(eventId, relayKey) {
       return confirmed.has(ledgerKey(eventId, relayKey));
     },
-    async markConfirmed(eventId, relayKey) {
-      confirmed.add(ledgerKey(eventId, relayKey));
+    async confirmedAt(eventId, relayKey) {
+      return confirmed.get(ledgerKey(eventId, relayKey));
+    },
+    async markConfirmed(eventId, relayKey, receivedAt) {
+      const key = ledgerKey(eventId, relayKey);
+      if (confirmed.get(key)) return;
+      if (confirmed.size >= MAX_MEMORY_CONFIRMATIONS && !confirmed.has(key)) {
+        const oldest = confirmed.keys().next().value;
+        if (oldest !== undefined) confirmed.delete(oldest);
+      }
+      confirmed.set(key, receivedAt);
     },
     size() {
       return confirmed.size;
@@ -86,27 +101,40 @@ export function createRedisPublishLedger(
     return client.status === "ready";
   }
 
-  return {
-    async confirmed(eventId, relayKey) {
-      if (await memory.confirmed(eventId, relayKey)) return true;
-      if (!(await redisReady())) return false;
-      try {
-        const value = await client.get(ledgerKey(eventId, relayKey));
-        if (value === "1") {
-          await memory.markConfirmed(eventId, relayKey);
-          return true;
-        }
-        return false;
-      } catch (error) {
-        options?.onError?.(error);
-        return false;
+  async function load(eventId: string, relayKey: string): Promise<boolean> {
+    if (await memory.confirmed(eventId, relayKey)) return true;
+    if (!(await redisReady())) return false;
+    try {
+      const value = await client.get(ledgerKey(eventId, relayKey));
+      if (value === "1") {
+        await memory.markConfirmed(eventId, relayKey);
+        return true;
       }
+      if (!value || !/^\d{13}$/.test(value)) return false;
+      await memory.markConfirmed(eventId, relayKey, new Date(Number(value)));
+      return true;
+    } catch (error) {
+      options?.onError?.(error);
+      return false;
+    }
+  }
+
+  return {
+    confirmed: load,
+    async confirmedAt(eventId, relayKey) {
+      await load(eventId, relayKey);
+      return memory.confirmedAt?.(eventId, relayKey);
     },
-    async markConfirmed(eventId, relayKey) {
-      await memory.markConfirmed(eventId, relayKey);
+    async markConfirmed(eventId, relayKey, receivedAt) {
+      await memory.markConfirmed(eventId, relayKey, receivedAt);
       if (!(await redisReady())) return;
       try {
-        await client.set(ledgerKey(eventId, relayKey), "1", "EX", ttl);
+        await client.set(
+          ledgerKey(eventId, relayKey),
+          receivedAt ? String(receivedAt.getTime()) : "1",
+          "EX",
+          ttl
+        );
       } catch (error) {
         options?.onError?.(error);
       }

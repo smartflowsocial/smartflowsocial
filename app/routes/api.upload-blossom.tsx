@@ -2,7 +2,9 @@ import type { ActionFunctionArgs } from "react-router";
 
 import { requireUserId } from "~/features/auth/auth.server";
 import {
+  blossomMediaUrl,
   createMediaIfMissing,
+  inspectExternalBlossomObject,
   recordBlossomCompatUsage,
 } from "~/features/upload";
 import { loadUploadProviderSettings } from "~/features/user";
@@ -24,8 +26,8 @@ interface ParsedUploadTags {
 }
 
 function normalizeTags(payload: unknown): string[][] {
-  const candidate = payload as { tags?: unknown };
-  if (Array.isArray(candidate.tags)) return candidate.tags as string[][];
+  const candidate = payload as { tags?: unknown } | null;
+  if (Array.isArray(candidate?.tags)) return candidate.tags as string[][];
   if (Array.isArray(payload)) return payload as string[][];
   return [];
 }
@@ -58,7 +60,7 @@ function parseUploadTags(
     }
   );
 
-  const size = parseInt(sizeTag[1], 10);
+  const size = Number(sizeTag[1]);
   return {
     url: urlTag[1],
     sha256: hashTag[1],
@@ -71,50 +73,35 @@ function parseUploadTags(
 async function persistMirrorMetadata(
   userId: string,
   mirrors: unknown,
-  fallback: ParsedUploadTags
+  sha256: string,
+  settings: Awaited<ReturnType<typeof loadUploadProviderSettings>>
 ): Promise<void> {
-  const mirrorEntries = Array.isArray(mirrors) ? mirrors : [];
-  for (const mirrorEntry of mirrorEntries) {
-    if (!mirrorEntry || typeof mirrorEntry !== "object") continue;
-    const mirrorObj = mirrorEntry as Record<string, unknown>;
-    if (mirrorObj["success"] !== true) continue;
-    const mirrorUrl =
-      typeof mirrorObj["url"] === "string" ? mirrorObj["url"] : "";
-    if (!mirrorUrl) continue;
-    const mirrorSha256 =
-      typeof mirrorObj["sha256"] === "string"
-        ? mirrorObj["sha256"]
-        : fallback.sha256;
-    const mirrorMimeType =
-      typeof mirrorObj["type"] === "string"
-        ? mirrorObj["type"]
-        : fallback.mimeType;
-    const mirrorSizeRaw = mirrorObj["size"];
-    const mirrorSize =
-      typeof mirrorSizeRaw === "number" && Number.isFinite(mirrorSizeRaw)
-        ? mirrorSizeRaw
-        : fallback.size;
-    const mirrorProvider =
-      typeof mirrorObj["provider"] === "string"
-        ? mirrorObj["provider"]
-        : "BLOSSOM_MIRROR";
-
+  if (!Array.isArray(mirrors) || !settings.enableMirrorBlossom) return;
+  const accepted = new Set<string>();
+  for (const entry of mirrors.slice(0, settings.mirrorUploadUrls.length)) {
+    if (!entry || typeof entry !== "object") continue;
+    const mirror = entry as Record<string, unknown>;
+    if (mirror["success"] !== true || typeof mirror["url"] !== "string")
+      continue;
+    const url = blossomMediaUrl(
+      mirror["url"],
+      sha256,
+      "BLOSSOM_MIRROR",
+      settings
+    );
+    if (!url || accepted.has(url.href)) continue;
+    accepted.add(url.href);
+    const metadata = await inspectExternalBlossomObject(url);
+    if (!metadata) continue;
     const persisted = await createMediaIfMissing({
       userId,
-      url: mirrorUrl,
-      sha256: mirrorSha256,
-      size: Number.isNaN(mirrorSize) ? null : mirrorSize,
-      mimeType: mirrorMimeType,
-      provider: mirrorProvider,
+      url: url.href,
+      sha256,
+      ...metadata,
+      provider: "BLOSSOM_MIRROR",
     });
-    if (
-      persisted.created &&
-      mirrorProvider !== "BLOSSOM_SFS" &&
-      !Number.isNaN(mirrorSize) &&
-      mirrorSize > 0
-    ) {
-      await recordBlossomCompatUsage(userId, mirrorSize);
-    }
+    if (persisted.created)
+      await recordBlossomCompatUsage(userId, metadata.size);
   }
 }
 
@@ -129,8 +116,8 @@ export const action = withCSRFProtection(
       const userId = await requireUserId(request);
 
       // Check if user has any Blossom provider as their preferred upload provider
-      const { provider } = await loadUploadProviderSettings(userId);
-      const uploadProvider = provider;
+      const settings = await loadUploadProviderSettings(userId);
+      const uploadProvider = settings.provider;
       if (!uploadProvider.includes("BLOSSOM")) {
         throw new AuthorizationError(
           "Blossom uploads not enabled for this user",
@@ -164,38 +151,42 @@ export const action = withCSRFProtection(
       );
 
       const parsedTags = parseUploadTags(tags, assert);
-      const fileUrl = parsedTags.url;
-      const sha256 = parsedTags.sha256;
-      const fileSize = parsedTags.size;
-      const mimeType = parsedTags.mimeType;
-
-      // Persist media metadata for both lanes:
-      // - BLOSSOM_SFS remains authoritative via commit-batch.
-      // - Other Blossom providers are treated as compatibility metadata.
-      const persisted = await createMediaIfMissing({
-        userId,
-        url: fileUrl,
+      const { sha256 } = parsedTags;
+      const target = blossomMediaUrl(
+        parsedTags.url,
         sha256,
-        size: Number.isNaN(fileSize) ? null : fileSize,
-        mimeType,
-        provider: uploadProvider,
-      });
-      if (
-        persisted.created &&
-        uploadProvider !== "BLOSSOM_SFS" &&
-        !Number.isNaN(fileSize) &&
-        fileSize > 0
-      ) {
-        await recordBlossomCompatUsage(userId, fileSize);
+        uploadProvider,
+        settings
+      );
+      if (!target) throw new ValidationError("Invalid media destination");
+      let fileSize = parsedTags.size;
+      let mimeType = parsedTags.mimeType;
+      if (uploadProvider !== "BLOSSOM_SFS") {
+        const metadata = await inspectExternalBlossomObject(target);
+        if (!metadata || metadata.size !== fileSize) {
+          throw new ValidationError(
+            "No matching media uploaded to the provider"
+          );
+        }
+        ({ size: fileSize, mimeType } = metadata);
+        const persisted = await createMediaIfMissing({
+          userId,
+          url: target.href,
+          sha256,
+          ...metadata,
+          provider: uploadProvider,
+        });
+        if (persisted.created) await recordBlossomCompatUsage(userId, fileSize);
       }
-
-      await persistMirrorMetadata(userId, data.mirrors, parsedTags);
+      // The tokenized gateway commits hosted media with the reservation's owner.
+      // Its browser callback is only used to register compatibility mirrors.
+      await persistMirrorMetadata(userId, data.mirrors, sha256, settings);
 
       // Return success response with processed data
       // This matches the S3 upload response format for compatibility
       return createSuccessResponse({
         file: {
-          url: fileUrl,
+          url: target.href,
           size: fileSize,
           name: data.fileName ?? `blossom-${sha256.substring(0, 8)}`,
           extension: data.fileName ? data.fileName.split(".").pop() : "bin",

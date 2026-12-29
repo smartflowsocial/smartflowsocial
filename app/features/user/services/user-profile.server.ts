@@ -51,7 +51,6 @@ export async function getUserByNpub(npub: string): Promise<User | null> {
   const result = {
     ...user,
     runwaySettings: null,
-    primarySignerProfile: null,
   };
   return result as User;
 }

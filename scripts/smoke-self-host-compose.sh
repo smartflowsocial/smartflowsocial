@@ -28,7 +28,10 @@ curl -fsS -H 'Accept: application/json' http://127.0.0.1:3080/healthcheck |
     console.log(expected);
   '
 
-"${compose[@]}" exec -T worker wget -q -O /dev/null http://127.0.0.1:3011/metrics
+"${compose[@]}" exec -T worker wget -q -O /dev/null http://127.0.0.1:3011/healthcheck
+for service in web worker; do
+  test "$("${compose[@]}" exec -T "$service" id -u)" != 0
+done
 for service in postgres redis worker; do
   test -z "$(docker inspect -f '{{range .HostConfig.PortBindings}}{{.}}{{end}}' "$("${compose[@]}" ps -q "$service")")"
 done

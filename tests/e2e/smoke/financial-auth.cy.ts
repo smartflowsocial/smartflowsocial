@@ -29,6 +29,7 @@ describe("Smoke: financial and upload authorization", () => {
     cy.clearCookie("__session");
     cy.request({
       method: "POST",
+      headers: { Origin: Cypress.config("baseUrl") ?? "http://localhost:3000" },
       url: "/api/upload",
       failOnStatusCode: false,
       followRedirect: false,

@@ -345,6 +345,17 @@ const {
     >(),
 }));
 
+type Deliver = typeof PublicationDelivery.deliverPublication;
+const { mockDeliver } = vi.hoisted(() => ({ mockDeliver: vi.fn<Deliver>() }));
+vi.mock(
+  "~/features/posts/repositories/publication-delivery.server",
+  async (importOriginal) => ({
+    ...(await importOriginal<typeof PublicationDelivery>()),
+    deliverPublication: mockDeliver,
+    mayFailPublication: vi.fn(async () => true),
+  })
+);
+
 vi.mock("~/features/posts/repositories/post-queries-data.server", () => ({
   findPostUnique: mockFindPostUnique,
 }));
@@ -377,7 +388,7 @@ vi.mock("~/features/posts/note-reactions.server", () => ({
 }));
 
 vi.mock("~/features/posts/stats.server", () => ({
-  getPostStats: mockGetStats,
+  readPostStatsEvidence: async (id: string) => (await mockGetStats([id]))[id],
 }));
 
 vi.mock(
@@ -470,6 +481,7 @@ import {
   runScheduledPostJob,
 } from "~/features/posts/queue-handlers/post-job.server";
 import { computeScheduledForUnix } from "~/features/posts/queue-payload.server";
+import type * as PublicationDelivery from "~/features/posts/repositories/publication-delivery.server";
 import { relaysForReactionCount } from "~/features/posts/repost-conditions";
 import type { PublishLease } from "~/infra/publishing/publish-lease.server";
 import type { PostJobData } from "~/infra/queue";
@@ -628,6 +640,12 @@ function errorLog(message: string): Error | undefined {
 
 describe("post job branches", () => {
   beforeEach(() => {
+    mockDeliver.mockImplementation(async (input, send) => {
+      const result = await send(vi.fn());
+      if (!result.results.some((relay) => relay.ok))
+        throw new Error("Publish failed on all relays");
+      return input.attemptId;
+    });
     db = createDb();
     vi.clearAllMocks();
     setupFetchMock();
@@ -1267,7 +1285,7 @@ describe("post job branches", () => {
         const { result } = await run();
         expect(result.skipped).toBeUndefined();
         expect(mockDiscard).not.toHaveBeenCalled();
-        expect(mockGetStats).toHaveBeenCalledWith([item.eventId]);
+        expect(mockGetStats).not.toHaveBeenCalled();
         expect(mockCountReactions).toHaveBeenCalledWith(
           item.eventId,
           relaysForReactionCount(["wss://relay.example"]),
@@ -1312,9 +1330,6 @@ describe("post job branches", () => {
 
       expect(zeroMin.result.skipped).toBeUndefined();
       expect(mockCountReactions).not.toHaveBeenCalled();
-      expect(infoLogs("Repost reaction condition met").length).toBeGreaterThan(
-        0
-      );
 
       mockPublish.mockClear();
       db.meta = repostMeta({ minZaps: 1 });
@@ -1355,26 +1370,20 @@ describe("post job branches", () => {
         event,
         relays: ["wss://relay.example"],
         correlationId: "corr-1",
+        observe: expect.any(Function) as unknown,
       });
-      expect(mockPersistAcks).toHaveBeenCalledWith({
-        publishAttemptId: attemptId,
-        userId: TEST_USER_ID,
-        eventId: event.id,
-        results: [{ relay: "wss://relay.example", ok: true }],
-      });
+      expect(mockDeliver).toHaveBeenCalledWith(
+        expect.objectContaining({
+          attemptId,
+          postId: TEST_POST_ID,
+          userId: TEST_USER_ID,
+          event,
+        }),
+        expect.any(Function)
+      );
       expect(mockTransition.mock.calls.map((call) => call[2])).toEqual([
         "PUBLISHING",
-        "PUBLISHED",
       ]);
-      expect(mockTransition.mock.calls[1]?.[3]).toBe(
-        "Successfully published to Nostr"
-      );
-      expect(
-        mockTransition.mock.calls[1]?.[4]?.additionalPostData?.publishAttemptId
-      ).toBe(attemptId);
-      expect(
-        mockTransition.mock.calls[1]?.[4]?.additionalPostData?.publishedAt
-      ).toBeInstanceOf(Date);
       expect(mockRecordPublished).toHaveBeenCalledWith("TEXT", "scheduled");
       expect(mockRecordLatency).toHaveBeenCalledWith("TEXT", "scheduled", 15);
       const lateness = mockRecordLateness.mock.calls[0]?.[1] ?? 0;
@@ -1446,23 +1455,6 @@ describe("post job branches", () => {
       expect(mockReleaseLease).not.toHaveBeenCalled();
     });
 
-    it("continues when relay ack persistence throws an Error or a string", async () => {
-      mockPersistAcks.mockRejectedValueOnce(new Error("ack-down"));
-      const fromError = await run();
-      mockPersistAcks.mockRejectedValueOnce("ack-string");
-      const fromString = await run();
-
-      expect(fromError.result.success).toBe(true);
-      expect(fromString.result.success).toBe(true);
-      const ackErrors = mockLogError.mock.calls.filter(
-        (call) =>
-          call[1]?.message ===
-          "Scheduled posts worker: Failed to persist publish ACKs"
-      );
-      expect(ackErrors[0]?.[0].message).toBe("ack-down");
-      expect(ackErrors[1]?.[0].message).toBe("ack-string");
-    });
-
     it("throws when every relay rejects and keeps the lease for the error handler", async () => {
       mockPublish.mockResolvedValue({
         publishLatencyMs: 4,
@@ -1474,40 +1466,24 @@ describe("post job branches", () => {
         },
       });
 
-      await expect(run()).rejects.toThrow(
-        "Publish failed on all relays: blocked; nope"
-      );
+      await expect(run()).rejects.toThrow("Publish failed on all relays");
       expect(mockReleaseLease).not.toHaveBeenCalled();
       expect(mockTransition.mock.calls.map((call) => call[2])).toEqual([
         "PUBLISHING",
       ]);
     });
 
-    it("releases the lease and rethrows when the published transition fails", async () => {
-      mockTransition.mockImplementation(
-        async (
-          _postId: string,
-          _userId: string,
-          target: string
-        ): Promise<void> => {
-          if (target === "PUBLISHED") throw new Error("transition-down");
-        }
+    it("propagates pending finalization without changing a confirmed attempt to failed", async () => {
+      const { PublicationOutcomePendingError } =
+        await import("~/infra/publishers/publish-outcome");
+      mockDeliver.mockRejectedValueOnce(
+        new PublicationOutcomePendingError(true)
       );
-      const ctx: { lease: PublishLease | null } = { lease: null };
-
-      await expect(
-        runScheduledPostJob({
-          job: buildJob(),
-          startTime: 0,
-          ctx,
-        })
-      ).rejects.toThrow("transition-down");
-      expect(mockReleaseLease).toHaveBeenCalledWith({
-        postId: TEST_POST_ID,
-        userId: TEST_USER_ID,
-        lockId: "lease-1",
-      });
-      expect(ctx.lease).toBe(LEASE);
+      await expect(run()).rejects.toMatchObject({ accepted: true });
+      expect(mockTransition.mock.calls.map((call) => call[2])).toEqual([
+        "PUBLISHING",
+      ]);
+      expect(mockSendFailure).not.toHaveBeenCalled();
     });
 
     it("still returns success when contest activation or the notification throws", async () => {
@@ -1628,10 +1604,11 @@ describe("post job branches", () => {
         mockTransition.mock.calls.map((call) => [call[2], call[3]])
       ).toEqual([
         ["PUBLISHING", "Job started processing (before error)"],
-        ["FAILED", "Publish failed: retry-me"],
+        ["FAILED", "SmartFlowSocial could not publish this scheduled post"],
         ["SCHEDULED", "Publish will be retried"],
       ]);
       expect(mockTransition.mock.calls[1]?.[4]).toEqual({
+        publishLockId: "lease-1",
         additionalPostData: {
           publishingLockId: null,
           publishingLockExpiresAt: null,
@@ -1703,6 +1680,7 @@ describe("post job branches", () => {
         "FAILED",
       ]);
       expect(mockTransition.mock.calls[1]?.[4]).toEqual({
+        publishLockId: "lease-1",
         additionalPostData: {
           publishingLockId: null,
           publishingLockExpiresAt: null,
@@ -1722,8 +1700,7 @@ describe("post job branches", () => {
       expect(mockSendFailure).toHaveBeenCalledWith(
         TEST_USER_ID,
         TEST_POST_ID,
-        "attempt-db",
-        "rejected"
+        "attempt-db"
       );
       expect(mockCapture.mock.calls[0]?.[1].extra.errorType).toBe("Error");
       expect(mockCapture.mock.calls[0]?.[1].level).toBe("error");
@@ -1766,7 +1743,9 @@ describe("post job branches", () => {
         willRetry: false,
         errorType: "TypeError",
       });
-      expect(mockTransition.mock.calls[0]?.[4]).toBeUndefined();
+      expect(mockTransition.mock.calls[0]?.[4]).toEqual({
+        publishLockId: null,
+      });
 
       mockSendFailure.mockClear();
       mockRecordFailed.mockClear();

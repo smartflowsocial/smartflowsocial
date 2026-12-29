@@ -97,6 +97,11 @@ SESSION_SECRET=your-random-32-character-secret-string-here
 
 ---
 
+Keep this value through upgrades and restores. It supports browser sessions, encrypted saved wallet
+and integration data, and existing broadcast unsubscribe links. Rotating it requires a credential
+migration or reconnection plan and an assessment of existing unsubscribe links. Session revocation
+alone uses the session records.
+
 ### Publisher
 
 Signed events are published from this process. There is no publisher URL and no backend selector.
@@ -785,6 +790,18 @@ SmartFlowSocial's hosted Blossom. A server you run yourself uses your own URL, o
 ```
 
 ---
+
+### BLOSSOM_SFS_PUBLIC_URL
+
+Set this to the gateway’s `BLOSSOM_PUBLIC_URL` when the public media base differs from
+`BLOSSOM_SFS_API_URL`. Gateway callbacks can record only content-addressed paths at this HTTPS base.
+Uploaded blobs become public by URL even before the associated post is published. The application
+media library and its redirect routes require the owning account.
+
+For compatibility providers with a separate CDN, operators can set `BLOSSOM_COMPAT_CDN_BASES` to
+comma-separated `upload-base=public-media-base` pairs. Each base includes its HTTPS origin and any
+path prefix. The app verifies the content-addressed public object at that base without following
+redirects.
 
 ### BLOSSOM_UPLOAD_TOKEN_SECRET
 

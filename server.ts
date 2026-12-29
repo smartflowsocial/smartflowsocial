@@ -7,7 +7,6 @@ import { RouterContextProvider, type ServerBuild } from "react-router";
 import compression from "compression";
 import { config } from "dotenv";
 import express from "express";
-import * as ipaddr from "ipaddr.js";
 import morgan from "morgan";
 import * as promClient from "prom-client";
 import sourceMapSupport from "source-map-support";
@@ -21,11 +20,8 @@ import rateLimit from "express-rate-limit";
 import { env } from "./app/lib/env.server";
 import { applySecurityHeaders } from "./app/lib/security-headers.server";
 import { logInfo, logWarning } from "./app/lib/error-logger.server";
+import { metricsDenialStatus } from "./app/lib/metrics/access.server";
 import { updateRelayMetrics } from "./app/lib/metrics/relay-metrics.server";
-import {
-  prismaMigrateDeployCommand,
-  reportableMigrationStderr,
-} from "./app/lib/prisma-migrate-cli";
 import {
   apiLimiter,
   strictLimiter,
@@ -172,7 +168,6 @@ async function run() {
   // See app/lib/trusted-proxies.server.ts for the rationale and the matching
   // Traefik `forwardedHeaders.trustedIPs` requirement.
   app.set("trust proxy", [...TRUSTED_PROXIES]);
-  metricsApp.set("trust proxy", 1);
 
   // Import query metrics to register them
   await import("./app/lib/query-metrics.server");
@@ -195,133 +190,10 @@ async function run() {
   // Expose Prometheus metrics endpoint with security protection
   metricsApp.get("/metrics", (req, res) => {
     void (async () => {
-      // Validate token if provided
-      const token =
-        req.query["token"]?.toString() ??
-        req.headers.authorization?.replace("Bearer ", "");
-
-      if (env.METRICS_TOKEN) {
-        if (!token || token !== env.METRICS_TOKEN) {
-          res.status(401).json({ error: "Unauthorized" });
-          return;
-        }
-      }
-
-      // Validate IP if allowlist provided
-      if (env.METRICS_ALLOWED_IPS) {
-        // Get client IP (handles proxies)
-        const clientIp =
-          (req.headers["x-forwarded-for"] as string | undefined)
-            ?.split(",")[0]
-            ?.trim() ??
-          (req.headers["x-real-ip"] as string | undefined) ??
-          req.socket.remoteAddress ??
-          req.ip ??
-          "";
-
-        if (!clientIp) {
-          res.status(403).json({
-            error: "Forbidden",
-            message: "Unable to determine client IP address",
-          });
-          return;
-        }
-
-        const allowedIps = env.METRICS_ALLOWED_IPS.split(",").map((ip) =>
-          ip.trim()
-        );
-
-        // Use ipaddr.js for proper CIDR matching (supports IPv4 and IPv6)
-        let isAllowed = false;
-
-        try {
-          const clientAddr = ipaddr.process(clientIp);
-
-          isAllowed = allowedIps.some((allowedIp) => {
-            try {
-              // Exact match
-              if (clientIp === allowedIp) {
-                return true;
-              }
-
-              // CIDR match (e.g., "10.0.0.0/8" or "2001:db8::/32")
-              if (allowedIp.includes("/")) {
-                const [prefix, maskStr] = allowedIp.split("/");
-                if (!maskStr) {
-                  return false;
-                }
-                const mask = parseInt(maskStr, 10);
-
-                if (isNaN(mask) || mask < 0 || !prefix) {
-                  return false;
-                }
-
-                try {
-                  const prefixAddr = ipaddr.process(prefix);
-
-                  // Both must be same type (IPv4 or IPv6)
-                  if (clientAddr.kind() !== prefixAddr.kind()) {
-                    return false;
-                  }
-
-                  // Check if client IP is within the CIDR range
-                  if (clientAddr.kind() === "ipv4") {
-                    const subnet = prefixAddr as ipaddr.IPv4;
-                    const range = ipaddr.IPv4.subnetMaskFromPrefixLength(mask);
-                    const clientIPv4 = clientAddr as ipaddr.IPv4;
-                    // @ts-expect-error - ipaddr.js types may be incomplete, but match works correctly
-                    return clientIPv4.match(subnet, range);
-                  } else {
-                    // IPv6
-                    const subnet = prefixAddr as ipaddr.IPv6;
-                    const range = ipaddr.IPv6.subnetMaskFromPrefixLength(mask);
-                    const clientIPv6 = clientAddr as ipaddr.IPv6;
-                    // @ts-expect-error - ipaddr.js types may be incomplete, but match works correctly
-                    return clientIPv6.match(subnet, range);
-                  }
-                } catch {
-                  // Invalid CIDR format
-                  return false;
-                }
-              }
-
-              // Try parsing as single IP for exact match
-              const allowedAddr = ipaddr.process(allowedIp);
-              return clientAddr.toString() === allowedAddr.toString();
-            } catch {
-              // Invalid IP format in allowlist - skip this entry
-              return false;
-            }
-          });
-        } catch (error) {
-          // Invalid client IP format
-          logWarning("Invalid client IP format", {
-            clientIp,
-            error: error instanceof Error ? error.message : String(error),
-          });
-          isAllowed = false;
-        }
-
-        if (!isAllowed) {
-          res.status(403).json({
-            error: "Forbidden",
-            message: "IP address not allowed",
-          });
-          return;
-        }
-      }
-
-      // If neither token nor IP allowlist is configured, allow in development only
-      if (
-        !env.METRICS_TOKEN &&
-        !env.METRICS_ALLOWED_IPS &&
-        env.NODE_ENV === "production"
-      ) {
-        logWarning(
-          "Metrics endpoint is unprotected in production. Set METRICS_TOKEN or METRICS_ALLOWED_IPS.",
-          { metricsPort }
-        );
-        // Still allow access but log warning
+      const denial = metricsDenialStatus(req, env);
+      if (denial) {
+        res.status(denial).end();
+        return;
       }
 
       // Return metrics
@@ -455,6 +327,7 @@ async function run() {
 
   // Very strict limits for authentication endpoints
   app.use("/api/payment-status", strictLimiter);
+  app.use(["/api/link-preview", "/api/link-preview.data"], strictLimiter);
 
   // Auth endpoints get the strictest limits (login now at / and legacy /login)
   app.use("/login", authLimiter);
@@ -527,42 +400,10 @@ async function run() {
   const port = parseInt(env.PORT ?? "3000", 10);
   const host = env.HOST ?? "0.0.0.0"; // Listen on all interfaces for Docker
 
-  // Run database migrations on startup. Plan rows come from migrations.
-  async function initializeDatabase() {
+  // The deploy command owns migrations so that a rolling replacement can
+  // finish draining older processes before applying an incompatible change.
+  async function checkPlanCatalog() {
     try {
-      const { exec } = await import("node:child_process");
-      const { promisify } = await import("node:util");
-      const execAsync = promisify(exec);
-      logInfo("Running database migrations...");
-      try {
-        const { stdout, stderr } = await execAsync(
-          prismaMigrateDeployCommand(),
-          {
-            env: {
-              ...process.env,
-              PRISMA_HIDE_UPDATE_MESSAGE: "1",
-            },
-          }
-        );
-        if (stdout) {
-          logInfo("Database migrations output", { stdout });
-        }
-        const reportableStderr = reportableMigrationStderr(stderr);
-        if (reportableStderr) {
-          logWarning("Database migrations stderr output", {
-            stderr: reportableStderr,
-          });
-        }
-        logInfo("Migrations applied successfully");
-      } catch (migrationErr) {
-        logWarning("Migration failed (may already be applied)", {
-          error:
-            migrationErr instanceof Error
-              ? migrationErr.message
-              : String(migrationErr),
-        });
-      }
-
       const { prisma } = await import("./app/lib/prisma.server");
       const existingPlans = await prisma.plan.count();
       const legacyPlans = await prisma.plan.count({
@@ -570,7 +411,7 @@ async function run() {
       });
       if (existingPlans === 0) {
         logWarning(
-          "No plan rows after migrations. Refusing to insert legacy plan ids."
+          "No plan rows found. Verify that database migrations have been applied."
         );
       } else if (legacyPlans > 0) {
         logWarning("Legacy plan ids are still present", {
@@ -581,7 +422,7 @@ async function run() {
         logInfo("Plan catalog present", { existingPlans });
       }
     } catch (err) {
-      logWarning("Failed to initialize database (non-fatal)", {
+      logWarning("Failed to check the plan catalog", {
         error: err instanceof Error ? err.message : String(err),
       });
     }
@@ -599,8 +440,7 @@ async function run() {
     });
   }
 
-  // Initialize database migrations before starting the server
-  void initializeDatabase();
+  void checkPlanCatalog();
 
   app.listen(port, host, () => {
     logInfo("App ready", { host, port });

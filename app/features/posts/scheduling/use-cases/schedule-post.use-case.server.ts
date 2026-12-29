@@ -4,7 +4,6 @@
  * Schedules a post for future publication using the outbox pattern.
  */
 
-import type { Prisma } from "~/features/posts/data/posts-prisma-types.server";
 import { getPostById } from "~/features/posts/server";
 import type { SchedulePostInput } from "~/features/posts/use-cases/types";
 import { createOutboxEventInTransaction } from "~/infra/outbox/outbox.server";
@@ -103,7 +102,7 @@ export class SchedulePostUseCase {
 
       try {
         await createOutboxEventInTransaction(
-          tx as Prisma.TransactionClient,
+          tx,
           "POST_SCHEDULED",
           input.postId,
           "Post",

@@ -23,6 +23,7 @@ import {
   normalizePayoutState,
 } from "~/features/giveaway/giveaway-payout.server";
 import { requireAnySubscription } from "~/features/payments";
+import { withCSRFProtection } from "~/lib/csrf.server";
 
 const STATUS_OPTIONS = [
   "DRAFT",
@@ -193,7 +194,9 @@ export async function loader({ request, url }: LoaderFunctionArgs) {
   }
 }
 
-export async function action({ request }: ActionFunctionArgs) {
+export const action = withCSRFProtection(handleAction);
+
+async function handleAction({ request }: ActionFunctionArgs) {
   try {
     const userId = await requireUserId(request);
     await requireAnySubscription(userId);

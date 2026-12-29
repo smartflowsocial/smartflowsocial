@@ -170,3 +170,34 @@ groups:
         annotations:
           summary: "Scheduled queue backlog stale"
           description: "Oldest queued publish job is older than 5 minutes."
+
+  - name: publication_integrity
+    interval: 1m
+    rules:
+      - alert: NostrPublicationAcceptedUnfinalized
+        expr: max(nostr_publication_accepted_unfinalized) > 0
+        for: 2m
+        labels:
+          severity: critical
+          service: publishing
+        annotations:
+          summary: "A Nostr relay accepted a post that still needs local finalization"
+          runbook: docs/operations/publication-integrity.md
+      - alert: NostrMashCustodyConfigurationError
+        expr: max by (role) (nostrmash_custody_runtime{state="configuration_error"}) == 1
+        for: 2m
+        labels:
+          severity: warning
+          service: analytics
+        annotations:
+          summary: "A configured NostrMash custody role has a runtime configuration error"
+          runbook: docs/operations/publication-integrity.md
+      - alert: NostrPublicationRetentionDelayed
+        expr: max(nostr_publication_outbox_oldest_seconds{type="NOSTRMASH_POST_RETENTION"}) > 1800
+        for: 10m
+        labels:
+          severity: warning
+          service: analytics
+        annotations:
+          summary: "Publication retention has pending work older than 30 minutes"
+          runbook: docs/operations/publication-integrity.md

@@ -72,7 +72,10 @@ describe("API: Queue Schedule", () => {
 
       const request = new Request("http://localhost:3000/api/queue-schedule", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          Origin: "http://localhost:3000",
+          "Content-Type": "application/json",
+        },
         body: JSON.stringify({ queueTypeId: "queue-1" }),
       });
 
@@ -142,7 +145,10 @@ describe("API: Queue Schedule", () => {
 
       const request = new Request("http://localhost:3000/api/queue-schedule", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          Origin: "http://localhost:3000",
+          "Content-Type": "application/json",
+        },
         body: JSON.stringify({ queueTypeId: "queue-1" }),
       });
 
@@ -206,7 +212,10 @@ describe("API: Queue Schedule", () => {
 
       const request = new Request("http://localhost:3000/api/queue-schedule", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          Origin: "http://localhost:3000",
+          "Content-Type": "application/json",
+        },
         body: JSON.stringify({ queueTypeName: "Morning" }),
       });
 
@@ -238,7 +247,10 @@ describe("API: Queue Schedule", () => {
     it("should return empty string for unassigned queue type", async () => {
       const request = new Request("http://localhost:3000/api/queue-schedule", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          Origin: "http://localhost:3000",
+          "Content-Type": "application/json",
+        },
         body: JSON.stringify({ queueTypeId: "unassigned" }),
       });
 
@@ -299,7 +311,10 @@ describe("API: Queue Schedule", () => {
 
       const request = new Request("http://localhost:3000/api/queue-schedule", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          Origin: "http://localhost:3000",
+          "Content-Type": "application/json",
+        },
         body: JSON.stringify({ queueTypeId: "queue-1" }),
       });
 
@@ -345,7 +360,10 @@ describe("API: Queue Schedule", () => {
 
       const request = new Request("http://localhost:3000/api/queue-schedule", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          Origin: "http://localhost:3000",
+          "Content-Type": "application/json",
+        },
         body: JSON.stringify({
           queueTypeId: "queue-1",
           queueTypeName: "posts",
@@ -418,7 +436,10 @@ describe("API: Queue Schedule", () => {
 
       const request = new Request("http://localhost:3000/api/queue-schedule", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          Origin: "http://localhost:3000",
+          "Content-Type": "application/json",
+        },
         body: JSON.stringify({ queueTypeName: "posts" }),
       });
 
@@ -438,7 +459,10 @@ describe("API: Queue Schedule", () => {
     it("should return validation error for invalid JSON", async () => {
       const request = new Request("http://localhost:3000/api/queue-schedule", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          Origin: "http://localhost:3000",
+          "Content-Type": "application/json",
+        },
         body: "invalid json",
       });
 
@@ -483,7 +507,10 @@ describe("API: Queue Schedule", () => {
 
       const request = new Request("http://localhost:3000/api/queue-schedule", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          Origin: "http://localhost:3000",
+          "Content-Type": "application/json",
+        },
         body: JSON.stringify({ queueTypeId: "nonexistent" }),
       });
 
@@ -535,7 +562,10 @@ describe("API: Queue Schedule", () => {
 
       const request = new Request("http://localhost:3000/api/queue-schedule", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          Origin: "http://localhost:3000",
+          "Content-Type": "application/json",
+        },
         body: JSON.stringify({ queueTypeId: "queue-1" }),
       });
 

@@ -3,10 +3,6 @@
  * Centralized data fetching for settings page
  */
 
-import {
-  type PrimarySignerProfile,
-  isPrimarySignerProfile,
-} from "~/features/auth/signer";
 import { listReplyTemplates } from "~/features/engagement/engagement-reply-templates.server";
 import type { ProfileData } from "~/features/nostr/types";
 import {
@@ -49,7 +45,6 @@ import {
   getUserNWC,
   getUserPushNotificationPreferences,
   getUserThemePreference,
-  getUserPrimarySignerProfile,
   getResolvedUploadProviderSettings,
   getUserTimeFormat,
   getUserDateFormat,
@@ -189,7 +184,6 @@ export interface SettingsLoaderData {
   dateFormat: "ddmmyyyy" | "mmddyyyy" | "yyyymmdd";
   preferredNostrClient: string;
   customNostrClientBaseUrl: string | null;
-  primarySignerProfile: PrimarySignerProfile | null;
   blastrRelayEnabled: boolean;
   /** Account-level appearance preference; null means no account override. */
   themePreference: "system" | "light" | "dark" | null;
@@ -275,7 +269,6 @@ export const SETTINGS_LOADER_FALLBACK: SettingsLoaderData = {
   dateFormat: "mmddyyyy",
   preferredNostrClient: "",
   customNostrClientBaseUrl: null,
-  primarySignerProfile: null,
   blastrRelayEnabled: true,
   themePreference: null,
   canToggleBlastr: false,
@@ -412,7 +405,6 @@ export async function loadSettingsData(
     dateFormat,
     preferredNostrClient,
     customNostrClientBaseUrl,
-    primarySignerProfile,
     blastrRelayEnabled,
     themePreference,
     defaultZapAmountSats,
@@ -439,7 +431,6 @@ export async function loadSettingsData(
     getUserDateFormat(userId),
     getUserPreferredNostrClient(userId),
     getUserCustomNostrClientBaseUrl(userId),
-    getUserPrimarySignerProfile(userId),
     getUserBlastrRelayEnabled(userId),
     getUserThemePreference(userId),
     getUserDefaultZapAmountSatsStored(userId),
@@ -776,9 +767,6 @@ export async function loadSettingsData(
     dateFormat,
     preferredNostrClient,
     customNostrClientBaseUrl,
-    primarySignerProfile: isPrimarySignerProfile(primarySignerProfile)
-      ? primarySignerProfile
-      : null,
     blastrRelayEnabled,
     themePreference,
     canToggleBlastr,

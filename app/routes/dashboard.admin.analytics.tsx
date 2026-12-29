@@ -543,22 +543,10 @@ function AdminAnalyticsPageLoaded({
         <AdminSection
           id="signer-connect"
           eyebrow="Signer"
-          title="Remote signer vs extension"
-          description="NIP-46 profile counts are a proxy for remote signer preference. Reconnect stats are background NIP-46 retries only."
+          title="Remote signer reconnects"
+          description="Background NIP-46 reconnect attempts in the selected range."
         >
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            <MetricCard
-              title="Enabled users"
-              value={d.signerConnect.enabledUsers}
-            />
-            <MetricCard
-              title="NIP-46 profile saved"
-              value={d.signerConnect.usersWithNip46Profile}
-            />
-            <MetricCard
-              title="Extension / unset (proxy)"
-              value={d.signerConnect.usersExtensionOrUnset}
-            />
             <MetricCard
               title="Reconnect attempts (range)"
               value={d.signerConnect.reconnectAttemptsInRange}

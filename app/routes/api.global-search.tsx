@@ -2,6 +2,7 @@ import { type ActionFunctionArgs, type LoaderFunctionArgs } from "react-router";
 
 import { requireUserId } from "~/features/auth/auth.server";
 import { performGlobalSearch } from "~/features/search";
+import { withCSRFProtection } from "~/lib/csrf.server";
 import { jsonResponse } from "~/lib/http/json-response";
 
 export async function loader({ request, url }: LoaderFunctionArgs) {
@@ -19,7 +20,9 @@ export async function loader({ request, url }: LoaderFunctionArgs) {
   return jsonResponse(results);
 }
 
-export async function action({ request }: ActionFunctionArgs) {
+export const action = withCSRFProtection(handleAction);
+
+async function handleAction({ request }: ActionFunctionArgs) {
   const userId = await requireUserId(request);
   const formData = await request.formData();
   const queryValue = formData.get("q");

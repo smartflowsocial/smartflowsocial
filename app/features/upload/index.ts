@@ -116,10 +116,11 @@ export {
   type MediaCommitResponse,
 } from "./services/media-ingest.server";
 
+export { resolveMediaDelivery } from "./services/media-delivery.server";
 export {
-  resolveMediaVariantUrl,
-  getMediaAssetStatus,
-} from "./services/media-delivery.server";
+  blossomMediaUrl,
+  inspectExternalBlossomObject,
+} from "./services/media-url.server";
 
 // ============================================================================
 // Components (Public API)

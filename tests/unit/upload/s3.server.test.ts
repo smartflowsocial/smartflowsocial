@@ -95,6 +95,9 @@ const s3 = vi.hoisted(() => {
   return { commands, clients, send, S3Client, PutObjectCommand };
 });
 
+const { createMedia } = vi.hoisted(() => ({ createMedia: vi.fn() }));
+vi.mock("~/features/upload/services/media.server", () => ({ createMedia }));
+
 vi.mock("@aws-sdk/client-s3", () => ({
   S3Client: s3.S3Client,
   PutObjectCommand: s3.PutObjectCommand,
@@ -110,6 +113,7 @@ vi.mock("~/features/upload/validation.server", () => ({
 import {
   createS3Client,
   createUploadHandler,
+  ownedS3MediaUrl,
   uploadBufferToS3,
   uploadEditorJSImage,
 } from "~/features/upload/s3.server";
@@ -323,6 +327,13 @@ describe("s3 uploads", () => {
       ])
     );
     expect(url).toBe("https://cdn.example.com/clients/user-9/fixed-uuid.png");
+    expect(createMedia).toHaveBeenCalledWith({
+      userId: "user-9",
+      url,
+      provider: "S3",
+      size: 3,
+      mimeType: "image/png",
+    });
     expect(s3.commands[0]?.Body).toEqual(Buffer.from([1, 2, 3]));
     expect(validation.validateUpload).toHaveBeenCalledWith(
       Buffer.from([1, 2, 3]),
@@ -445,5 +456,36 @@ describe("s3 uploads", () => {
     await expect(uploadEditorJSImage(body, "user-3", "a.png")).rejects.toThrow(
       "Failed to upload image: detector string"
     );
+  });
+});
+
+describe("owned S3 media destinations", () => {
+  it("accepts only the account's object under an operator CDN prefix or configured S3 bucket", () => {
+    envState.env.STORAGE_CDN_URL = "https://cdn.example.com/media";
+    const own = "/clients/user-9/photo.png";
+    expect(
+      ownedS3MediaUrl("https://cdn.example.com/media" + own, "user-9")?.pathname
+    ).toBe("/media" + own);
+    expect(
+      ownedS3MediaUrl(
+        "https://media-bucket.s3.eu-central-1.amazonaws.com" + own,
+        "user-9"
+      )?.pathname
+    ).toBe(own);
+    expect(
+      ownedS3MediaUrl("https://cdn.example.com" + own, "user-9")
+    ).toBeNull();
+    expect(
+      ownedS3MediaUrl("https://cdn.example.com/media" + own, "user-8")
+    ).toBeNull();
+    expect(
+      ownedS3MediaUrl(
+        "https://cdn.example.com/media" + own + "?redirect=1",
+        "user-9"
+      )
+    ).toBeNull();
+    expect(
+      ownedS3MediaUrl("https://elsewhere.invalid/media" + own, "user-9")
+    ).toBeNull();
   });
 });

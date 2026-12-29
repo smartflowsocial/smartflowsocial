@@ -84,7 +84,7 @@ describe("API: Publish", () => {
       undefined
     );
     (publishSignedEventToRelays as ReturnType<typeof vi.fn>).mockResolvedValue({
-      results: [],
+      results: [{ relay: "wss://resolved.example.com", ok: true }],
     });
   });
 
@@ -99,7 +99,10 @@ describe("API: Publish", () => {
 
       const request = new Request("http://localhost:3000/api/publish", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          Origin: "http://localhost:3000",
+          "Content-Type": "application/json",
+        },
         body: JSON.stringify({
           relays: mockRelays,
           event: mockEvent,
@@ -142,7 +145,7 @@ describe("API: Publish", () => {
         publishAttemptId: `api:${mockEvent.id}`,
         userId: TEST_USER_ID,
         eventId: mockEvent.id,
-        results: [],
+        results: [{ relay: "wss://resolved.example.com", ok: true }],
       });
       expect(data).toEqual({ success: true });
     });
@@ -156,7 +159,10 @@ describe("API: Publish", () => {
 
       const request = new Request("http://localhost:3000/api/publish", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          Origin: "http://localhost:3000",
+          "Content-Type": "application/json",
+        },
         body: JSON.stringify({ event: mockEvent }),
       });
 
@@ -183,7 +189,10 @@ describe("API: Publish", () => {
 
       const request = new Request("http://localhost:3000/api/publish", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          Origin: "http://localhost:3000",
+          "Content-Type": "application/json",
+        },
         body: JSON.stringify({
           event: mockEvent,
         }),
@@ -228,7 +237,7 @@ describe("API: Publish", () => {
         publishAttemptId: `api:${mockEvent.id}`,
         userId: TEST_USER_ID,
         eventId: mockEvent.id,
-        results: [],
+        results: [{ relay: "wss://resolved.example.com", ok: true }],
       });
       expect(data).toEqual({ success: true });
     });
@@ -263,7 +272,10 @@ describe("API: Publish", () => {
 
       const request = new Request("http://localhost:3000/api/publish", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          Origin: "http://localhost:3000",
+          "Content-Type": "application/json",
+        },
         body: JSON.stringify({
           event: voteEvent,
           pollEvent,
@@ -326,7 +338,10 @@ describe("API: Publish", () => {
 
       const request = new Request("http://localhost:3000/api/publish", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          Origin: "http://localhost:3000",
+          "Content-Type": "application/json",
+        },
         body: JSON.stringify({ event: voteEvent, pollEvent }),
       });
 
@@ -362,7 +377,10 @@ describe("API: Publish", () => {
       const buildRequest = (): Request =>
         new Request("http://localhost:3000/api/publish", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            Origin: "http://localhost:3000",
+            "Content-Type": "application/json",
+          },
           body: JSON.stringify({ event: mockEvent, attemptId }),
         });
 
@@ -394,9 +412,8 @@ describe("API: Publish", () => {
 
       expect(firstBody).toEqual({ success: true });
       expect(secondBody).toEqual({ success: true, deduped: true });
-      // Relays may be called twice (publishing is intrinsically idempotent
-      // by event id) but the side-effect surface MUST run exactly once.
-      expect(persistPublishRelayAcks).toHaveBeenCalledTimes(1);
+      // Every relay observation can upgrade the durable ACK. The optional side effects dedupe.
+      expect(persistPublishRelayAcks).toHaveBeenCalledTimes(2);
     });
 
     it("treats distinct attemptIds as independent (both run side effects)", async () => {
@@ -407,12 +424,18 @@ describe("API: Publish", () => {
 
       const requestA = new Request("http://localhost:3000/api/publish", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          Origin: "http://localhost:3000",
+          "Content-Type": "application/json",
+        },
         body: JSON.stringify({ event: mockEvent, attemptId: "attempt-A" }),
       });
       const requestB = new Request("http://localhost:3000/api/publish", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          Origin: "http://localhost:3000",
+          "Content-Type": "application/json",
+        },
         body: JSON.stringify({ event: mockEvent, attemptId: "attempt-B" }),
       });
 
@@ -443,7 +466,10 @@ describe("API: Publish", () => {
       const buildRequest = (): Request =>
         new Request("http://localhost:3000/api/publish", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            Origin: "http://localhost:3000",
+            "Content-Type": "application/json",
+          },
           body: JSON.stringify({ event: mockEvent }),
         });
 
@@ -473,14 +499,20 @@ describe("API: Publish", () => {
 
       const requestEmpty = new Request("http://localhost:3000/api/publish", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          Origin: "http://localhost:3000",
+          "Content-Type": "application/json",
+        },
         body: JSON.stringify({ event: mockEvent, attemptId: "   " }),
       });
       const requestOversized = new Request(
         "http://localhost:3000/api/publish",
         {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            Origin: "http://localhost:3000",
+            "Content-Type": "application/json",
+          },
           body: JSON.stringify({
             event: mockEvent,
             attemptId: "x".repeat(200),
@@ -521,7 +553,10 @@ describe("API: Publish", () => {
       const buildRequest = (): Request =>
         new Request("http://localhost:3000/api/publish", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            Origin: "http://localhost:3000",
+            "Content-Type": "application/json",
+          },
           body: JSON.stringify({
             event: mockEvent,
             attemptId: "attempt-rejected-then-accepted",
@@ -612,7 +647,10 @@ describe("API: Publish", () => {
 
       const request = new Request("http://localhost:3000/api/publish", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          Origin: "http://localhost:3000",
+          "Content-Type": "application/json",
+        },
         body: JSON.stringify({
           relays: ["wss://relay1.com"],
           event: { id: "event-123", pubkey: "test-pubkey" },
@@ -634,7 +672,10 @@ describe("API: Publish", () => {
     it("should return validation error for invalid JSON", async () => {
       const request = new Request("http://localhost:3000/api/publish", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          Origin: "http://localhost:3000",
+          "Content-Type": "application/json",
+        },
         body: "invalid json",
       });
 
@@ -673,7 +714,10 @@ describe("API: Publish", () => {
     it("should return validation error when event is missing", async () => {
       const request = new Request("http://localhost:3000/api/publish", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          Origin: "http://localhost:3000",
+          "Content-Type": "application/json",
+        },
         body: JSON.stringify({
           relays: ["wss://relay1.com"],
         }),
@@ -737,7 +781,10 @@ describe("API: Publish", () => {
 
       const request = new Request("http://localhost:3000/api/publish", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          Origin: "http://localhost:3000",
+          "Content-Type": "application/json",
+        },
         body: JSON.stringify({ event: voteEvent }),
       });
 

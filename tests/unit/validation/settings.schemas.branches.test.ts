@@ -25,7 +25,6 @@ import {
   updateHashtagPresetSchema,
   updateNWCSchema,
   updatePreferredNostrClientSchema,
-  updatePrimarySignerProfileSchema,
   updateQueueTypeSchema,
   updateRelaysSchema,
   updateScheduleIntervalsSchema,
@@ -296,57 +295,6 @@ describe("settings schema missed branches", () => {
       issues(updateBlossomMirrorsSchema.safeParse({ mirrorUrls: "https://" }))
     ).toContain("Invalid URL format");
     expect(updateBlossomMirrorsSchema.parse({}).mirrorUrls).toEqual([]);
-  });
-
-  it("checks primary signer bunker and nostrconnect requirements", () => {
-    expect(
-      updatePrimarySignerProfileSchema.parse({
-        method: "bunker_input",
-        bunkerInput: " bunker ",
-        label: "  ",
-        expectedPubkey: " pk ",
-      })
-    ).toEqual({
-      method: "bunker_input",
-      bunkerInput: "bunker",
-      label: null,
-      expectedPubkey: "pk",
-      uri: "",
-      relays: [],
-    });
-    expect(
-      issues(
-        updatePrimarySignerProfileSchema.safeParse({
-          method: "bunker_input",
-          bunkerInput: " ",
-        })
-      )
-    ).toContain("Bunker input is required");
-    expect(
-      issues(
-        updatePrimarySignerProfileSchema.safeParse({
-          method: "nostrconnect_uri",
-          uri: " ",
-          relays: "wss://one.example",
-        })
-      )
-    ).toContain("nostrconnect URI is required");
-    expect(
-      issues(
-        updatePrimarySignerProfileSchema.safeParse({
-          method: "nostrconnect_uri",
-          uri: "nostrconnect://abc",
-          relays: " \n ",
-        })
-      )
-    ).toContain("At least one relay is required");
-    expect(
-      updatePrimarySignerProfileSchema.parse({
-        method: "nostrconnect_uri",
-        uri: " nostrconnect://abc ",
-        relays: "wss://one.example\nwss://two.example",
-      }).relays
-    ).toEqual(["wss://one.example", "wss://two.example"]);
   });
 
   it.each(["INTERVAL", "FIXED_SLOTS", "WEEKLY_SLOTS"] as const)(

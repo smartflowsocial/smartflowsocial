@@ -6,13 +6,16 @@
 
 import type { Prisma } from "~/features/posts/data/posts-prisma-types.server";
 import { getLongFormPost } from "~/features/posts/server";
-import { persistPublishRelayAcks } from "~/features/relays/publish-relay-acks.server";
+import {
+  deliverPublication,
+  mayFailPublication,
+} from "~/features/posts/server/publishing";
 import { syncBlastrEntitlementBeforePublish } from "~/infra/blastr/entitlement-sync.server";
 import { getNostrPublisher } from "~/infra/publishers/nostr-publisher.server";
+import { PublicationOutcomePendingError } from "~/infra/publishers/publish-outcome";
 import {
   acquireLongFormPostPublishLease,
   releaseLongFormPostPublishLease,
-  type PublishLease,
 } from "~/infra/publishing/publish-lease.server";
 import { getCorrelationId } from "~/lib/correlation-context.server";
 import { logError, logInfo } from "~/lib/error-logger.server";
@@ -80,123 +83,43 @@ export class PublishLongFormNowUseCase {
     );
 
     // Acquire a DB-backed publish lease. This prevents concurrent publishes and makes retries safe.
-    let lease: PublishLease | null = null;
-    lease = await acquireLongFormPostPublishLease({
+    const lease = await acquireLongFormPostPublishLease({
       postId: input.postId,
       userId: input.userId,
     });
-    if (!lease) {
-      logInfo(
-        "PublishLongFormNowUseCase: Publish lease not acquired; failing publish",
-        {
-          postId: input.postId,
-          userId: input.userId,
-          correlationId,
-        }
-      );
-      try {
-        await this.stateMachine.transition(
-          input.postId,
-          input.userId,
-          "FAILED",
-          "Publish lease not acquired (concurrent publish or lock held)",
-          {
-            additionalPostData: {
-              publishingLockId: null,
-              publishingLockExpiresAt: null,
-            },
-          }
-        );
-      } catch (transitionError) {
-        logError(
-          transitionError instanceof Error
-            ? transitionError
-            : new Error(String(transitionError)),
-          {
-            postId: input.postId,
-            userId: input.userId,
-            correlationId,
-            message:
-              "PublishLongFormNowUseCase: Failed to transition to FAILED after lease miss",
-          }
-        );
-      }
-      throw new Error(
-        "Could not start publish (another publish may be in progress). Please try again in a few seconds."
-      );
-    }
+    if (!lease) throw new PublicationOutcomePendingError();
 
-    const publishAttemptId = generatePublishAttemptId(
+    let publishAttemptId = generatePublishAttemptId(
       input.postId,
       validatedSignedEvent.created_at,
       0
     );
 
-    // Blastr rejects a pubkey that is not entitled yet. A child uses the parent plan.
-    await syncBlastrEntitlementBeforePublish(input.userId, input.relays);
-
-    // Publish to Nostr (flags will be set by state machine transition)
-    const publisher = getNostrPublisher();
     const publishStartTime = nowMillis();
     try {
-      const publishResult = await publisher.publish(
-        validatedSignedEvent,
-        input.relays,
-        correlationId
-      );
-
-      // Persist per-relay outcomes for observability (best-effort).
-      try {
-        await persistPublishRelayAcks({
-          publishAttemptId,
+      await syncBlastrEntitlementBeforePublish(input.userId, input.relays);
+      const publisher = getNostrPublisher();
+      publishAttemptId = await deliverPublication(
+        {
+          postId: input.postId,
           userId: input.userId,
-          eventId: validatedSignedEvent.id,
-          results: publishResult.results,
-        });
-      } catch (ackError) {
-        logError(
-          ackError instanceof Error ? ackError : new Error(String(ackError)),
-          {
-            postId: input.postId,
-            userId: input.userId,
+          article: true,
+          attemptId: publishAttemptId,
+          event: validatedSignedEvent,
+          ...(input.nostrEvent && {
+            nostrEvent: input.nostrEvent as unknown as Prisma.InputJsonValue,
+          }),
+          relays: input.relays,
+          lease,
+        },
+        (observe) =>
+          publisher.publish(
+            validatedSignedEvent,
+            input.relays,
             correlationId,
-            publishAttemptId,
-            message:
-              "PublishLongFormNowUseCase: Failed to persist publish ACKs",
-          }
-        );
-      }
-
-      const relayResults = publishResult.results;
-      if (relayResults.length > 0 && relayResults.every((r) => !r.ok)) {
-        throw new Error(
-          "Publish failed on all relays: no relay accepted the event. Check Network settings and try again."
-        );
-      }
-
-      // Transition to PUBLISHED and atomically persist publish metadata. We
-      // also write `signedEvent` (and `nostrEvent` if the caller passed it)
-      // here because the immediate-publish path no longer persists them at
-      // create time  -  see CreateLongFormPostUseCase for why.
-      const publishedPostData: Prisma.LongFormPostUpdateInput = {
-        nostrEventId: validatedSignedEvent.id,
-        publishAttemptId,
-        publishedAt: new Date(),
-        postedAt: new Date(),
-        publishingLockId: null,
-        publishingLockExpiresAt: null,
-        signedEvent: validatedSignedEvent as unknown as Prisma.InputJsonValue,
-      };
-      if (input.nostrEvent) {
-        publishedPostData.nostrEvent =
-          input.nostrEvent as unknown as Prisma.InputJsonValue;
-      }
-      await this.stateMachine.transition(
-        input.postId,
-        input.userId,
-        "PUBLISHED",
-        "Successfully published to Nostr",
-        { additionalPostData: publishedPostData }
+            undefined,
+            observe
+          )
       );
 
       // Send push notification for publish success
@@ -227,6 +150,17 @@ export class PublishLongFormNowUseCase {
         );
       }
     } catch (error) {
+      if (error instanceof PublicationOutcomePendingError) throw error;
+      if (
+        !(await mayFailPublication({
+          postId: input.postId,
+          userId: input.userId,
+          article: true,
+          lockId: lease.lockId,
+        }))
+      ) {
+        throw new PublicationOutcomePendingError();
+      }
       const err = error instanceof Error ? error : new Error(String(error));
 
       try {
@@ -234,8 +168,9 @@ export class PublishLongFormNowUseCase {
           input.postId,
           input.userId,
           "FAILED",
-          `Publish failed: ${err.message}`,
+          "SmartFlowSocial could not publish this article",
           {
+            publishLockId: lease.lockId,
             additionalPostData: {
               publishingLockId: null,
               publishingLockExpiresAt: null,

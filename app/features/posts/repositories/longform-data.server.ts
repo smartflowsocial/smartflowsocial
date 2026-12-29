@@ -2,12 +2,10 @@
  * LongFormPost and LongFormPostStateTransition data. Prisma confined here.
  */
 
-import type { Prisma as PrismaClient } from "@prisma/client";
-
 import type { Prisma } from "~/features/posts/data/posts-prisma-types.server";
 import {
   postReferenceCustodyEnabled,
-  protectPersistedPost,
+  queuePostReferenceCustody,
 } from "~/features/posts/repositories/post-reference-custody.server";
 import { createOutboxEventInTransaction } from "~/infra/outbox/outbox.server";
 import type { LongFormPostScheduledPayload } from "~/infra/outbox/outbox.server";
@@ -56,9 +54,10 @@ export async function updateLongFormPost(
 ) {
   if (postReferenceCustodyEnabled())
     return prisma.$transaction(async (tx) =>
-      protectPersistedPost(
+      queuePostReferenceCustody(
         tx,
-        await tx.longFormPost.update({ where: { id: postId, userId }, data })
+        await tx.longFormPost.update({ where: { id: postId, userId }, data }),
+        true
       )
     );
   return prisma.longFormPost.update({
@@ -71,13 +70,18 @@ export async function updateLongFormPostInTx(
   tx: Tx,
   postId: string,
   userId: string,
-  data: Parameters<typeof prisma.longFormPost.update>[0]["data"]
+  data: Parameters<typeof prisma.longFormPost.update>[0]["data"],
+  expected?: {
+    currentState?: string;
+    publishAttemptId?: string;
+    publishingLockId?: string | null;
+  }
 ) {
   const updated = await tx.longFormPost.update({
-    where: { id: postId, userId },
+    where: { id: postId, userId, ...expected },
     data,
   });
-  return protectPersistedPost(tx, updated);
+  return queuePostReferenceCustody(tx, updated, true);
 }
 
 export async function createLongFormPostStateTransitionInTx(
@@ -132,7 +136,7 @@ export async function runCreateScheduledLongFormPostInTransaction(
     await import("~/lib/idempotency.server");
   return prisma.$transaction(async (tx) => {
     const post = await tx.longFormPost.create({ data });
-    await protectPersistedPost(tx, post);
+    await queuePostReferenceCustody(tx, post, true);
     const payload: LongFormPostScheduledPayload = {
       ...outboxParams.payload,
       postId: post.id,
@@ -147,7 +151,7 @@ export async function runCreateScheduledLongFormPostInTransaction(
       eventId
     );
     await createOutboxEventInTransaction(
-      tx as PrismaClient.TransactionClient,
+      tx,
       "LONGFORM_SCHEDULED",
       post.id,
       "LongFormPost",
@@ -206,13 +210,13 @@ export async function runScheduleLongFormPostInTransaction(
         queueHeldByQueueTypeId: null,
       },
     });
-    await protectPersistedPost(tx, updated);
+    await queuePostReferenceCustody(tx, updated, true);
     await tx.longFormPostStateTransition.create({
       data: { longFormPostId: postId, fromState, toState, reason },
     });
     try {
       await createOutboxEventInTransaction(
-        tx as PrismaClient.TransactionClient,
+        tx,
         "LONGFORM_SCHEDULED",
         postId,
         "LongFormPost",

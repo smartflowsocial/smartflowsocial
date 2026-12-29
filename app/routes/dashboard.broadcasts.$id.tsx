@@ -34,6 +34,7 @@ import {
   campaignSelectClassNames,
 } from "~/features/campaign-ui";
 import { requireAnySubscription } from "~/features/payments";
+import { withCSRFProtection } from "~/lib/csrf.server";
 import { formatNpubShort } from "~/lib/nostr-conversion";
 import { streamLoaderData } from "~/lib/remix/stream-loader-data.server";
 import { cn } from "~/lib/utils";
@@ -108,7 +109,9 @@ export async function loader({ request, url, params }: LoaderFunctionArgs) {
   };
 }
 
-export async function action({ request, params }: ActionFunctionArgs) {
+export const action = withCSRFProtection(handleAction);
+
+async function handleAction({ request, params }: ActionFunctionArgs) {
   const userId = await requireUserId(request);
   await requireAnySubscription(userId);
 

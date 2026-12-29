@@ -2,10 +2,13 @@ import { createHash } from "node:crypto";
 
 import type { Contest, Giveaway, Prisma } from "@prisma/client";
 import { verifyEvent } from "nostr-tools";
-import { Pool } from "pg";
+import type { Pool } from "pg";
 import { z } from "zod";
 
-import { reserveWithLockRetry } from "~/lib/nostrmash-reservation.server";
+import {
+  createCustodyPool,
+  reserveWithLockRetry,
+} from "~/lib/nostrmash-reservation.server";
 import type { prisma } from "~/lib/prisma.server";
 import { signedEventSchema } from "~/lib/validation/schemas/nostr-events.schemas";
 
@@ -34,12 +37,7 @@ export function financialCustody() {
       "Financial custody requires a restricted producer login and exact lifecycle generation"
     );
   }
-  pool ??= new Pool({
-    connectionString,
-    max: 2,
-    connectionTimeoutMillis: 1000,
-    query_timeout: 2250,
-  });
+  pool ??= createCustodyPool(connectionString, "financial");
   return { pool, generation, digest };
 }
 

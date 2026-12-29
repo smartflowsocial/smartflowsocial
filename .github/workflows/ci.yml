@@ -356,13 +356,13 @@ jobs:
       - name: Verify schema, plans, and payout index
         run: pnpm exec tsx scripts/verify-migrated-database.ts
 
-      - name: Verify the migrated queue publication custody transaction
+      - name: Verify publication and custody recovery on the migrated schema
         env:
           TEST_DATABASE_URL: ${{ env.DATABASE_URL }}
           VERIFY_QUEUE_CUSTODY_TRIGGER: "true"
         run: >-
           pnpm exec vitest run tests/integration/state-machine/post-state-machine.integration.test.ts
-          -t 'rolls back (the migrated queue publication|a retry transition)'
+          tests/integration/publication-resilience.test.ts
 
       - name: Verify relationship and broadcast jobs on the migrated schema
         env:
@@ -430,6 +430,9 @@ jobs:
 
       - name: Build production image
         run: docker build --build-arg SOURCE_COMMIT="${{ github.sha }}" --build-arg BUILD_TIME="$(date -u +%Y-%m-%dT%H:%M:%SZ)" --tag smartflowsocial:ci .
+
+      - name: Check the candidate against a private custody socket
+        run: bash scripts/test-custody-runtime.sh smartflowsocial:ci
 
       - name: Boot the image against Postgres and Redis
         run: |
