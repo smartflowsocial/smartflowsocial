@@ -116,18 +116,31 @@ export async function readCanonicalNoteCountsBatch(ids: readonly string[]) {
   );
 }
 
+type AnalyticsLookup = EventLookup | { status: "unavailable" };
+const deferredStatuses = [429, 503];
+
+function analyticsLookup(
+  response: { status: number; body: unknown } | null,
+  eventId: string
+): AnalyticsLookup {
+  if (!response) return { status: "error" };
+  if (deferredStatuses.includes(response.status))
+    return { status: "unavailable" };
+  return parseEventLookup(response.status, response.body, eventId);
+}
+
 export interface NostrMashAnalyticsClient {
   listAuthorPage(
     pubkey: string,
     stream: AuthorStream,
     cursor: string | null
   ): Promise<AuthorPage | null>;
-  lookupEvent(eventId: string): Promise<EventLookup>;
+  lookupEvent(eventId: string): Promise<AnalyticsLookup>;
   readNoteSummary(
     eventId: string,
     includeIndexTiming?: boolean
   ): Promise<{
-    lookup: EventLookup;
+    lookup: AnalyticsLookup;
     counts: EventCountsSnapshot | null;
     firstIndexedAt?: Date;
   }>;
@@ -158,6 +171,7 @@ export async function nostrmashRequest(
     timeoutMs: number;
     serviceToken?: string;
     readErrorStatusOnly?: boolean;
+    deferOnStatus?: readonly number[];
   }
 ): Promise<{ status: number; body: unknown } | null> {
   const base = nostrmashBaseUrl();
@@ -175,6 +189,11 @@ export async function nostrmashRequest(
     });
     if (init.readErrorStatusOnly && !response.ok) {
       await response.body?.cancel();
+      return { status: response.status, body: null };
+    }
+    if (init.deferOnStatus?.includes(response.status)) {
+      // A broken proxy error body must not discard a known backoff status.
+      await response.body?.cancel().catch(() => undefined);
       return { status: response.status, body: null };
     }
     const text = await response.text();
@@ -236,20 +255,19 @@ export function createNostrMashAnalyticsClient(options?: {
     },
     async lookupEvent(eventId) {
       const response = await nostrmashRequest(
-        `/api/v1/events/${encodeURIComponent(eventId)}`,
-        { timeoutMs }
+        `/api/v1/events/${encodeURIComponent(eventId)}?lookup_status=explicit`,
+        { timeoutMs, deferOnStatus: deferredStatuses }
       );
-      if (!response) return { status: "error" };
-      return parseEventLookup(response.status, response.body, eventId);
+      return analyticsLookup(response, eventId);
     },
     async readNoteSummary(eventId, includeIndexTiming = false) {
       const timing = includeIndexTiming ? "&include_index_timing=true" : "";
       const response = await nostrmashRequest(
-        `/api/v1/notes/${encodeURIComponent(eventId)}/summary?include_activity=false&include_report_count=true${timing}`,
-        { timeoutMs }
+        `/api/v1/notes/${encodeURIComponent(eventId)}/summary?include_activity=false&include_report_count=true${timing}&lookup_status=explicit`,
+        { timeoutMs, deferOnStatus: deferredStatuses }
       );
       const body = asRecord(response?.body);
-      const lookup = parseEventLookup(response?.status ?? 0, body, eventId);
+      const lookup = analyticsLookup(response, eventId);
       const partial = body?.["partial"];
       const counts =
         lookup.status === "present" &&

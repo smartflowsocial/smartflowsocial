@@ -291,6 +291,11 @@ worker to include viewer-triggered reads and background sweeps.
   behavior across releases.
 - `analytics_post_snapshot_checks_total` distinguishes saved NostrMash and Nostr cache totals, an
   index miss, and a source outage. It excludes checks skipped before contacting the source.
+  Individual note summaries and exact event reads require NostrMash support for
+  `lookup_status=explicit`. A temporary lookup failure that looks like a 404 on older servers cannot
+  be distinguished from absence there. On HTTP 429 or 503, let the next scheduled check try again.
+  The sweep records an unavailable check and writes no observation. A confirmed `404 not_found`
+  still allows a usable cache thread to supply counts.
 - `analytics_post_sweeps_total` and `analytics_post_sweep_last_success_timestamp_seconds` expose
   scheduled sweep health. A completed sweep can still have misses or no active accounts. Pair sweep
   age with the per-check outcomes when investigating a stall.
