@@ -34,7 +34,7 @@ export class PostStateMachine {
     targetState: PostState,
     reason: string,
     options?: {
-      publishLockId?: string;
+      publishLockId?: string | null;
       additionalPostData?: Prisma.PostUpdateInput;
     }
   ): Promise<void> {
@@ -47,11 +47,16 @@ export class PostStateMachine {
     }
 
     const state = currentState;
+    const expected = {
+      currentState: state,
+      publishingLockId: options?.publishLockId,
+    };
 
     if (state === targetState) {
       const data = options?.additionalPostData;
       if (data) {
         if (
+          options.publishLockId !== undefined ||
           (state === "PUBLISHED" && creatorPublicationRetentionConfigured()) ||
           (postReferenceCustodyEnabled() &&
             (state === "SCHEDULED" ||
@@ -59,7 +64,7 @@ export class PostStateMachine {
               state === "PUBLISHED"))
         ) {
           await runTransaction((tx) =>
-            updatePostInTx(tx, postId, userId, data)
+            updatePostInTx(tx, postId, userId, data, expected)
           );
         } else {
           await updatePost(postId, userId, data);
@@ -80,7 +85,7 @@ export class PostStateMachine {
             currentState: targetState,
             ...(options?.additionalPostData ?? {}),
           },
-          { currentState: state, publishingLockId: options?.publishLockId }
+          expected
         );
       } catch (error: unknown) {
         if (

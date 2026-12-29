@@ -223,7 +223,8 @@ async function transitionPostToFailed(input: {
       input.postId,
       input.userId,
       "PUBLISHING",
-      "Job started processing (before error)"
+      "Job started processing (before error)",
+      { publishLockId: input.lockId ?? null }
     );
   }
 
@@ -232,15 +233,15 @@ async function transitionPostToFailed(input: {
     input.userId,
     "FAILED",
     input.errorMessage,
-    input.lockId
-      ? {
-          publishLockId: input.lockId,
-          additionalPostData: {
-            publishingLockId: null,
-            publishingLockExpiresAt: null,
-          },
-        }
-      : undefined
+    {
+      publishLockId: input.lockId ?? null,
+      ...(input.lockId && {
+        additionalPostData: {
+          publishingLockId: null,
+          publishingLockExpiresAt: null,
+        },
+      }),
+    }
   );
 }
 
@@ -867,7 +868,8 @@ export async function runScheduledPostJob(input: {
     postId,
     userId,
     "PUBLISHING",
-    "Job started processing"
+    "Job started processing",
+    { publishLockId: lease.lockId }
   );
 
   let eventToPublish: SignedEvent | undefined =

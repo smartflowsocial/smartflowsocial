@@ -74,7 +74,7 @@ export async function updateLongFormPostInTx(
   expected?: {
     currentState?: string;
     publishAttemptId?: string;
-    publishingLockId?: string;
+    publishingLockId?: string | null;
   }
 ) {
   const updated = await tx.longFormPost.update({

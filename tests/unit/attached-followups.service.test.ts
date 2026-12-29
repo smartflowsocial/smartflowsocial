@@ -8,7 +8,6 @@ const {
   mockCreateMany,
   mockUpdate,
   mockCreate,
-  mockFindFirst,
   mockPrisma,
 } = vi.hoisted(() => {
   const mockCancelPostJob = vi.fn();
@@ -18,7 +17,6 @@ const {
   const mockCreateMany = vi.fn();
   const mockUpdate = vi.fn();
   const mockCreate = vi.fn();
-  const mockFindFirst = vi.fn();
   const mockTx = {
     post: {
       findMany: mockFindMany,
@@ -37,7 +35,6 @@ const {
     ),
     post: {
       findMany: vi.fn(),
-      findFirst: mockFindFirst,
     },
   };
   return {
@@ -48,7 +45,6 @@ const {
     mockCreateMany,
     mockUpdate,
     mockCreate,
-    mockFindFirst,
     mockPrisma,
   };
 });
@@ -75,7 +71,7 @@ describe("attached-followups service", () => {
   });
 
   it("discardScheduledPost cancels scheduled post and clears schedule metadata", async () => {
-    mockFindFirst.mockResolvedValue({ currentState: "SCHEDULED" });
+    mockUpdateMany.mockResolvedValue({ count: 1 });
 
     const discarded = await discardScheduledPost({
       postId: "child-1",
@@ -84,13 +80,27 @@ describe("attached-followups service", () => {
     });
 
     expect(discarded).toBe(true);
-    expect(mockUpdate).toHaveBeenCalled();
+    const update = mockUpdateMany.mock.calls[0]?.[0] as {
+      where: unknown;
+      data: unknown;
+    };
+    expect(update.where).toEqual({
+      id: "child-1",
+      userId: "user-1",
+      currentState: "SCHEDULED",
+      publishingLockId: null,
+    });
+    expect(update.data).toMatchObject({
+      currentState: "CANCELLED",
+      signingState: "invalidated",
+      scheduledAtUtc: null,
+    });
     expect(mockCreate).toHaveBeenCalled();
     expect(mockCancelPostJob).toHaveBeenCalledWith("child-1");
   });
 
   it("discardScheduledPost skips queue cancellation when cancelJob is false", async () => {
-    mockFindFirst.mockResolvedValue({ currentState: "SCHEDULED" });
+    mockUpdateMany.mockResolvedValue({ count: 1 });
 
     const discarded = await discardScheduledPost({
       postId: "child-1",
@@ -100,19 +110,17 @@ describe("attached-followups service", () => {
     });
 
     expect(discarded).toBe(true);
-    // State is still transitioned to CANCELLED...
-    expect(mockUpdate).toHaveBeenCalledTimes(2);
+    expect(mockUpdateMany).toHaveBeenCalledOnce();
     expect(mockCreate).toHaveBeenCalledTimes(1);
     const transition = mockCreate.mock.calls[0]?.[0] as {
       data: { toState: string };
     };
     expect(transition.data.toState).toBe("CANCELLED");
-    // ...but the (locked, in-flight) BullMQ job is left alone
     expect(mockCancelPostJob).not.toHaveBeenCalled();
   });
 
   it("discardScheduledPost is a no-op when post is not scheduled", async () => {
-    mockFindFirst.mockResolvedValue({ currentState: "PUBLISHED" });
+    mockUpdateMany.mockResolvedValue({ count: 0 });
 
     const discarded = await discardScheduledPost({
       postId: "child-1",
@@ -121,6 +129,7 @@ describe("attached-followups service", () => {
     });
 
     expect(discarded).toBe(false);
+    expect(mockCreate).not.toHaveBeenCalled();
     expect(mockCancelPostJob).not.toHaveBeenCalled();
   });
 

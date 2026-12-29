@@ -125,7 +125,8 @@ async function transitionLongFormPostToFailed(input: {
       input.postId,
       input.userId,
       "PUBLISHING",
-      "Job started processing (before error)"
+      "Job started processing (before error)",
+      { publishLockId: input.lockId ?? null }
     );
   }
 
@@ -134,15 +135,15 @@ async function transitionLongFormPostToFailed(input: {
     input.userId,
     "FAILED",
     input.errorMessage,
-    input.lockId
-      ? {
-          publishLockId: input.lockId,
-          additionalPostData: {
-            publishingLockId: null,
-            publishingLockExpiresAt: null,
-          },
-        }
-      : undefined
+    {
+      publishLockId: input.lockId ?? null,
+      ...(input.lockId && {
+        additionalPostData: {
+          publishingLockId: null,
+          publishingLockExpiresAt: null,
+        },
+      }),
+    }
   );
 }
 
@@ -474,7 +475,8 @@ export async function runScheduledLongFormPostJob(input: {
     postId,
     userId,
     "PUBLISHING",
-    "Publishing longform post from queue"
+    "Publishing longform post from queue",
+    { publishLockId: lease.lockId }
   );
 
   requireScheduledEventOwner(validatedSignedEvent, existingPost.user.npub);

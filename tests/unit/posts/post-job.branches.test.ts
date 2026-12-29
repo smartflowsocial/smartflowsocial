@@ -1743,7 +1743,9 @@ describe("post job branches", () => {
         willRetry: false,
         errorType: "TypeError",
       });
-      expect(mockTransition.mock.calls[0]?.[4]).toBeUndefined();
+      expect(mockTransition.mock.calls[0]?.[4]).toEqual({
+        publishLockId: null,
+      });
 
       mockSendFailure.mockClear();
       mockRecordFailed.mockClear();

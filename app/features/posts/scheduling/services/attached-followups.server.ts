@@ -87,18 +87,16 @@ export async function discardScheduledPost(input: {
   reason: string;
   cancelJob?: boolean;
 }): Promise<boolean> {
-  const post = await prisma.post.findFirst({
-    where: { id: input.postId, userId: input.userId },
-    select: { currentState: true },
-  });
-  if (post?.currentState !== "SCHEDULED") {
-    return false;
-  }
-
-  await prisma.$transaction(async (tx) => {
-    await tx.post.update({
-      where: { id: input.postId, userId: input.userId },
+  const discarded = await prisma.$transaction(async (tx) => {
+    const changed = await tx.post.updateMany({
+      where: {
+        id: input.postId,
+        userId: input.userId,
+        currentState: "SCHEDULED",
+        publishingLockId: null,
+      },
       data: {
+        currentState: "CANCELLED",
         scheduledAtUtc: null,
         signingState: "invalidated",
         signedEvent: Prisma.DbNull,
@@ -106,19 +104,18 @@ export async function discardScheduledPost(input: {
         signedChildEventId: null,
       },
     });
+    if (changed.count !== 1) return false;
     await tx.postStateTransition.create({
       data: {
         postId: input.postId,
-        fromState: post.currentState,
+        fromState: "SCHEDULED",
         toState: "CANCELLED",
         reason: input.reason,
       },
     });
-    await tx.post.update({
-      where: { id: input.postId, userId: input.userId },
-      data: { currentState: "CANCELLED" },
-    });
+    return true;
   });
+  if (!discarded) return false;
 
   if (input.cancelJob ?? true) {
     await cancelPostJob(input.postId);

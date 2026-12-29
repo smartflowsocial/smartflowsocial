@@ -40,7 +40,7 @@ export async function updatePostInTx(
   expected?: {
     currentState?: string;
     publishAttemptId?: string;
-    publishingLockId?: string;
+    publishingLockId?: string | null;
   }
 ) {
   const updated = await tx.post.update({

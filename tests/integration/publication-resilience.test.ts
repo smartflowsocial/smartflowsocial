@@ -11,6 +11,7 @@ import {
   recoverPublication,
   type deliverPublication as DeliverPublicationType,
 } from "~/features/posts/repositories/publication-delivery.server";
+import { PostStateMachine } from "~/features/posts/state-machine/post-state-machine.server";
 import { processOutboxEvents } from "~/infra/outbox/outbox-worker.server";
 import { InternalNostrPublisher } from "~/infra/publishers/internal-nostr-publisher.server";
 import {
@@ -255,6 +256,52 @@ describe.skipIf(disabled)("publication and optional retention", () => {
         })
       ).toBe(1);
       expect(dispatch).toHaveBeenCalledOnce();
+    } finally {
+      await cleanPost(post.id, user.id);
+    }
+  });
+
+  it("fences an expired worker and a failure from before a lease was acquired", async () => {
+    const relay = "wss://relay.example";
+    const { event, post, user } = await makePost([relay]);
+    const identity = { postId: post.id, userId: user.id };
+    try {
+      const stale = (await acquirePostPublishLease({
+        ...identity,
+        now: new Date(Date.now() - 60_000),
+      }))!;
+      const current = (await acquirePostPublishLease(identity))!;
+      const dispatch = vi.fn();
+      await expect(
+        deliverPublication(
+          {
+            ...identity,
+            event,
+            article: false,
+            attemptId: "stale-attempt",
+            relays: [relay],
+            lease: stale,
+          },
+          dispatch
+        )
+      ).rejects.toBeInstanceOf(PublicationOutcomePendingError);
+      await expect(
+        new PostStateMachine().transition(
+          post.id,
+          user.id,
+          "FAILED",
+          "stale failure",
+          { publishLockId: null }
+        )
+      ).rejects.toThrow();
+      expect(dispatch).not.toHaveBeenCalled();
+      expect(
+        await prisma.post.findUnique({ where: { id: post.id } })
+      ).toMatchObject({
+        currentState: "PUBLISHING",
+        publishingLockId: current.lockId,
+        publishAttemptId: null,
+      });
     } finally {
       await cleanPost(post.id, user.id);
     }
