@@ -3,22 +3,7 @@
  * Tests app/lib/markdown-sanitize.ts (server wrapper adds logging in markdown-sanitizer.server.ts)
  */
 
-import { describe, it, expect, vi, beforeEach } from "vitest";
-
-// Mock marked
-vi.mock("marked", () => ({
-  marked: vi.fn((markdown: string) => {
-    // Simple mock that converts markdown-like patterns to HTML
-    return markdown
-      .replace(/^# (.*)$/gm, "<h1>$1</h1>")
-      .replace(/^## (.*)$/gm, "<h2>$1</h2>")
-      .replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>")
-      .replace(/\*(.*?)\*/g, "<em>$1</em>")
-      .replace(/\[(.*?)\]\((.*?)\)/g, '<a href="$2">$1</a>')
-      .replace(/!\[(.*?)\]\((.*?)\)/g, '<img src="$2" alt="$1">')
-      .replace(/`(.*?)`/g, "<code>$1</code>");
-  }),
-}));
+import { describe, it, expect } from "vitest";
 
 import {
   sanitizeMarkdown,
@@ -27,10 +12,6 @@ import {
 } from "~/lib/markdown-sanitize";
 
 describe("Markdown Sanitizer", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
-
   describe("sanitizeMarkdown", () => {
     it("should sanitize basic markdown", () => {
       const markdown = "# Title\n\n**Bold** text";
@@ -73,19 +54,24 @@ describe("Markdown Sanitizer", () => {
       const markdown = "![Alt](https://example.com/image.jpg)";
       const result = sanitizeMarkdown(markdown);
 
-      // The mock converts ![]() to <img>, but the actual function processes it differently
-      // Just check that the URL is present in some form
-      expect(result).toContain("https://example.com/image.jpg");
+      expect(result).toContain('src="https://example.com/image.jpg"');
     });
 
     it("should escape code blocks properly", () => {
-      const markdown = "```\n<script>alert('xss')</script>\n```";
+      const markdown = "```html\n<example>one & two</example>\n```";
       const result = sanitizeMarkdown(markdown);
 
-      // The mock converts ``` to <code>, but actual function handles code blocks differently
-      // Just verify script tags are removed
-      expect(result).not.toContain("<script>");
-      expect(result).not.toContain("alert");
+      expect(result).toContain('<pre><code class="language-html">');
+      expect(result).toContain("&lt;example&gt;one &amp; two&lt;/example&gt;");
+    });
+
+    it("sanitizes raw HTML inside code elements", () => {
+      const result = sanitizeMarkdown(
+        '<pre><code>sample<iframe title="fixture"></iframe></code></pre>'
+      );
+
+      expect(result).toContain("<pre><code>sample</code></pre>");
+      expect(result).not.toContain("<iframe");
     });
   });
 
