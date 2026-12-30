@@ -4,7 +4,9 @@ import { env } from "~/lib/env.server";
 import { safeConsoleError } from "~/lib/secrets-sanitizer.server";
 
 // Encryption version constants
-const VERSION_GCM = 0x02; // AES-256-GCM
+const VERSION_GCM = 0x02; // Legacy wallet records
+const WALLET_RECORD_PREFIX = "nwc3";
+const WALLET_KEY_ID_LENGTH = 24;
 
 // Algorithm and length constants
 const ALGORITHM_GCM = "aes-256-gcm";
@@ -17,8 +19,7 @@ const VERSION_LENGTH = 1;
 /**
  * Derive encryption key from SESSION_SECRET
  */
-function deriveKey(salt: Buffer): Buffer {
-  const sessionSecret = env.SESSION_SECRET;
+function deriveKey(salt: Buffer, sessionSecret = env.SESSION_SECRET): Buffer {
   if (!sessionSecret) {
     throw new Error(
       "SESSION_SECRET environment variable is required for encryption"
@@ -68,7 +69,10 @@ export function encrypt(text: string): string {
  * Decrypt sensitive data (AES-256-GCM format only)
  * Format: [VERSION(1)] [SALT(32)] [IV(12)] [ENCRYPTED_DATA] [AUTH_TAG(16)]
  */
-export function decrypt(encryptedData: string): string {
+export function decrypt(encryptedData: string, userId?: string): string {
+  if (encryptedData.startsWith(WALLET_RECORD_PREFIX + ".")) {
+    return decryptWalletRecord(encryptedData, userId);
+  }
   try {
     const combined = Buffer.from(encryptedData, "base64");
 
@@ -89,7 +93,11 @@ export function decrypt(encryptedData: string): string {
       combined.length - AUTH_TAG_LENGTH
     );
 
-    const key = deriveKey(salt);
+    const configuredLegacySecret = process.env["WALLET_LEGACY_SECRET"];
+    const legacySecret =
+      configuredLegacySecret === "" ? undefined : configuredLegacySecret;
+    if (legacySecret === "disabled") throw new WalletCredentialUnavailable();
+    const key = deriveKey(salt, legacySecret ?? env.SESSION_SECRET);
     const decipher = crypto.createDecipheriv(ALGORITHM_GCM, key, iv);
     decipher.setAuthTag(authTag);
 
@@ -101,8 +109,91 @@ export function decrypt(encryptedData: string): string {
     // Use safe logging to prevent sensitive data in logs
 
     safeConsoleError("Decryption failed");
-    throw new Error("Failed to decrypt data");
+    throw new WalletCredentialUnavailable();
   }
+}
+
+export class WalletCredentialUnavailable extends Error {
+  constructor() {
+    super("Wallet credentials are temporarily unavailable");
+    this.name = "WalletCredentialUnavailable";
+  }
+}
+
+function walletKey(value: string | undefined) {
+  if (!value || !/^[0-9a-f]{64}$/i.test(value)) {
+    throw new WalletCredentialUnavailable();
+  }
+  const bytes = Buffer.from(value, "hex");
+  const id = crypto
+    .createHash("sha256")
+    .update("smartflowsocial/nwc-key/v3\0")
+    .update(bytes)
+    .digest("hex")
+    .slice(0, WALLET_KEY_ID_LENGTH);
+  return { bytes, id };
+}
+
+function walletContext(userId: string, keyId: string): Buffer {
+  return Buffer.from(
+    JSON.stringify(["smartflowsocial", WALLET_RECORD_PREFIX, keyId, userId])
+  );
+}
+
+export function activeWalletKeyId(): string {
+  return walletKey(process.env["WALLET_ENCRYPTION_KEY"]).id;
+}
+
+/** One purpose-specific installation key. The row owner is authenticated as AAD. */
+export function encryptWallet(text: string, userId: string): string {
+  const { bytes, id } = walletKey(process.env["WALLET_ENCRYPTION_KEY"]);
+  const iv = crypto.randomBytes(IV_LENGTH_GCM);
+  const cipher = crypto.createCipheriv(ALGORITHM_GCM, bytes, iv);
+  cipher.setAAD(walletContext(userId, id));
+  const encrypted = Buffer.concat([
+    iv,
+    cipher.update(text, "utf8"),
+    cipher.final(),
+    cipher.getAuthTag(),
+  ]);
+  return [WALLET_RECORD_PREFIX, id, encrypted.toString("base64url")].join(".");
+}
+
+function decryptWalletRecord(record: string, userId?: string): string {
+  try {
+    const [, id, payload, ...rest] = record.split(".");
+    if (!userId || !id || !payload || rest.length)
+      throw new WalletCredentialUnavailable();
+    const current = walletKey(process.env["WALLET_ENCRYPTION_KEY"]);
+    const selected =
+      id === current.id
+        ? current
+        : walletKey(process.env["WALLET_ENCRYPTION_PREVIOUS_KEY"]);
+    if (selected.id !== id) throw new WalletCredentialUnavailable();
+    const combined = Buffer.from(payload, "base64url");
+    if (
+      combined.length <= IV_LENGTH_GCM + AUTH_TAG_LENGTH ||
+      combined.toString("base64url") !== payload
+    )
+      throw new WalletCredentialUnavailable();
+    const decipher = crypto.createDecipheriv(
+      ALGORITHM_GCM,
+      selected.bytes,
+      combined.subarray(0, IV_LENGTH_GCM)
+    );
+    decipher.setAAD(walletContext(userId, id));
+    decipher.setAuthTag(combined.subarray(-AUTH_TAG_LENGTH));
+    return Buffer.concat([
+      decipher.update(combined.subarray(IV_LENGTH_GCM, -AUTH_TAG_LENGTH)),
+      decipher.final(),
+    ]).toString("utf8");
+  } catch {
+    throw new WalletCredentialUnavailable();
+  }
+}
+
+export function isCurrentWalletRecord(record: string, keyId: string): boolean {
+  return record.startsWith(WALLET_RECORD_PREFIX + "." + keyId + ".");
 }
 
 /**

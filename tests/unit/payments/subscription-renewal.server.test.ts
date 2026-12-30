@@ -68,11 +68,13 @@ vi.mock(
   "~/features/payments/services/subscription-renewal-charge.server",
   () => ({ chargeAutoRenewSubscription: infra.chargeAutoRenewSubscription })
 );
-vi.mock("~/features/user", () => users);
+vi.mock("~/features/user", () => ({
+  ...users,
+  getDecryptedUserNWC: infra.decrypt,
+}));
 vi.mock("~/infra/blastr/entitlement-sync.server", () => ({
   afterSubscriptionUpdated: infra.afterSubscriptionUpdated,
 }));
-vi.mock("~/lib/encryption.server", () => ({ decrypt: infra.decrypt }));
 vi.mock("~/lib/error-handler.server", () => ({
   createErrorResponse: infra.createErrorResponse,
 }));

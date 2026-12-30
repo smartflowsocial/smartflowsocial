@@ -17,9 +17,10 @@ import type { SubscriptionBillingPaymentMethod } from "~/features/payments/types
 import {
   disableUserAccount,
   getEnabledUsersWithSubscriptions,
+  getDecryptedUserNWC,
 } from "~/features/user";
 import { afterSubscriptionUpdated } from "~/infra/blastr/entitlement-sync.server";
-import { decrypt } from "~/lib/encryption.server";
+import { WalletCredentialUnavailable } from "~/lib/encryption.server";
 import { createErrorResponse } from "~/lib/error-handler.server";
 import { logError } from "~/lib/error-logger.server";
 import { normalizeError } from "~/lib/errors";
@@ -198,34 +199,34 @@ async function handleRenewalWithNWC(
   });
 
   try {
-    if (!user.encryptedNwc) {
-      throw new Error("User NWC credentials not available");
-    }
-    await attemptRenewal(
-      { ...user, encryptedNwc: user.encryptedNwc },
-      {
-        id: subscription.id,
-        planId: subscription.planId,
-        plan: subscription.plan,
-        currentPeriodEnd: subscription.currentPeriodEnd,
-        Plan:
-          subscription.Plan &&
-          "name" in subscription.Plan &&
-          "price" in subscription.Plan
-            ? {
-                name: String(subscription.Plan.name),
-                price: String(subscription.Plan.price),
-              }
-            : null,
-        billingCadence: subscription.billingCadence ?? "monthly",
-      }
-    );
+    await attemptRenewal(user, {
+      id: subscription.id,
+      planId: subscription.planId,
+      plan: subscription.plan,
+      currentPeriodEnd: subscription.currentPeriodEnd,
+      Plan:
+        subscription.Plan &&
+        "name" in subscription.Plan &&
+        "price" in subscription.Plan
+          ? {
+              name: String(subscription.Plan.name),
+              price: String(subscription.Plan.price),
+            }
+          : null,
+      billingCadence: subscription.billingCadence ?? "monthly",
+    });
     results.renewalSuccess++;
     trackProductEvent("renewal_succeeded", {
       userId: user.id,
       planId: subscription.planId,
     });
   } catch (renewalError: unknown) {
+    if (renewalError instanceof WalletCredentialUnavailable) {
+      results.renewalFailed++;
+      results.errors.push("Wallet credentials are temporarily unavailable");
+      logError(renewalError, { userId: user.id });
+      return;
+    }
     const subNow = await getUserSubscription(user.id);
     const periodEndMs = subNow?.currentPeriodEnd
       ? new Date(subNow.currentPeriodEnd).getTime()
@@ -625,11 +626,6 @@ async function attemptRenewal(
     billingCadence?: "monthly" | "yearly" | null;
   }
 ): Promise<void> {
-  if (!user.encryptedNwc) {
-    throw new Error("User NWC credentials not available");
-  }
-  const decryptedNwc = decrypt(user.encryptedNwc);
-
   const planId = subscription.planId ?? subscription.plan;
   if (!planId) {
     throw new Error("No plan ID found for subscription");
@@ -651,6 +647,8 @@ async function attemptRenewal(
 
   const cadence =
     subscription.billingCadence === "yearly" ? "yearly" : "monthly";
+  const decryptedNwc = await getDecryptedUserNWC(user.id);
+  if (!decryptedNwc) throw new WalletCredentialUnavailable();
   await chargeAutoRenewSubscription({
     userId: user.id,
     nwcUrl: decryptedNwc,

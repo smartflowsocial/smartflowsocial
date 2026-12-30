@@ -21,10 +21,17 @@ import {
   hashBroadcastUnsubscribeToken,
 } from "./broadcast-unsubscribe-crypto";
 
+function unsubscribeKey(secret: string | undefined): string {
+  return secret && secret.length > 0 ? secret : env.SESSION_SECRET;
+}
+
 export function deriveBroadcastUnsubscribeRawToken(
   recipientId: string
 ): string {
-  return deriveWithSecret(recipientId, env.SESSION_SECRET);
+  return deriveWithSecret(
+    recipientId,
+    unsubscribeKey(process.env["BROADCAST_UNSUBSCRIBE_SECRET"])
+  );
 }
 
 export function getBroadcastUnsubscribeBaseUrl(request: Request): string {
@@ -79,16 +86,29 @@ export async function ensureUnsubscribeTokensForCampaign(
 
   await prisma.$transaction(async (tx) => {
     for (const r of campaign.recipients) {
-      const rawToken = deriveBroadcastUnsubscribeRawToken(r.id);
-      const tokenHash = hashBroadcastUnsubscribeToken(rawToken);
-      await tx.broadcastUnsubscribeToken.upsert({
+      const primaryToken = deriveBroadcastUnsubscribeRawToken(r.id);
+      const tokenHash = hashBroadcastUnsubscribeToken(primaryToken);
+      const stored = await tx.broadcastUnsubscribeToken.upsert({
         where: { recipientId: r.id },
         create: {
           recipientId: r.id,
           tokenHash,
         },
         update: {},
+        select: { tokenHash: true },
       });
+      let rawToken = primaryToken;
+      if (stored.tokenHash !== tokenHash) {
+        const previous = unsubscribeKey(
+          process.env["BROADCAST_UNSUBSCRIBE_PREVIOUS_SECRET"]
+        );
+        rawToken = deriveWithSecret(r.id, previous);
+        if (hashBroadcastUnsubscribeToken(rawToken) !== stored.tokenHash) {
+          throw new Error(
+            "Broadcast unsubscribe key for pending recipients is unavailable"
+          );
+        }
+      }
       out.push({
         id: r.id,
         recipientPubkey: r.recipientPubkey,

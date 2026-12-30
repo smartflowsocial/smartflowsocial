@@ -475,7 +475,6 @@ describe("executeCampaignPayoutBatch uncovered branches", () => {
       attemptKey: "attempt_1",
       outcome: "paid",
       preimage: "ab".repeat(32),
-      walletResponse: { preimage: "ab".repeat(32) },
     });
     expect(lastUpdate().status).toBe("complete");
     expect(logger.logError).not.toHaveBeenCalled();

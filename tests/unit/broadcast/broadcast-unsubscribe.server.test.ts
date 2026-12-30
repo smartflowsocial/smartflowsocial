@@ -83,7 +83,11 @@ describe("broadcast unsubscribe", () => {
     prismaMock.broadcastUnsubscribeToken.update.mockReset();
     prismaMock.broadcastSuppression.upsert.mockReset();
     logs.logInfo.mockReset();
-    tx.broadcastUnsubscribeToken.upsert.mockResolvedValue({ id: "token-1" });
+    tx.broadcastUnsubscribeToken.upsert.mockImplementation(
+      async ({ create }: { create: { tokenHash: string } }) => ({
+        tokenHash: create.tokenHash,
+      })
+    );
     prismaMock.broadcastUnsubscribeToken.update.mockResolvedValue({
       id: "token-row-1",
     });
@@ -99,6 +103,31 @@ describe("broadcast unsubscribe", () => {
     expect(deriveBroadcastUnsubscribeRawToken("rec-1")).toBe(
       deriveWithSecret("rec-1", env.SESSION_SECRET)
     );
+  });
+
+  it("keeps the existing pending link when the active secret changes", async () => {
+    const old = deriveWithSecret("rec-1", env.SESSION_SECRET);
+    vi.stubEnv(
+      "BROADCAST_UNSUBSCRIBE_SECRET",
+      "synthetic-new-independent-link-key"
+    );
+    prismaMock.broadcastCampaign.findFirst.mockResolvedValue({
+      id: "campaign-1",
+      recipients: [{ id: "rec-1", recipientPubkey: HEX_A }],
+    });
+    tx.broadcastUnsubscribeToken.upsert.mockResolvedValue({
+      tokenHash: hashBroadcastUnsubscribeToken(old),
+    });
+    try {
+      const result = await ensureUnsubscribeTokensForCampaign(
+        "user-1",
+        "campaign-1",
+        "https://app.example"
+      );
+      expect(result[0]?.unsubscribeUrl).toContain(old);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("prefers APP_URL and otherwise uses the request origin", () => {
@@ -176,6 +205,7 @@ describe("broadcast unsubscribe", () => {
         tokenHash: hashBroadcastUnsubscribeToken(firstToken),
       },
       update: {},
+      select: { tokenHash: true },
     });
     expect(tx.broadcastUnsubscribeToken.upsert).toHaveBeenCalledTimes(2);
   });

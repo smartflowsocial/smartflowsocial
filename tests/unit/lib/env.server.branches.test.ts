@@ -322,7 +322,7 @@ describe("env.server validation branches", () => {
     ["blank session secret", { SESSION_SECRET: " " }, "[REDACTED]"],
     [
       "rediss URL",
-      { REDIS_URL: "rediss://localhost:6379" },
+      { REDIS_URL: "https://localhost:6379" },
       "must be a valid Redis connection string",
     ],
   ])("rejects a %s", async (_label, overrides, snippet) => {

@@ -175,7 +175,7 @@ describe.skipIf(!testUrl || process.env["SKIP_DATABASE_TESTS"] === "true")(
       expect(failed).toMatchObject({
         attempts: 1,
         processingLockId: null,
-        lastError: "synthetic queue outage",
+        lastError: "OUTBOX_RETRYABLE_FAILURE",
         processedAt: null,
       });
       expect(failed.nextAttemptAt).toBeInstanceOf(Date);

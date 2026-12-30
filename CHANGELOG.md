@@ -9,6 +9,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/) and this 
 
 ## [Unreleased]
 
+- Encrypt new saved wallet connections with a dedicated installation key. The maintenance release
+  reads older records and includes an independent verification and migration command.
+- Show wallet status without decrypting credentials and distinguish an unavailable key from a
+  disconnected wallet.
+- Limit sensitive information in monitoring, publishing diagnostics and push notifications.
+- Document encrypted Docker recovery archives and show when Blossom uploads become public.
+
+Self-hosted operators should provision the new secrets and preserve the original installation secret
+during the first transition. Follow the
+[wallet-key cutover and recovery procedure](docs/operations/wallet-key-cutover.md).
+
 ## [1.0.8]
 
 - Preserve confirmed relay delivery and its original timestamp when analytics retention is

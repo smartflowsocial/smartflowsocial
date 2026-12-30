@@ -1,59 +1,58 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-const mockFindUserEncryptedNwc = vi.fn();
-const mockValidateNWCString = vi.fn();
-const mockDecrypt = vi.fn();
-
-vi.mock("~/features/user/repositories/nwc-data.server", () => ({
-  findUserEncryptedNwc: (...args: unknown[]) =>
-    mockFindUserEncryptedNwc(...args),
+const repo = vi.hoisted(() => ({
+  findUserEncryptedNwc: vi.fn(),
   findUserNwcFields: vi.fn(),
   updateUserNwc: vi.fn(),
   updateUserNwcEnabled: vi.fn(),
   clearUserNwc: vi.fn(),
   touchUserNwcLastUsed: vi.fn(),
 }));
+vi.mock("~/features/user/repositories/nwc-data.server", () => repo);
 
-vi.mock("~/lib/encryption.server", () => ({
-  decrypt: (...args: unknown[]) => mockDecrypt(...args),
-  encrypt: vi.fn(),
-  maskNWCString: vi.fn(),
-  validateNWCString: (...args: unknown[]) => mockValidateNWCString(...args),
-}));
+import {
+  getDecryptedUserNWC,
+  getUserNWC,
+  hasConfiguredNwc,
+  updateUserNWC,
+} from "~/features/user/services/nwc.server";
+import { WalletCredentialUnavailable } from "~/lib/encryption.server";
 
-import { hasUsableNwc } from "~/features/user/services/nwc.server";
+afterEach(() => vi.unstubAllEnvs());
 
-describe("hasUsableNwc", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
-
-  it("returns false when nwc is disabled and empty", async () => {
-    mockFindUserEncryptedNwc.mockResolvedValue({
-      encryptedNwc: null,
-      nwcEnabled: false,
-    });
-
-    await expect(hasUsableNwc("u1")).resolves.toBe(false);
-  });
-
-  it("returns false when enabled but encrypted secret is missing", async () => {
-    mockFindUserEncryptedNwc.mockResolvedValue({
-      encryptedNwc: null,
+describe("stored wallet access", () => {
+  it("can render configured state with no usable encryption key", async () => {
+    vi.stubEnv("WALLET_ENCRYPTION_KEY", "invalid");
+    repo.findUserNwcFields.mockResolvedValue({
+      configured: true,
       nwcEnabled: true,
     });
-
-    await expect(hasUsableNwc("u1")).resolves.toBe(false);
+    await expect(hasConfiguredNwc("u1")).resolves.toBe(true);
+    await expect(getUserNWC("u1")).resolves.toMatchObject({
+      enabled: true,
+      maskedString: "Connected wallet",
+    });
+    expect(repo.findUserEncryptedNwc).not.toHaveBeenCalled();
   });
 
-  it("returns true only when decrypt succeeds and string validates", async () => {
-    mockFindUserEncryptedNwc.mockResolvedValue({
-      encryptedNwc: "enc",
-      nwcEnabled: true,
-    });
-    mockDecrypt.mockReturnValue("nostr+walletconnect://valid");
-    mockValidateNWCString.mockReturnValue(true);
+  it("distinguishes a disconnected wallet from an unreadable saved connection", async () => {
+    repo.findUserEncryptedNwc
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({
+        nwcEnabled: true,
+        encryptedNwc: "corrupt",
+      });
+    await expect(getDecryptedUserNWC("u1")).resolves.toBeNull();
+    await expect(getDecryptedUserNWC("u1")).rejects.toBeInstanceOf(
+      WalletCredentialUnavailable
+    );
+  });
 
-    await expect(hasUsableNwc("u1")).resolves.toBe(true);
+  it("does not save or fall back to the session key when the active wallet key is absent", async () => {
+    vi.stubEnv("WALLET_ENCRYPTION_KEY", "");
+    await expect(
+      updateUserNWC("u1", "nostr+walletconnect://fake-wallet-fixture")
+    ).rejects.toBeInstanceOf(WalletCredentialUnavailable);
+    expect(repo.updateUserNwc).not.toHaveBeenCalled();
   });
 });

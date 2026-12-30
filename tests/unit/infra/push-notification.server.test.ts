@@ -217,10 +217,9 @@ describe("classifyWebPushError", () => {
     expect(classifyWebPushError(webPushError(410)).expired).toBe(true);
     expect(classifyWebPushError(webPushError(404)).expired).toBe(true);
     expect(classifyWebPushError(webPushError(429)).expired).toBe(false);
-    expect(classifyWebPushError(webPushError(500, "")).body).toBeNull();
     expect(
-      classifyWebPushError(webPushError(500, "x".repeat(800))).body
-    ).toHaveLength(500);
+      classifyWebPushError(webPushError(500, "private provider data"))
+    ).toEqual({ statusCode: 500, expired: false });
     expect(
       classifyWebPushError(webPushError(Number.NaN)).statusCode
     ).toBeNull();
@@ -240,7 +239,6 @@ describe("classifyWebPushError", () => {
     expect(classifyWebPushError(null).expired).toBe(false);
     expect(classifyWebPushError(500)).toEqual({
       statusCode: null,
-      body: null,
       expired: false,
     });
   });
@@ -312,19 +310,15 @@ describe("push delivery", () => {
     ).resolves.toEqual({ sent: false, expired: false });
     const logged = logs.logError.mock.calls[0]?.[0];
     expect(logged).toBeInstanceOf(Error);
-    expect((logged as Error).name).toBe("WebPushError");
-    expect((logged as Error).message).toContain("push service status 503");
-    expect((logged as Error).message).toContain("later");
-    expect((logged as Error).stack).toBe("stack-line");
+    expect((logged as Error).message).toBe("Push notification failed");
+    expect((logged as Error).stack).not.toContain("stack-line");
 
     webPush.sendNotification.mockRejectedValueOnce("socket down");
     await expect(
       sendPushNotification(subscription, { title: "Hi", body: "There" })
     ).resolves.toEqual({ sent: false, expired: false });
     const stringError = logs.logError.mock.calls[1]?.[0];
-    expect((stringError as Error).name).toBe("PushError");
-    expect((stringError as Error).message).toContain("status unknown");
-    expect((stringError as Error).message).toContain("socket down");
+    expect((stringError as Error).message).toBe("Push notification failed");
     expect((stringError as Error).stack).not.toBe("stack-line");
   });
 
@@ -397,12 +391,12 @@ describe("push delivery", () => {
     );
     expect(skipped.image).toBe(skipped.icon);
     expect(skipped.data?.["postKind"]).toBe("REPLY");
-    expect(skipped.data?.["queueName"]).toBe("Morning");
+    expect(skipped.data?.["queueName"]).toBeUndefined();
     expect(skipped.data?.["contentType"]).toBe("post");
 
     prismaMock.user.findUnique.mockResolvedValue(
       enabledUser({
-        pushNotifyIncludePreview: null,
+        pushNotifyIncludePreview: true,
         nostrProfile: JSON.stringify({
           display_name: "  ",
           name: "Bea",
@@ -467,7 +461,7 @@ describe("push delivery", () => {
     expect(article.data?.["postKind"]).toBeUndefined();
     expect(article.icon).toBe("/icon-192.png");
     expect(article.title).toContain("npub-short");
-    expect(article.body).toContain("Night");
+    expect(article.body).not.toContain("Night");
     expect(article.body).toContain("Article body");
 
     prismaMock.longFormPost.findUnique.mockResolvedValue({

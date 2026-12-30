@@ -117,7 +117,7 @@ export {
   clearUserNWC,
   getUserNWC,
   getDecryptedUserNWC,
-  hasUsableNwc,
+  hasConfiguredNwc,
   touchUserNwcLastUsed,
 } from "./services/nwc.server";
 

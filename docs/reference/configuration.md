@@ -116,12 +116,14 @@ metadata addresses stay blocked.
 
 ### REDIS_URL
 
-Redis connection string for BullMQ job queues.
+Redis connection string for BullMQ job queues. Prefer `rediss://` with a verified certificate for
+remote Redis. Isolated single-host deployments can use a private local `redis://` connection.
 
 **Format:**
 
 ```
-redis://[password@][host]:[port]/[database]
+redis://[username:password@][host]:[port]/[database]
+rediss://[username:password@][host]:[port]/[database]
 ```
 
 **Examples:**
@@ -688,39 +690,9 @@ SENTRY_DSN=https://abc123@o123456.ingest.sentry.io/123456
 2. Get DSN from project settings
 3. Set as this environment variable
 
-**Required for:**
-
-- Error tracking
-- Performance monitoring
-- Release tracking
-
----
-
-### SENTRY_TRACES_SAMPLE_RATE
-
-Sentry performance tracing sample rate.
-
-**Format:** Number between 0 and 1 (inclusive).
-
-**Example:**
-
-```env
-SENTRY_TRACES_SAMPLE_RATE=0.1
-```
-
----
-
-### SENTRY_PROFILES_SAMPLE_RATE
-
-Sentry profiling sample rate.
-
-**Format:** Number between 0 and 1 (inclusive).
-
-**Example:**
-
-```env
-SENTRY_PROFILES_SAMPLE_RATE=0.05
-```
+Sentry receives redacted failures and static code locations when configured. The application omits
+request data, user identifiers, breadcrumbs, traces, profiles and session replay. Confirm project
+access and retention in the monitoring console.
 
 ---
 

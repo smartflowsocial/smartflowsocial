@@ -24,7 +24,6 @@ export interface UserRunwayFallbackRow {
   nostrProfile: unknown;
   enableMirrorBlossom: boolean;
   mirrorUploadUrls: string[];
-  encryptedNwc: string | null;
   nwcEnabled: boolean;
   nwcLastUsed: Date | null;
   mutedList: unknown;
@@ -581,7 +580,6 @@ export function findUserForRunwayFallbackRow(
       nostrProfile: true,
       enableMirrorBlossom: true,
       mirrorUploadUrls: true,
-      encryptedNwc: true,
       nwcEnabled: true,
       nwcLastUsed: true,
       mutedList: true,

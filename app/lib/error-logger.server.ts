@@ -107,7 +107,17 @@ export function logError(
   // For now, we'll use structured console logging
   if (env.NODE_ENV === "production") {
     // In production, log as JSON for log aggregation services
-    console.error(JSON.stringify(sanitizedLogEntry));
+    console.error(
+      JSON.stringify({
+        timestamp: logEntry.timestamp,
+        level: logEntry.level,
+        environment: logEntry.environment,
+        code: logEntry.error.code,
+        statusCode: logEntry.error.statusCode,
+        method: logEntry.request?.method,
+        correlationId: context.correlationId,
+      })
+    );
   } else {
     // In development, use more readable format
     console.error("\n❌ Error:", {
@@ -166,19 +176,19 @@ export function logError(
  * Log a warning
  */
 export function logWarning(message: string, context: LogContext = {}): void {
-  const logEntry = {
+  const logEntry = sanitizeObject({
     timestamp: new Date().toISOString(),
-    level: "warn" as LogLevel,
+    level: "warn",
     message,
     ...context,
 
     environment: env.NODE_ENV ?? "development",
-  };
+  });
 
   if (env.NODE_ENV === "production") {
     console.warn(JSON.stringify(logEntry));
   } else {
-    console.warn("⚠️  Warning:", message, context);
+    console.warn("⚠️  Warning:", logEntry.message, sanitizeObject(context));
   }
 }
 
@@ -186,19 +196,19 @@ export function logWarning(message: string, context: LogContext = {}): void {
  * Log info
  */
 export function logInfo(message: string, context: LogContext = {}): void {
-  const logEntry = {
+  const logEntry = sanitizeObject({
     timestamp: new Date().toISOString(),
-    level: "info" as LogLevel,
+    level: "info",
     message,
     ...context,
 
     environment: env.NODE_ENV ?? "development",
-  };
+  });
 
   if (env.NODE_ENV === "production") {
     console.info(JSON.stringify(logEntry));
   } else {
-    console.info("ℹ️  Info:", message, context);
+    console.info("ℹ️  Info:", logEntry.message, sanitizeObject(context));
   }
 }
 

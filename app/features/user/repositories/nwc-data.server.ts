@@ -38,15 +38,12 @@ export function clearUserNwc(userId: string): Promise<User> {
   });
 }
 
-export async function findUserNwcFields(userId: string): Promise<{
-  nwcEnabled: boolean;
-  encryptedNwc: string | null;
-  nwcLastUsed: Date | null;
-} | null> {
-  return await prisma.user.findUnique({
-    where: { id: userId },
-    select: { nwcEnabled: true, encryptedNwc: true, nwcLastUsed: true },
+export async function findUserNwcFields(userId: string) {
+  const user = await prisma.user.findFirst({
+    where: { id: userId, encryptedNwc: { not: null } },
+    select: { nwcEnabled: true, nwcLastUsed: true },
   });
+  return user ? { ...user, configured: true } : null;
 }
 
 export async function findUserEncryptedNwc(

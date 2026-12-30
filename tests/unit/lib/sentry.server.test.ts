@@ -117,15 +117,17 @@ describe("sentry server", () => {
     expect(options).toMatchObject({
       dsn: "https://dsn.example/1",
       environment: "production",
-      tracesSampleRate: 0.25,
-      integrations: [],
+      tracesSampleRate: 0,
+      maxBreadcrumbs: 0,
     });
     api.initSentry();
     expect(sentry.init).toHaveBeenCalledTimes(1);
 
     const event = { request: { url: "https://app.example/dashboard" } };
-    expect(options.beforeSend(event)).toBe(event);
-    expect(options.beforeSend({})).toEqual({});
+    expect(options.beforeSend(event)).not.toHaveProperty("request");
+    expect(options.beforeSend({})).toMatchObject({
+      message: "SmartFlowSocial diagnostic",
+    });
     for (const url of [
       "https://app.example/health",
       "https://app.example/metrics",
@@ -139,8 +141,8 @@ describe("sentry server", () => {
       request: { url: "/dashboard" },
       transaction: "GET /dashboard",
     };
-    expect(options.beforeSendTransaction(transaction)).toBe(transaction);
-    expect(options.beforeSendTransaction({})).toEqual({});
+    expect(options.beforeSendTransaction(transaction)).toBeNull();
+    expect(options.beforeSendTransaction({})).toBeNull();
     expect(
       options.beforeSendTransaction({ transaction: "GET /health" })
     ).toBeNull();
@@ -155,77 +157,16 @@ describe("sentry server", () => {
     ).toBeNull();
   });
 
-  it("clamps trace sample rates and defaults by environment", async () => {
-    const cases: Array<{
-      nodeEnv: string | undefined;
-      rate: string | undefined;
-      expected: number;
-      environment: string;
-    }> = [
-      {
-        nodeEnv: "production",
-        rate: undefined,
-        expected: 0.1,
-        environment: "production",
-      },
-      {
-        nodeEnv: "development",
-        rate: undefined,
-        expected: 1,
-        environment: "development",
-      },
-      {
-        nodeEnv: undefined,
-        rate: undefined,
-        expected: 1,
-        environment: "development",
-      },
-      {
-        nodeEnv: "production",
-        rate: "",
-        expected: 0.1,
-        environment: "production",
-      },
-      {
-        nodeEnv: "production",
-        rate: "nope",
-        expected: 0.1,
-        environment: "production",
-      },
-      {
-        nodeEnv: "production",
-        rate: "-0.2",
-        expected: 0,
-        environment: "production",
-      },
-      {
-        nodeEnv: "production",
-        rate: "2",
-        expected: 1,
-        environment: "production",
-      },
-      {
-        nodeEnv: "production",
-        rate: "0",
-        expected: 0,
-        environment: "production",
-      },
-      {
-        nodeEnv: "production",
-        rate: "1",
-        expected: 1,
-        environment: "production",
-      },
-    ];
-    for (const item of cases) {
-      const { options } = await boot({
-        SENTRY_DSN: "https://dsn.example/1",
-        NODE_ENV: item.nodeEnv,
-        SENTRY_TRACES_SAMPLE_RATE: item.rate,
-      });
-      expect(options.tracesSampleRate).toBe(item.expected);
-      expect(options.environment).toBe(item.environment);
-    }
+  it("does not export traces even when a legacy sample-rate variable is set", async () => {
+    const { options } = await boot({
+      SENTRY_DSN: "https://dsn.example/1",
+      NODE_ENV: "production",
+      SENTRY_TRACES_SAMPLE_RATE: "1",
+    });
+    expect(options.tracesSampleRate).toBe(0);
+    expect(
+      options.beforeSendTransaction({ transaction: "private" })
+    ).toBeNull();
   });
 
   it("retries initialization after a thrown Error or string", async () => {
