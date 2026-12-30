@@ -55,7 +55,7 @@ RUN pnpm exec prisma generate && pnpm generate-icons && pnpm run build
 
 # The runtime has no TypeScript loader or app source tree. Ship the same
 # bounded reconciliation commands as the application, without dev dependencies.
-RUN set -eu; for tool in reconcile-checkpoint-evidence reconcile-engagement-evidence reconcile-post-references; do \
+RUN set -eu; for tool in reconcile-checkpoint-evidence reconcile-engagement-evidence reconcile-post-references migrate-wallet-encryption; do \
       node scripts/bundle-node.mjs "scripts/$tool.ts"; \
     done
 

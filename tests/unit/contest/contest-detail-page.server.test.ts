@@ -53,7 +53,7 @@ const posts = vi.hoisted(() => ({
 
 const users = vi.hoisted(() => ({
   getUserNWC: vi.fn(),
-  hasUsableNwc: vi.fn(),
+  hasConfiguredNwc: vi.fn(),
 }));
 
 vi.mock("~/features/contest/contest-actions.server", () => actions);
@@ -114,7 +114,7 @@ import { getUserSubscription } from "~/features/payments/data";
 import { getEffectiveGiveawayPlanLimits } from "~/features/payments/entitlements/deployment-mode.server";
 import { getPlanDisplayName, getUserPlanType } from "~/features/payments/types";
 import { getPostById } from "~/features/posts/server";
-import { getUserNWC, hasUsableNwc } from "~/features/user";
+import { getUserNWC, hasConfiguredNwc } from "~/features/user";
 
 const policyQuote = {
   plannedPayoutSats: 3000,
@@ -176,7 +176,7 @@ describe("contest detail and public pages", () => {
       maskedString: "masked",
       lastUsed: new Date("2026-05-02T03:04:00.000Z"),
     });
-    vi.mocked(hasUsableNwc).mockResolvedValue(true);
+    vi.mocked(hasConfiguredNwc).mockResolvedValue(true);
     vi.mocked(getUserSubscription).mockResolvedValue(null);
     vi.mocked(getUserPlanType).mockReturnValue("starter");
     vi.mocked(getPlanDisplayName).mockReturnValue("Starter");
@@ -331,7 +331,7 @@ describe("contest detail and public pages", () => {
       })
     );
     vi.mocked(getUserNWC).mockResolvedValueOnce({ enabled: false });
-    vi.mocked(hasUsableNwc).mockResolvedValueOnce(false);
+    vi.mocked(hasConfiguredNwc).mockResolvedValueOnce(false);
     vi.mocked(getEffectiveGiveawayPlanLimits).mockReturnValueOnce({
       maxWinnerCount: 3,
       canUseQueueScope: false,

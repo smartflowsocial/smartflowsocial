@@ -51,7 +51,7 @@ import { resolveFinalizationCollection } from "~/features/payments/campaign-fina
 import { createGiveawayFinalizationInvoice } from "~/features/payments/data/payment.commands.server";
 import { getEffectiveGiveawayPlanLimits } from "~/features/payments/entitlements/deployment-mode.server";
 import { getPlanDisplayName, getUserPlanType } from "~/features/payments/types";
-import { getUserNWC, hasUsableNwc } from "~/features/user";
+import { getUserNWC, hasConfiguredNwc } from "~/features/user";
 import { withCSRFProtection } from "~/lib/csrf.server";
 import { ExternalServiceError } from "~/lib/errors";
 import {
@@ -65,7 +65,7 @@ async function loadGiveawayDetailData(userId: string, id: string) {
     getGiveawayById(id, userId),
     getSubscriptionData(userId),
     getUserNWC(userId),
-    hasUsableNwc(userId),
+    hasConfiguredNwc(userId),
   ]);
   if (!giveaway) {
     throw new Response("Not found", { status: 404 });
@@ -385,7 +385,7 @@ async function handleAction({ request, url, params }: ActionFunctionArgs) {
       return redirect("/dashboard/giveaway");
     }
     case "runBatchPayout": {
-      const usableNwc = await hasUsableNwc(userId);
+      const usableNwc = await hasConfiguredNwc(userId);
       if (!usableNwc) {
         return data(
           {

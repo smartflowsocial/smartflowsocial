@@ -41,6 +41,7 @@ import {
   sweepWeeklyAnalytics,
 } from "./app/features/analytics/weekly-review.server";
 import { checkAndRenewSubscriptions } from "./app/features/payments/services/subscription-renewal.server";
+import { purgeExpiredAccessData } from "./app/features/user/data/expired-access-data.server";
 import { purgeRetainedRecords } from "./app/features/user/data/account-data.server";
 import { processDueOwnedObjectDeletions } from "./app/features/user/data/account-object-cleanup.server";
 import {
@@ -131,6 +132,12 @@ const queueBacklogMetricsInterval = setInterval(() => {
     }
   })();
 }, queueBacklogMetricsIntervalMs);
+
+const expiredAccessCleanupInterval = setInterval(() => {
+  void purgeExpiredAccessData().catch(() => {
+    logWarning("Expired access record cleanup failed");
+  });
+}, 60 * 60_000);
 
 const blossomReservationCleanupIntervalMs = 60_000;
 const blossomReservationCleanupInterval = setInterval(() => {
@@ -497,6 +504,7 @@ function shutdownWorker(signal: "SIGTERM" | "SIGINT"): void {
   clearInterval(relayMetricsInterval);
   clearInterval(queueBacklogMetricsInterval);
   clearInterval(blossomReservationCleanupInterval);
+  clearInterval(expiredAccessCleanupInterval);
   workerMetricsServer.close();
   void scheduledPostsWorker.close();
   void scheduledLongFormPostsWorker.close();

@@ -89,7 +89,7 @@ const payload: NotificationPayload = {
 describe("classifyWebPushError", () => {
   it("treats 410 Gone as expired using statusCode, not the message", () => {
     const result = classifyWebPushError(webPushError(410));
-    expect(result).toEqual({ statusCode: 410, body: null, expired: true });
+    expect(result).toEqual({ statusCode: 410, expired: true });
   });
 
   it("treats 404 Not Found as expired", () => {
@@ -101,10 +101,9 @@ describe("classifyWebPushError", () => {
     expect(classifyWebPushError(webPushError(429)).expired).toBe(false);
   });
 
-  it("captures and truncates the response body", () => {
+  it("excludes the response body", () => {
     const result = classifyWebPushError(webPushError(500, "x".repeat(1000)));
-    expect(result.statusCode).toBe(500);
-    expect(result.body).toHaveLength(500);
+    expect(result).toEqual({ statusCode: 500, expired: false });
   });
 
   it("falls back to message heuristics for non-WebPushError shapes", () => {
@@ -114,7 +113,6 @@ describe("classifyWebPushError", () => {
     expect(classifyWebPushError(new Error("ECONNRESET")).expired).toBe(false);
     expect(classifyWebPushError("boom")).toEqual({
       statusCode: null,
-      body: null,
       expired: false,
     });
   });
@@ -170,8 +168,8 @@ describe("sendPushNotification", () => {
       Error,
       Record<string, unknown>,
     ];
-    expect(loggedError.message).toContain("push service status 500");
-    expect(loggedError.message).toContain("internal push error");
+    expect(loggedError.message).toBe("Push notification failed");
+    expect(loggedError.message).not.toContain("internal push error");
     expect(context).toMatchObject({
       statusCode: 500,
       action: "publish_failure",

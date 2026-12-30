@@ -30,6 +30,7 @@ import {
 import { assertBolt11MatchesAuthorizedAmount } from "~/features/referral/bolt11-invoice.server";
 import { fetchLnurlPayInvoice } from "~/features/referral/lnurl-pay.server";
 import { getDecryptedUserNWC } from "~/features/user";
+import { WalletCredentialUnavailable } from "~/lib/encryption.server";
 import { logError } from "~/lib/error-logger.server";
 import { nostrAdapter } from "~/lib/nostr-adapter.server";
 
@@ -327,7 +328,6 @@ async function processOneWinnerForCampaignPayout(args: {
     attemptKey: claim.attemptKey,
     outcome: "paid",
     preimage: payRes.preimage,
-    walletResponse: payRes.walletResponse,
   });
   return { paid: 1, failed: 0, claimNeeded: 0, skipped: 0 };
 }
@@ -471,7 +471,18 @@ async function getEligibility(
       errorMessage: "Payout method is manual",
     };
   }
-  const decrypted = await getDecryptedUserNWC(creatorUserId);
+  let decrypted: string | null;
+  try {
+    decrypted = await getDecryptedUserNWC(creatorUserId);
+  } catch (error) {
+    if (!(error instanceof WalletCredentialUnavailable)) throw error;
+    return {
+      eligible: false,
+      walletMode: "manual",
+      errorCode: "nwc_decrypt_failed",
+      errorMessage: "Creator wallet credentials are temporarily unavailable",
+    };
+  }
   if (!decrypted) {
     return {
       eligible: false,

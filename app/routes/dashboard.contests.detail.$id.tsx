@@ -32,7 +32,7 @@ import { saveContestPresetFromDetailForm } from "~/features/contest/contest-save
 import { requireAnySubscription } from "~/features/payments";
 import { createContestFinalizationInvoice } from "~/features/payments/data/payment.commands.server";
 import { PAYOUT_SKIP_NOTE_WALLET_NOT_CONNECTED } from "~/features/payments/payout-skip-messages.server";
-import { hasUsableNwc } from "~/features/user";
+import { hasConfiguredNwc } from "~/features/user";
 import { withCSRFProtection } from "~/lib/csrf.server";
 import { ExternalServiceError } from "~/lib/errors";
 import { featureFlags } from "~/lib/feature-flags.server";
@@ -188,7 +188,7 @@ async function handleContestDetailIntent(args: {
       return redirect(`/dashboard/contests/detail/${contestId}`);
     }
     case "runBatchPayout": {
-      const usableNwc = await hasUsableNwc(userId);
+      const usableNwc = await hasConfiguredNwc(userId);
       if (!usableNwc) {
         return routeData(
           {

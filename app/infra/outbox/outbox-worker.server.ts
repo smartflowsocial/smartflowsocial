@@ -193,6 +193,13 @@ export async function processOutboxEvents(postRetention = false): Promise<{
         (!isDefinitelyNonRetryableOutboxError(err) &&
           shouldRetryByClassification);
 
+      const diagnostic =
+        err.message === "Unknown event type: " + event.eventType
+          ? "Unknown event type: " + event.eventType
+          : shouldRetry
+            ? "OUTBOX_RETRYABLE_FAILURE"
+            : "OUTBOX_REJECTED";
+
       const attemptsSoFar = event.attempts;
       const attemptsAfterIncrement = attemptsSoFar + 1;
       const policy = getOutboxRetryPolicy();
@@ -206,7 +213,7 @@ export async function processOutboxEvents(postRetention = false): Promise<{
         const movedToDlq = await finalizeOutboxDeadLetter({
           eventId: event.id,
           lockId: lock.lockId,
-          errorMessage: err.message,
+          errorMessage: diagnostic,
         });
         if (!movedToDlq) {
           logError(
@@ -228,7 +235,7 @@ export async function processOutboxEvents(postRetention = false): Promise<{
         const movedToDlq = await finalizeOutboxDeadLetter({
           eventId: event.id,
           lockId: lock.lockId,
-          errorMessage: err.message,
+          errorMessage: diagnostic,
         });
         if (!movedToDlq) {
           logError(
@@ -253,7 +260,7 @@ export async function processOutboxEvents(postRetention = false): Promise<{
         const markedForRetry = await finalizeOutboxFailed({
           eventId: event.id,
           lockId: lock.lockId,
-          errorMessage: err.message,
+          errorMessage: diagnostic,
           nextAttemptAt,
         });
         if (!markedForRetry) {
