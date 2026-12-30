@@ -11,12 +11,16 @@ const SENSITIVE_PATTERNS = [
   /nostr\+walletconnect:\/\/[^\s"']+/gi, // NWC connection strings
   /nsec1[a-z0-9]+/gi, // Nostr secret keys
   /encryptedNwc/gi, // Encrypted NWC field names
+  /(?:bunker|nostrconnect):\/\/[^\s"']+/gi,
+  /\b(?:postgres(?:ql)?|rediss?):\/\/[^\s"']+/gi,
+  /\b(?:lnbc|lntb|lnbcrt)[a-z0-9]{20,}\b/gi,
   /SESSION_SECRET/gi,
   /DATABASE_URL/gi,
   /REDIS_URL/gi,
   /STORAGE_(ACCESS_KEY|SECRET)/gi,
   /NOSTR_NSEC/gi,
   /OWNER_NWC/gi,
+  /nwc3\.[a-f0-9]{24}\.[a-z0-9_-]+/gi,
 ];
 
 /**
@@ -55,6 +59,9 @@ export function sanitizeObject<T>(obj: T): T {
 
       // Check if key indicates sensitive data
       if (
+        /^(authorization|cookie|set-cookie|content|caption|body|signed.?event|draft(meta)?|snapshot|pairing|invoice|preimage|walletResponse(?:Json)?|fileUrl|mediaUrl|bunkerInput|clientSecretKeyHex)$/i.test(
+          key
+        ) ||
         lowerKey.includes("nwc") ||
         lowerKey.includes("secret") ||
         lowerKey.includes("password") ||

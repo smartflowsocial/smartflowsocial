@@ -251,10 +251,10 @@ function validateRequiredVariable(
         "must be a valid PostgreSQL connection string (postgresql://... or postgres://...)",
     };
   }
-  if (key === "REDIS_URL" && !value.startsWith("redis://")) {
+  if (key === "REDIS_URL" && !/^rediss?:\/\//.test(value)) {
     return {
       key,
-      reason: "must be a valid Redis connection string (redis://...)",
+      reason: "must be a valid Redis connection string (redis:// or rediss://)",
     };
   }
 

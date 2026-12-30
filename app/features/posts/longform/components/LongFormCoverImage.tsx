@@ -60,6 +60,12 @@ export function LongFormCoverImage({
         </div>
       ) : null}
 
+      {uploadProvider?.includes("BLOSSOM") && !coverFileUploadDisabled ? (
+        <p className="text-text-secondary text-sm">
+          Anyone with the link can open Blossom uploads immediately, including
+          covers used in drafts.
+        </p>
+      ) : null}
       {coverFileUploadDisabled && uploadProvider?.includes("BLOSSOM") ? (
         <div
           className="bg-warning/[0.08] text-warning-text ring-warning/30 dark:bg-warning/[0.10] mt-2 rounded-md py-2 pl-3 text-[11px] leading-snug ring-1"

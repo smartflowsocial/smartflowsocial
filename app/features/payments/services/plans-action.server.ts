@@ -27,6 +27,7 @@ import {
 } from "~/features/payments/services/nwc-user-pay.server";
 import { touchUserNwcLastUsed, updateUserNWC } from "~/features/user";
 import { planSubscriptionDescription } from "~/lib/brand";
+import { WalletCredentialUnavailable } from "~/lib/encryption.server";
 import { logError } from "~/lib/error-logger.server";
 import { trackProductEvent } from "~/lib/product-events.server";
 import { plansActionSchema, validateFormDataOrRespond } from "~/lib/validation";
@@ -140,7 +141,12 @@ async function attemptImmediateNwcPayment(params: {
     userId: params.userId,
     planId: params.planId,
   });
-  await updateUserNWC(params.userId, params.nwcString, true);
+  try {
+    await updateUserNWC(params.userId, params.nwcString, true);
+  } catch (error) {
+    if (!(error instanceof WalletCredentialUnavailable)) throw error;
+    return { ok: false as const, error: error.message, status: 503 as const };
+  }
   trackProductEvent("nwc_connect_succeeded", {
     userId: params.userId,
     planId: params.planId,

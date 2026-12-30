@@ -1,10 +1,9 @@
 import {
   decrypt,
-  encrypt,
-  maskNWCString,
+  encryptWallet,
+  WalletCredentialUnavailable,
   validateNWCString,
 } from "~/lib/encryption.server";
-import { safeConsoleError } from "~/lib/secrets-sanitizer.server";
 
 import type { User } from "../data/user-prisma-types.server";
 import {
@@ -28,7 +27,7 @@ export async function updateUserNWC(
   if (!validateNWCString(nwcString)) {
     throw new Error("Invalid NWC connection string format");
   }
-  const encryptedNwc = encrypt(nwcString);
+  const encryptedNwc = encryptWallet(nwcString, userId);
   const now = new Date();
   return updateUserNwcRow(userId, {
     encryptedNwc,
@@ -59,7 +58,7 @@ export function clearUserNWC(userId: string): Promise<User> {
 }
 
 /**
- * Gets user's NWC information (masked string, enabled status, last used)
+ * Gets wallet configuration status, a display label and last use.
  * Returns masked string for display purposes
  */
 export async function getUserNWC(userId: string): Promise<{
@@ -70,52 +69,28 @@ export async function getUserNWC(userId: string): Promise<{
   const user = await findUserNwcFields(userId);
   if (!user) return { enabled: false };
 
-  let maskedString: string | undefined;
-  if (user.encryptedNwc) {
-    try {
-      maskedString = maskNWCString(decrypt(user.encryptedNwc));
-    } catch {
-      // If decryption fails, we can't show the masked string
-    }
-  }
-
   return {
     enabled: user.nwcEnabled,
-    maskedString,
+    maskedString: user.configured ? "Connected wallet" : undefined,
     lastUsed: user.nwcLastUsed,
   };
 }
 
-/**
- * Gets decrypted NWC string for a user
- * Only returns if NWC is enabled and decryption succeeds
- * Used for payment processing
- */
+/** Read the current grant at the financial operation boundary. */
 export async function getDecryptedUserNWC(
   userId: string
 ): Promise<string | null> {
   const user = await findUserEncryptedNwc(userId);
   if (!user?.encryptedNwc || !user.nwcEnabled) return null;
-
-  try {
-    return decrypt(user.encryptedNwc);
-  } catch (_error) {
-    // Use safe logging to prevent NWC strings from appearing in logs
-
-    safeConsoleError("Failed to decrypt NWC string for user", userId);
-    return null;
-  }
+  const connection = decrypt(user.encryptedNwc, userId);
+  if (!validateNWCString(connection)) throw new WalletCredentialUnavailable();
+  return connection;
 }
 
-/**
- * Returns true only when the user has a usable wallet connection:
- * - NWC enabled
- * - encrypted secret present
- * - decryption succeeds to a valid-looking NWC string
- */
-export async function hasUsableNwc(userId: string): Promise<boolean> {
-  const decrypted = await getDecryptedUserNWC(userId);
-  return Boolean(decrypted && validateNWCString(decrypted));
+/** Configuration check. Actual availability is determined before a payment. */
+export async function hasConfiguredNwc(userId: string): Promise<boolean> {
+  const user = await findUserNwcFields(userId);
+  return Boolean(user?.configured && user.nwcEnabled);
 }
 
 /** Record that the user's NWC wallet was used (e.g. after a successful zap). */

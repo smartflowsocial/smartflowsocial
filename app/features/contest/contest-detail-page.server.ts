@@ -9,7 +9,7 @@ import { getEffectiveGiveawayPlanLimits } from "~/features/payments/entitlements
 import { getPlanDisplayName, getUserPlanType } from "~/features/payments/types";
 import type { UserSubscription } from "~/features/payments/types";
 import { getPostById } from "~/features/posts/server";
-import { getUserNWC, hasUsableNwc } from "~/features/user";
+import { getUserNWC, hasConfiguredNwc } from "~/features/user";
 
 import { getContestById, getContestByIdPublic } from "./contest-actions.server";
 import type { ContestDetailPageData } from "./contest-detail.types";
@@ -65,7 +65,7 @@ export async function getContestDetailPageData(
 
   const [nwc, nwcUsable] = await Promise.all([
     getUserNWC(userId),
-    hasUsableNwc(userId),
+    hasConfiguredNwc(userId),
   ]);
 
   const subscription = await getUserSubscription(userId);

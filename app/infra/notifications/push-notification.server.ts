@@ -17,7 +17,6 @@ import {
   buildPublishTemplateKey,
   buildPublishTitle,
   normalizePostKind,
-  normalizeQueueName,
   type PublishPostKind,
   type PublishSource,
 } from "./publish-copy.server";
@@ -154,19 +153,17 @@ const EXPIRED_PUSH_STATUS_CODES: ReadonlySet<number> = new Set([404, 410]);
 
 interface WebPushErrorShape {
   statusCode?: unknown;
-  body?: unknown;
   endpoint?: unknown;
 }
 
 /**
- * Extract the push-service HTTP status and response body from a `web-push`
+ * Extract the push-service HTTP status from a `web-push`
  * error. `WebPushError` always uses the generic message
  * "Received unexpected response code" and carries the real status in
  * `statusCode`, so the message alone cannot be used to detect expiry.
  */
 export function classifyWebPushError(error: unknown): {
   statusCode: number | null;
-  body: string | null;
   expired: boolean;
 } {
   const shape: WebPushErrorShape =
@@ -176,21 +173,18 @@ export function classifyWebPushError(error: unknown): {
     typeof shape.statusCode === "number" && Number.isFinite(shape.statusCode)
       ? shape.statusCode
       : null;
-  const body =
-    typeof shape.body === "string" && shape.body.length > 0
-      ? shape.body.slice(0, 500)
-      : null;
-
-  const message = error instanceof Error ? error.message : String(error);
+  const message = (
+    error instanceof Error ? error.message : String(error)
+  ).toLowerCase();
   const expired =
     (statusCode !== null && EXPIRED_PUSH_STATUS_CODES.has(statusCode)) ||
     // Fallback for non-WebPushError shapes that encode expiry in the message
     (statusCode === null &&
       (message.includes("410") ||
-        message.includes("Gone") ||
+        message.includes("gone") ||
         message.includes("expired")));
 
-  return { statusCode, body, expired };
+  return { statusCode, expired };
 }
 
 /**
@@ -221,12 +215,9 @@ export async function sendPushNotification(
 
     return { sent: true };
   } catch (error) {
-    const errorMessage = error instanceof Error ? error.message : String(error);
-    const { statusCode, body, expired } = classifyWebPushError(error);
+    const { statusCode, expired } = classifyWebPushError(error);
 
     if (expired) {
-      // Expected lifecycle event (user revoked permission / browser dropped the
-      // subscription). Not an error: the caller will prune the subscription.
       logInfo("Push subscription expired, pruning", {
         statusCode,
         endpointHost: safeEndpointHost(subscription.endpoint),
@@ -235,20 +226,7 @@ export async function sendPushNotification(
       return { sent: false, expired: true };
     }
 
-    // Surface the real push-service status in the error message itself: the
-    // structured logger only emits `statusCode` for AppError instances, so the
-    // generic WebPushError would otherwise be reported as an opaque 500.
-    const detailed = new Error(
-      `Push notification failed (push service status ${statusCode ?? "unknown"}): ${errorMessage}${
-        body ? ` — ${body}` : ""
-      }`
-    );
-    detailed.name = error instanceof Error ? error.name : "PushError";
-    if (error instanceof Error && error.stack) {
-      detailed.stack = error.stack;
-    }
-    logError(detailed, {
-      message: "Push notification failed",
+    logError(new Error("Push notification failed"), {
       statusCode,
       endpointHost: safeEndpointHost(subscription.endpoint),
       action: payload.data?.action,
@@ -349,7 +327,6 @@ export async function sendPublishSuccessNotification(
 ): Promise<void> {
   const isLongForm = options?.isLongForm ?? false;
   const source = options?.source ?? DEFAULT_PUBLISH_SOURCE;
-  const queueName = normalizeQueueName(options?.queueName);
   const postKind = normalizePostKind(options?.postKind);
   const templateKey = buildPublishTemplateKey({
     isLongForm,
@@ -387,16 +364,14 @@ export async function sendPublishSuccessNotification(
   let body = buildPublishFallbackBody({
     isLongForm,
     source,
-    queueName,
     postKind,
+    queueName: null,
   });
-  if (user.pushNotifyIncludePreview !== false) {
+  if (user.pushNotifyIncludePreview === true) {
     const preview = await getPublishSuccessPreview(userId, postId, isLongForm);
     if (preview) {
       const previewWithContext =
-        source === "scheduled"
-          ? `${queueName ? `Queue: ${queueName}` : "Scheduled queue"} · ${preview}`
-          : preview;
+        source === "scheduled" ? `Scheduled queue · ${preview}` : preview;
       body = truncateForNotificationBody(
         previewWithContext,
         NOTIFICATION_BODY_PREVIEW_MAX_LENGTH
@@ -418,7 +393,6 @@ export async function sendPublishSuccessNotification(
       postId,
       publishAttemptId,
       source,
-      ...(queueName ? { queueName } : {}),
       ...(!isLongForm ? { postKind } : {}),
       contentType: isLongForm ? "article" : "post",
       templateKey,
@@ -433,7 +407,6 @@ export async function sendPublishSuccessNotification(
     postId,
     publishAttemptId,
     source,
-    queueName: queueName ?? undefined,
     postKind: isLongForm ? undefined : postKind,
     contentType: isLongForm ? "article" : "post",
     templateKey,

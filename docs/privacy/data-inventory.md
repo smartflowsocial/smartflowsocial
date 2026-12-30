@@ -30,8 +30,10 @@ use a personal identity key.
 | Media files                              | S3-compatible bucket, and Blossom when that path is used | Attachments                                            |
 | Engagement and analytics snapshots       | Postgres                                                 | In-app stats for paid profiles                         |
 
-Drafts and schedules exist before anything is public. A draft is not a Nostr event until the user
-signs it.
+Authorized application services read drafts, schedules and already-signed events for editing and
+publishing. A draft becomes a signed event when the user signs it. Hosted Blossom serves a file to
+anyone with the link as soon as the upload completes, including attachments to unpublished drafts.
+Self-hosted settings, access and recovery stay under the installation operator's control.
 
 ## Payments and wallet
 

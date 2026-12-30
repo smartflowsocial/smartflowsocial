@@ -10,16 +10,9 @@ import * as Sentry from "@sentry/react-router";
 import { env } from "~/lib/env.server";
 import { safeConsoleError } from "~/lib/secrets-sanitizer.server";
 
-let sentryInitialized = false;
+import { privateSentryEvent } from "./sentry-privacy";
 
-function parseSampleRate(value: string | undefined, fallback: number): number {
-  if (!value) return fallback;
-  const n = Number(value);
-  if (!Number.isFinite(n)) return fallback;
-  if (n < 0) return 0;
-  if (n > 1) return 1;
-  return n;
-}
+let sentryInitialized = false;
 
 /**
  * Initialize Sentry for server-side error tracking
@@ -32,18 +25,11 @@ export function initSentry(): void {
   }
 
   try {
-    // Dynamic import to avoid bundling Sentry in production if not configured
-
-    const isProduction = env.NODE_ENV === "production";
-    const tracesSampleRate = parseSampleRate(
-      env.SENTRY_TRACES_SAMPLE_RATE,
-      isProduction ? 0.1 : 1.0
-    );
-
     Sentry.init({
       dsn: env.SENTRY_DSN,
       environment: env.NODE_ENV ?? "development",
-      tracesSampleRate,
+      tracesSampleRate: 0,
+      maxBreadcrumbs: 0,
       // Filter out health checks and other noise
       beforeSend(event) {
         const url = event.request?.url ?? "";
@@ -55,26 +41,9 @@ export function initSentry(): void {
         ) {
           return null;
         }
-        return event;
+        return privateSentryEvent(event);
       },
-      beforeSendTransaction(event) {
-        const url = event.request?.url ?? "";
-        const txn = event.transaction ?? "";
-        const haystack = `${txn} ${url}`;
-        if (
-          haystack.includes("/health") ||
-          haystack.includes("/metrics") ||
-          haystack.includes("/favicon.ico") ||
-          haystack.includes("/robots.txt")
-        ) {
-          return null;
-        }
-        return event;
-      },
-      // Configure integrations
-      integrations: [
-        // Add any custom integrations here
-      ],
+      beforeSendTransaction: () => null,
     });
 
     sentryInitialized = true;

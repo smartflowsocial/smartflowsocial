@@ -100,8 +100,7 @@ describe("Dead Letter Queue", () => {
           jobId: "post-1",
           jobName: "publish-post",
           jobData: jobData,
-          error: "Processing failed",
-          errorStack: error.stack,
+          error: "Publishing job exhausted its attempts",
           attemptsMade: 3,
           correlationId: "corr-1",
         },
@@ -167,7 +166,7 @@ describe("Dead Letter Queue", () => {
       expect(prisma.deadLetterJob.create).toHaveBeenCalledWith({
         // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment -- Jest expect matchers have complex types
         data: expect.objectContaining({
-          errorStack: null,
+          error: "Publishing job exhausted its attempts",
         }),
       });
     });

@@ -18,6 +18,7 @@ vi.mock("~/lib/cron-auth.server", () => ({
 vi.mock("~/features/user", () => ({
   getEnabledUsersWithSubscriptions: vi.fn(),
   disableUserAccount: vi.fn(),
+  getDecryptedUserNWC: vi.fn(),
 }));
 
 vi.mock("~/features/payments/data", () => ({
@@ -53,10 +54,6 @@ vi.mock(
     }),
   })
 );
-
-vi.mock("~/lib/encryption.server", () => ({
-  decrypt: vi.fn(),
-}));
 
 vi.mock("~/lib/nostr.messenger.server", () => ({
   sendNostrDirectMessage: vi.fn().mockResolvedValue({
@@ -146,8 +143,9 @@ import { chargeAutoRenewSubscription } from "~/features/payments/services/subscr
 import {
   getEnabledUsersWithSubscriptions,
   disableUserAccount,
+  getDecryptedUserNWC as decrypt,
 } from "~/features/user";
-import { decrypt } from "~/lib/encryption.server";
+import { WalletCredentialUnavailable } from "~/lib/encryption.server";
 import { sendNostrDirectMessage } from "~/lib/nostr.messenger.server";
 
 describe("Cron Subscription Checker", () => {
@@ -740,7 +738,7 @@ describe("Cron Subscription Checker", () => {
         getEnabledUsersWithSubscriptions as ReturnType<typeof vi.fn>
       ).mockResolvedValue(users);
       (decrypt as ReturnType<typeof vi.fn>).mockImplementation(() => {
-        throw new Error("Decryption failed");
+        throw new WalletCredentialUnavailable();
       });
 
       const { loader } = await import("~/routes/cron.checksubscription");

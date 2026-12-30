@@ -62,7 +62,8 @@ function getQueue(queueName: QueueType): Queue {
       connection: redis,
       defaultJobOptions: {
         removeOnComplete: queueName === "post-checker" ? 10 : 100,
-        removeOnFail: false, // Keep failed jobs for dead letter queue
+        removeOnFail:
+          queueName === "broadcast-dm" ? false : { age: 30 * 24 * 60 * 60 }, // Preserve failed-job investigation during the ACK window.
         attempts: retryConfig.attempts,
         backoff: retryConfig.backoff,
       },

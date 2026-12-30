@@ -59,7 +59,7 @@ Compose uses the native image selected by the pinned index. Public images can be
 ## Configure and start
 
 Create a project `.env` file with restrictive permissions. The command refuses to overwrite an
-existing file. Generate the three secrets once and keep them across restarts and upgrades.
+existing file. Generate the secrets once and keep them across restarts and upgrades.
 
 ```sh
 (
@@ -68,21 +68,27 @@ existing file. Generate the three secrets once and keep them across restarts and
   postgres_password=$(openssl rand -hex 32)
   session_secret=$(openssl rand -hex 32)
   cron_secret=$(openssl rand -hex 32)
+  wallet_key=$(openssl rand -hex 32)
+  unsubscribe_secret=$(openssl rand -hex 32)
   cat > .env <<ENV
 POSTGRES_PASSWORD=$postgres_password
 SESSION_SECRET=$session_secret
 CRON_SECRET=$cron_secret
+WALLET_ENCRYPTION_KEY=$wallet_key
+BROADCAST_UNSUBSCRIBE_SECRET=$unsubscribe_secret
 APP_URL=http://localhost:3080
 ENV
 )
 ```
 
-| Variable            | Purpose                                                                       |
-| ------------------- | ----------------------------------------------------------------------------- |
-| `POSTGRES_PASSWORD` | Hexadecimal password for PostgreSQL and its internal connection URL.          |
-| `SESSION_SECRET`    | Random session secret of at least 32 characters.                              |
-| `CRON_SECRET`       | Separate random secret of at least 32 characters for protected job endpoints. |
-| `APP_URL`           | Browser-visible origin. Set it to the final HTTPS origin for public access.   |
+| Variable                       | Purpose                                                                       |
+| ------------------------------ | ----------------------------------------------------------------------------- |
+| `POSTGRES_PASSWORD`            | Hexadecimal password for PostgreSQL and its internal connection URL.          |
+| `SESSION_SECRET`               | Random session secret of at least 32 characters.                              |
+| `CRON_SECRET`                  | Separate random secret of at least 32 characters for protected job endpoints. |
+| `WALLET_ENCRYPTION_KEY`        | Independent 32-byte random key in hexadecimal for saved wallet connections.   |
+| `BROADCAST_UNSUBSCRIBE_SECRET` | Independent random secret for new unsubscribe links.                          |
+| `APP_URL`                      | Browser-visible origin. Set it to the final HTTPS origin for public access.   |
 
 Add `SFS_IMAGE` to `.env` with that full image reference. Keep one `SFS_IMAGE` assignment in the
 file. This pin controls the version of the web, worker, and migration processes together.
@@ -218,7 +224,14 @@ directory with the usual Compose project name:
 (
   set -eu
   umask 077
+  : "${SFS_AGE_RECIPIENTS:?set the path to your public age recipients file}"
+  : "${SFS_ENCRYPTED_BACKUP:?set the output path on trusted local storage}"
   backup_dir=$(mktemp -d "${TMPDIR:-/tmp}/smartflowsocial-backup.XXXXXXXX")
+  trap 'unlink "$backup_dir/.env" 2>/dev/null || true
+        unlink "$backup_dir/smartflow.dump" 2>/dev/null || true
+        unlink "$backup_dir/redis.tar" 2>/dev/null || true
+        unlink "$backup_dir/recovery.tar" 2>/dev/null || true
+        rmdir "$backup_dir"' EXIT
   docker compose -f docker-compose.self-host.yml stop web worker
   docker compose -f docker-compose.self-host.yml exec -T postgres \
     pg_dump -U smartflow -d smartflow -Fc > "$backup_dir/smartflow.dump"
@@ -226,12 +239,17 @@ directory with the usual Compose project name:
   redis_container=$(docker compose -f docker-compose.self-host.yml ps -aq redis)
   docker cp "$redis_container:/data/." - > "$backup_dir/redis.tar"
   cp .env "$backup_dir/.env"
-  printf 'Backup directory: %s\n' "$backup_dir"
+  # Fail on a tar error as well as an encryption error.
+  tar -C "$backup_dir" -cf "$backup_dir/recovery.tar" smartflow.dump redis.tar .env
+  (set -C; age --encrypt -R "$SFS_AGE_RECIPIENTS" < "$backup_dir/recovery.tar" > "$SFS_ENCRYPTED_BACKUP")
 )
 ```
 
-Copy the snapshot from the printed temporary directory to your protected backup storage. If you are
-only taking a backup, bring the stack back up with the current release and verify both services.
+Use [age](https://github.com/FiloSottile/age) with a recipient whose recovery identity is kept
+separately from the archive and source host. Choose a local temporary filesystem you trust. Off-host
+transfer should use only the completed, encrypted archive. After a failure, discard any incomplete
+encrypted output and inspect the exit status. If you are only taking a backup, bring the stack back
+up with the current release and verify both services.
 
 Choose a maintenance window and read the target
 [release notes](https://github.com/smartflowsocial/smartflowsocial/releases). Keep the original web
@@ -243,11 +261,14 @@ git fetch origin tag "$tag"
 git switch --detach "$tag"
 ```
 
-Preserve the named volumes, `.env`, the project name, custom mounts, and media configuration.
-Replace only the application image pin for the release change. Switch from a source build to
-prebuilt images by setting `SFS_IMAGE` to the official tag and digest and using the pull and startup
-commands. The migration must exit successfully before the new web or worker starts. Review its logs
-and both health checks before opening traffic.
+Preserve the named volumes, `.env`, the project name, custom mounts, and media configuration. Before
+switching to the wallet-key maintenance release, add the two new secrets to `.env` using independent
+random values. Keep the existing session secret during the first transition. Follow the
+[wallet migration and recovery procedure](../operations/wallet-key-cutover.md). Then replace the
+application image pin. Switch from a source build to prebuilt images by setting `SFS_IMAGE` to the
+official tag and digest and using the pull and startup commands. The migration must exit
+successfully before the new web or worker starts. Review its logs and both health checks before
+opening traffic.
 
 When upgrading to v1.0.7 or later from v1.0.6 or earlier, stop every old web and worker process that
 uses this database before running migrations. The migration drops the saved remote-signer profile
@@ -266,8 +287,9 @@ release.
 Rehearse on an isolated Docker host with relay and payment egress blocked. Restored job state can
 contain already-signed events and pending payment work. Use an empty set of volumes, the same
 release as the backup, and the backed-up `.env`. Restore any media and proxy configuration before
-opening traffic. These commands assume that `backup_dir` points to the chosen backup and that the
-restored `.env` is already in place with mode 600:
+opening traffic. Decrypt the archive only on trusted isolated storage with the separately held age
+identity and delete the extraction after recovery. These commands assume that `backup_dir` points to
+the chosen backup and that the restored `.env` is already in place with mode 600:
 
 ```sh
 docker compose -f docker-compose.self-host.yml up -d --wait postgres

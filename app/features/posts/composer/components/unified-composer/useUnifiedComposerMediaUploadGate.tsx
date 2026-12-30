@@ -35,10 +35,14 @@ export function useUnifiedComposerMediaUploadGate(
   );
 
   const blossomSignerMediaNote = useMemo(() => {
-    if (!blossomMediaUploads || !blossomMediaBlocked) {
-      return;
-    }
-    return <UnifiedComposerBlossomSignerMediaNote />;
+    if (!blossomMediaUploads) return;
+    if (blossomMediaBlocked) return <UnifiedComposerBlossomSignerMediaNote />;
+    return (
+      <p className="text-text-secondary text-sm">
+        Anyone with the link can open Blossom uploads immediately, including
+        files used in drafts.
+      </p>
+    );
   }, [blossomMediaUploads, blossomMediaBlocked]);
 
   const attachmentFailedTitleHint =

@@ -6,6 +6,7 @@
  */
 
 import { safeConsoleError } from "./safe-console.client";
+import { privateSentryEvent } from "./sentry-privacy";
 
 let sentryInitialized = false;
 
@@ -39,25 +40,12 @@ export function initSentry(): void {
         Sentry.init({
           dsn,
           environment: isProduction ? "production" : "development",
-          // Lower sample rate for client-side to reduce noise
-          tracesSampleRate: isProduction ? 0.1 : 1.0,
-          // Enable session replay in production (optional)
-          replaysSessionSampleRate: isProduction ? 0.1 : 1.0,
-          replaysOnErrorSampleRate: 1.0, // Always capture replays on errors
-          // Filter out noise
-          beforeSend(event, _hint) {
-            // Don't send events for browser extensions, etc.
-            if (
-              event.exception?.values?.[0]?.value?.includes(
-                "Non-Error promise rejection"
-              )
-            ) {
-              return null;
-            }
-            return event;
-          },
-          // Configure integrations
-          integrations: [Sentry.replayIntegration()],
+          tracesSampleRate: 0,
+          maxBreadcrumbs: 0,
+          replaysSessionSampleRate: 0,
+          replaysOnErrorSampleRate: 0,
+          beforeSend: privateSentryEvent,
+          beforeSendTransaction: () => null,
         });
 
         sentryInitialized = true;
