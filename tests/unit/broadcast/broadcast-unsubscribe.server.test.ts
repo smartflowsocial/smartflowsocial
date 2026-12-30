@@ -99,10 +99,21 @@ describe("broadcast unsubscribe", () => {
     env.APP_URL = originalAppUrl;
   });
 
-  it("derives the raw token with the session secret", () => {
-    expect(deriveBroadcastUnsubscribeRawToken("rec-1")).toBe(
-      deriveWithSecret("rec-1", env.SESSION_SECRET)
-    );
+  it("uses the legacy session key only when the dedicated unsubscribe key is absent", () => {
+    try {
+      vi.stubEnv("BROADCAST_UNSUBSCRIBE_SECRET", undefined);
+      expect(deriveBroadcastUnsubscribeRawToken("rec-1")).toBe(
+        deriveWithSecret("rec-1", env.SESSION_SECRET)
+      );
+
+      const dedicated = "synthetic-dedicated-link-key";
+      vi.stubEnv("BROADCAST_UNSUBSCRIBE_SECRET", dedicated);
+      expect(deriveBroadcastUnsubscribeRawToken("rec-1")).toBe(
+        deriveWithSecret("rec-1", dedicated)
+      );
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("keeps the existing pending link when the active secret changes", async () => {
