@@ -1,6 +1,6 @@
 {
   "name": "smartflow-social",
-  "version": "1.0.9",
+  "version": "1.1.0",
   "description": "Open-source Nostr publishing toolkit for scheduling, analytics, and Lightning-powered giveaways and contests.",
   "author": "SmartFlowSocial Team",
   "license": "Unlicense",
