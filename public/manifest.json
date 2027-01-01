@@ -2,7 +2,7 @@
   "id": "/?source=pwa",
   "name": "SmartFlowSocial",
   "short_name": "SmartFlow",
-  "description": "Nostr-native publishing with SmartFlowSocial: calendars, threads, articles, and Bitcoin-native campaigns.",
+  "description": "Open-source Nostr publishing toolkit for scheduling, analytics, and Lightning-powered giveaways and contests.",
   "start_url": "/?source=pwa",
   "scope": "/",
   "display": "standalone",
