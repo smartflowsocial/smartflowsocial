@@ -25,6 +25,10 @@ import {
 } from "~/features/auth/signer";
 import type { NostrEvent } from "~/features/nostr/types";
 import {
+  parsePlanSelection,
+  planReviewPath,
+} from "~/features/payments/checkout/plan-selection";
+import {
   clearStoredReferralContext,
   getStoredReferralContext,
   setStoredReferralContext,
@@ -606,7 +610,12 @@ export default function NostrLoginPanel() {
       }
       queryScope.dispose();
       clearPersistedState();
-      const nextUrl = safeInternalPath(verify.redirectTo);
+      const selection = parsePlanSelection(
+        new URLSearchParams(location.search)
+      );
+      const nextUrl = selection
+        ? planReviewPath(selection)
+        : safeInternalPath(verify.redirectTo);
       // NIP-07: full navigation avoids a long blank "authenticated" state if SPA motion-fast waits on loaders.
       // NIP-46: keep client-side navigation so in-memory signer survives.
       if (signer.type === "nip07" && typeof window !== "undefined") {
@@ -650,6 +659,7 @@ export default function NostrLoginPanel() {
     signer,
     queryScope,
     navigate,
+    location.search,
     setError,
     setLastFailureOrigin,
     setState,

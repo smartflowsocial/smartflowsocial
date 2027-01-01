@@ -13,7 +13,7 @@ describe("deriveBillingCommMode", () => {
         {
           planId: "p",
           paymentMethod: "nwc_auto_renew",
-          renewalMode: "auto_renew",
+          renewalMode: "fixed_auto_renew",
           cancelAtPeriodEnd: false,
           Plan: { enableLifetimeAccess: false },
         }

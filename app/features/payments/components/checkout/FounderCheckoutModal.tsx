@@ -16,15 +16,17 @@ import {
   defaultCheckoutPaymentMethod,
   getAvailableCheckoutMethods,
 } from "~/features/payments/checkout/checkout-method-config";
-import type { PlanCheckoutPricing } from "~/features/payments/checkout/checkout-pricing";
+import {
+  computeCheckoutDueSats,
+  type PlanCheckoutPricing,
+} from "~/features/payments/checkout/checkout-pricing";
+import { formatSats } from "~/features/payments/checkout/hosted-offer";
 import { CheckoutSummary } from "~/features/payments/components/checkout/CheckoutSummary";
 import { PaymentMethodSelector } from "~/features/payments/components/checkout/PaymentMethodSelector";
-import { TrustStrip } from "~/features/payments/components/checkout/TrustStrip";
 
 export interface FounderCheckoutPlan {
   id: string;
   name: string;
-  oneTimePriceUsd: number;
   checkoutPricing: PlanCheckoutPricing;
 }
 
@@ -58,13 +60,22 @@ export function FounderCheckoutModal({
   const available = getAvailableCheckoutMethods({
     planId: plan.id,
     billingCadence: "yearly",
-    btcpayYearlyOnChainEnabled: Boolean(btcpayYearlyOnChainEnabled),
+    btcpayYearlyOnChainEnabled:
+      Boolean(btcpayYearlyOnChainEnabled) &&
+      plan.checkoutPricing.btcOnchainYearlySats != null,
     isLifetimePlan: true,
   });
 
   const effectiveMethod = available.includes(paymentMethod)
     ? paymentMethod
     : (available[0] ?? defaultCheckoutPaymentMethod());
+
+  const due = computeCheckoutDueSats({
+    billingCadence: "yearly",
+    accessDurationMonths: 12,
+    method: effectiveMethod,
+    pricing: plan.checkoutPricing,
+  });
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
@@ -78,18 +89,11 @@ export function FounderCheckoutModal({
               <DialogTitle className="text-2xl font-semibold tracking-tight">
                 Founder checkout
               </DialogTitle>
-              <p className="text-link text-xs font-semibold tracking-wider uppercase">
-                One-time lifetime access
+              <p className="text-text text-2xl font-bold tracking-tight tabular-nums">
+                {due == null ? "Unavailable" : `${formatSats(due)} once`}
               </p>
-              <p className="text-text text-lg font-semibold tabular-nums">
-                {plan.name} · ${plan.oneTimePriceUsd}{" "}
-                <span className="text-text-secondary text-base font-normal">
-                  one-time
-                </span>
-              </p>
-              <p className="text-text-secondary max-w-lg text-sm leading-relaxed">
-                Permanent Founder-tier access on this account after payment
-                confirms. No subscription - pay once, no recurring bill.
+              <p className="text-text-secondary text-sm">
+                Lifetime access for this account after payment confirms.
               </p>
             </DialogHeader>
             <DialogClose asChild>
@@ -101,7 +105,6 @@ export function FounderCheckoutModal({
               </button>
             </DialogClose>
           </div>
-          <TrustStrip />
         </div>
 
         <div className="space-y-4 px-6 py-4">
@@ -166,7 +169,7 @@ export function FounderCheckoutModal({
                 type="button"
                 className="focus-ring border-border bg-canvas text-text-secondary hover:bg-surface-hover/60 order-2 rounded-lg border px-4 py-2.5 text-sm font-medium sm:order-1"
               >
-                Cancel
+                Change plan
               </button>
             </DialogClose>
             <div className="order-1 flex w-full flex-col gap-2 sm:order-2 sm:max-w-md sm:flex-1">
@@ -174,7 +177,7 @@ export function FounderCheckoutModal({
                 <button
                   type="button"
                   onClick={onSelectManual}
-                  disabled={isSubmitting}
+                  disabled={isSubmitting || due == null}
                   className="focus-ring bg-action-primary text-action-primary-foreground hover:bg-action-primary/90 motion-fast w-full rounded-lg px-4 py-3 text-sm font-medium disabled:opacity-50"
                 >
                   {isSubmitting ? (
@@ -192,7 +195,7 @@ export function FounderCheckoutModal({
                 <button
                   type="button"
                   onClick={onSelectBtcOnchain}
-                  disabled={isSubmitting}
+                  disabled={isSubmitting || due == null}
                   className="focus-ring bg-action-primary text-action-primary-foreground hover:bg-action-primary/90 motion-fast w-full rounded-lg px-4 py-3 text-sm font-medium disabled:opacity-50"
                 >
                   {isSubmitting ? (

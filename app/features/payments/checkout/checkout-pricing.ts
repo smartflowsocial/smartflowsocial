@@ -1,14 +1,14 @@
 import type { CheckoutPaymentMethodId } from "./checkout-method-config";
 
 export interface PlanCheckoutPricing {
-  nwcAutoRenewMonthlyUsd: number;
-  nwcAutoRenewYearlyUsd: number;
-  lightningOneTimeMonthlyUsd: Record<number, number>;
-  lightningOneTimeYearlyUsd: number;
-  btcOnchainYearlyUsd: number | null;
+  nwcAutoRenewMonthlySats: number | null;
+  nwcAutoRenewYearlySats: number | null;
+  lightningOneTimeMonthlySats: Record<number, number | null>;
+  lightningOneTimeYearlySats: number | null;
+  btcOnchainYearlySats: number | null;
 }
 
-export function computeCheckoutDueUsd(params: {
+export function computeCheckoutDueSats(params: {
   method: CheckoutPaymentMethodId;
   billingCadence: "monthly" | "yearly";
   accessDurationMonths: number;
@@ -19,18 +19,18 @@ export function computeCheckoutDueUsd(params: {
   switch (method) {
     case "auto_renew":
       return billingCadence === "yearly"
-        ? pricing.nwcAutoRenewYearlyUsd
-        : pricing.nwcAutoRenewMonthlyUsd;
+        ? pricing.nwcAutoRenewYearlySats
+        : pricing.nwcAutoRenewMonthlySats;
     case "lightning_one_time":
       if (billingCadence === "yearly") {
-        return pricing.lightningOneTimeYearlyUsd;
+        return pricing.lightningOneTimeYearlySats;
       }
       {
-        const v = pricing.lightningOneTimeMonthlyUsd[accessDurationMonths];
+        const v = pricing.lightningOneTimeMonthlySats[accessDurationMonths];
         return typeof v === "number" ? v : null;
       }
     case "btc_onchain":
-      return pricing.btcOnchainYearlyUsd;
+      return pricing.btcOnchainYearlySats;
     default:
       return null;
   }

@@ -63,31 +63,13 @@ function normalizeHistoricalPlanId(planId: string): string {
 export async function settleSubscriptionFromBtcpayInvoiceId(
   btcpayInvoiceId: string
 ): Promise<void> {
-  let snap;
-  try {
-    snap = await btcpayGetInvoiceSnapshot(btcpayInvoiceId);
-  } catch (error) {
-    logError(error instanceof Error ? error : new Error(String(error)), {
-      btcpayInvoiceId,
-      message: "BTCPay webhook: invoice snapshot failed",
-    });
-    return;
-  }
-
-  if (
-    snap.maxOnChainConfirmations < BTCPAY_MIN_ONCHAIN_CONFIRMS_FOR_ACCESS ||
-    !snap.hasOnChainPaymentStarted
-  ) {
-    return;
-  }
-
   const payment = await prisma.payment.findFirst({
     where: {
       btcpayInvoiceId,
-      status: "PENDING",
+      status: { in: ["PENDING", "EXPIRED"] },
       purpose: "SUBSCRIPTION",
     },
-    select: { id: true, userId: true },
+    select: { id: true, userId: true, amount: true, fixedPrice: true },
   });
 
   if (!payment) {
@@ -121,6 +103,34 @@ export async function settleSubscriptionFromBtcpayInvoiceId(
     return;
   }
 
+  let snap;
+  try {
+    snap = await btcpayGetInvoiceSnapshot(
+      btcpayInvoiceId,
+      payment.fixedPrice
+        ? {
+            paymentId: payment.id,
+            userId: payment.userId,
+            planId: rawPlanId,
+            amountSats: payment.amount,
+          }
+        : undefined
+    );
+  } catch (error) {
+    logError(error instanceof Error ? error : new Error(String(error)), {
+      btcpayInvoiceId,
+      message: "BTCPay webhook: invoice snapshot failed",
+    });
+    return;
+  }
+
+  if (
+    snap.maxOnChainConfirmations < BTCPAY_MIN_ONCHAIN_CONFIRMS_FOR_ACCESS ||
+    !snap.hasOnChainPaymentStarted
+  ) {
+    return;
+  }
+
   await handlePaymentCompleted(payment.id, payment.userId, planId);
 }
 
@@ -146,6 +156,7 @@ export async function processBtcpayWebhookPayload(
       where: {
         btcpayInvoiceId: invoiceId,
         status: "PENDING",
+        fixedPrice: false,
       },
       data: {
         status: "EXPIRED",

@@ -42,6 +42,7 @@ export async function deliverSubscriptionNotificationDm(params: {
   currentPeriodEnd: Date | null;
   gracePeriodEndsAt: Date | null;
   failureDetail?: string;
+  renewalTerms?: { amountSats: number; cadence: "monthly" | "yearly" };
 }): Promise<{ ok: boolean; skipped?: boolean }> {
   const {
     userId,
@@ -82,6 +83,7 @@ export async function deliverSubscriptionNotificationDm(params: {
     currentPeriodEnd,
     gracePeriodEndsAt,
     failureDetail,
+    renewalTerms: params.renewalTerms,
   });
 
   const sendResult = await sendNostrDirectMessage(npub, content);

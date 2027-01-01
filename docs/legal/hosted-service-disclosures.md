@@ -37,6 +37,18 @@ positive rate that round to zero cost 1 sat. A paid invoice is not rewritten whe
 changes. An open invoice at or below the current quote is reused. A higher open invoice is expired
 in the database and is not collected. This software does not send refunds.
 
-Hosted plan prices are Starter $4/month, Creator $7/month, and Pro $17/month. Yearly billing on
-those three is charged as 10 months. Founder is $899 once, limited to 21 seats. Checkout happens in
-the app after sign-in.
+Hosted Free includes 10 concurrently scheduled items and one queue. Paid hosted purchases are
+Bitcoin-only and priced in whole sats.
+
+| Plan    | 1 month | 3 months prepaid | 6 months prepaid |  Yearly |
+| ------- | ------: | ---------------: | ---------------: | ------: |
+| Starter |   5,000 |           15,000 |           30,000 |  50,000 |
+| Creator |  10,000 |           30,000 |           60,000 | 100,000 |
+| Pro     |  25,000 |           75,000 |          150,000 | 250,000 |
+
+Founder costs 1,000,000 sats once for lifetime individual access, with 21 seats. Teams is
+unavailable for purchase. Yearly plans include 12 months for the price of 10. Lightning supports all
+listed terms. Yearly plans and Founder can also use on-chain checkout when available. Monthly and
+yearly Nostr Wallet Connect charges require explicit approval of the price and cadence. Existing
+invoices retain their issued terms and existing access remains valid through the paid period.
+Self-hosting requires no subscription, billing credentials or platform commission.

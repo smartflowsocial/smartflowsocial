@@ -82,10 +82,13 @@ const wallet = vi.hoisted(() => ({
 }));
 
 const handlers = vi.hoisted(() => ({
-  handlePaymentCompleted:
-    vi.fn<
-      (paymentId: string, userId: string, planId: string) => Promise<void>
-    >(),
+  handlePaymentCompleted: vi.fn(
+    async (
+      _paymentId: string,
+      _userId: string,
+      _planId: string
+    ): Promise<boolean> => true
+  ),
   handlePaymentTimeout: vi.fn<(paymentId: string) => Promise<void>>(),
 }));
 
@@ -160,7 +163,7 @@ describe("manuallyVerifyPayment", () => {
       relays: ["wss://relay.example"],
     });
     prismaMock.payment.updateMany.mockResolvedValue({ count: 1 });
-    handlers.handlePaymentCompleted.mockResolvedValue(undefined);
+    handlers.handlePaymentCompleted.mockResolvedValue(true);
     handlers.handlePaymentTimeout.mockResolvedValue(undefined);
     incoming.lookupIncomingInvoice.mockResolvedValue({ kind: "unpaid" });
   });
@@ -319,7 +322,7 @@ describe("manuallyVerifyPayment", () => {
       btcpay.btcpayGetInvoiceSnapshot.mockResolvedValueOnce({
         invoiceStatus,
         maxOnChainConfirmations: 3,
-        hasOnChainPaymentStarted: true,
+        hasOnChainPaymentStarted: false,
       });
       prismaMock.payment.findUnique.mockResolvedValueOnce(
         payment({
@@ -402,37 +405,23 @@ describe("manuallyVerifyPayment", () => {
     expect(loggedError(1).message).toBe("btc string");
   });
 
-  it("refuses an NWC payment that is too old or has no owner wallet", async () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date("2026-01-01T00:30:00.000Z"));
+  it("reconciles an older NWC invoice and requires owner credentials", async () => {
     prismaMock.payment.findUnique.mockResolvedValueOnce(
       payment({ createdAt: new Date("2026-01-01T00:00:00.000Z") })
-    );
-    await expect(manuallyVerifyPayment("pay-1")).resolves.toEqual({
-      success: false,
-      paid: false,
-      outcome: "inconclusive",
-      message: "Payment is too old to auto-verify. Please contact support.",
-    });
-
-    prismaMock.payment.findUnique.mockResolvedValueOnce(
-      payment({ createdAt: new Date("2026-01-01T00:00:00.001Z") })
     );
     incoming.lookupIncomingInvoice.mockResolvedValueOnce({ kind: "unpaid" });
     await expect(manuallyVerifyPayment("pay-1")).resolves.toMatchObject({
       outcome: "unpaid",
     });
 
-    vi.useRealTimers();
     envState.OWNER_NWC = undefined;
     prismaMock.payment.findUnique.mockResolvedValueOnce(payment());
-    await expect(manuallyVerifyPayment("pay-1")).resolves.toEqual({
+    await expect(manuallyVerifyPayment("pay-1")).resolves.toMatchObject({
       success: false,
       paid: false,
       outcome: "inconclusive",
       message: OWNER_NWC_MISSING,
     });
-    expect(nwcState.urls).toEqual(["nostr+walletconnect://overridden"]);
   });
 
   it("verifies each incoming lookup verdict and stores a preimage", async () => {
@@ -486,7 +475,7 @@ describe("manuallyVerifyPayment", () => {
       preimage: null,
     });
     await manuallyVerifyPayment("pay-1");
-    expect(prismaMock.payment.updateMany).toHaveBeenCalledTimes(1);
+    expect(prismaMock.payment.updateMany).toHaveBeenCalledTimes(2);
 
     const inconclusive: Array<{
       reason: string;

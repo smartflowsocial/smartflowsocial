@@ -1,6 +1,7 @@
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PlanBillingModel, PrismaClient } from "@prisma/client";
 import { Pool } from "pg";
+import hostedPrices from "../app/features/payments/checkout/hosted-prices.v1.json";
 
 const databaseUrl = process.env["DATABASE_URL"]?.trim();
 if (!databaseUrl) {
@@ -31,7 +32,6 @@ async function disconnectSeedClient(): Promise<void> {
 type SeedPlan = {
   id: string;
   name: string;
-  price: number;
   description: string;
   sortOrder: number;
   planBillingModel: PlanBillingModel;
@@ -65,16 +65,10 @@ type SeedPlan = {
 async function main() {
   console.log("🌱 Starting seed...");
 
-  console.log("🧹 Clearing existing plans...");
-  await prisma.planPrice.deleteMany({});
-  await prisma.plan.deleteMany({});
-  console.log("✅ Existing plans cleared");
-
   const plans: SeedPlan[] = [
     {
       id: "free",
       name: "Free",
-      price: 0,
       description: "Learn the system",
       sortOrder: 10,
       planBillingModel: PlanBillingModel.free,
@@ -123,7 +117,6 @@ async function main() {
     {
       id: "starter",
       name: "Starter",
-      price: 4,
       description: "Start running consistent paid workflows",
       sortOrder: 20,
       planBillingModel: PlanBillingModel.recurring,
@@ -172,7 +165,6 @@ async function main() {
     {
       id: "creator",
       name: "Creator",
-      price: 7,
       description: "Run your content properly",
       sortOrder: 30,
       planBillingModel: PlanBillingModel.recurring,
@@ -221,7 +213,6 @@ async function main() {
     {
       id: "pro",
       name: "Pro",
-      price: 17,
       description: "Operate at full power",
       sortOrder: 40,
       planBillingModel: PlanBillingModel.recurring,
@@ -270,7 +261,6 @@ async function main() {
     {
       id: "teams",
       name: "Teams",
-      price: 0,
       description: "Built for collaborative publishing",
       sortOrder: 50,
       planBillingModel: PlanBillingModel.disabled,
@@ -319,7 +309,6 @@ async function main() {
     {
       id: "founder",
       name: "Founder",
-      price: 899,
       description: "Lifetime access for early believers",
       sortOrder: 100,
       planBillingModel: PlanBillingModel.lifetime,
@@ -370,157 +359,43 @@ async function main() {
   console.log("📋 Seeding plans...");
 
   for (const plan of plans) {
-    console.log(`✨ Creating plan ${plan.id}...`);
-    const {
-      sortOrder,
-      planBillingModel,
-      purchasable,
-      visibleOnPricingPage,
-      isComingSoon,
-      isSpecialOffering,
-      founderSeatCap,
-      ...rest
-    } = plan;
-    await prisma.plan.create({
-      data: {
-        ...rest,
-        sortOrder,
-        planBillingModel,
-        purchasable,
-        visibleOnPricingPage,
-        isComingSoon,
-        isSpecialOffering,
-        founderSeatCap,
-        isActive: true,
-        updatedAt: new Date(),
-      },
+    await prisma.plan.upsert({
+      where: { id: plan.id },
+      create: { ...plan, isActive: true },
+      update: {},
     });
   }
 
-  console.log("💵 Seeding plan prices...");
-  const priceMatrix: Array<{
-    planId: string;
-    billingCadence: "monthly" | "yearly";
-    accessDurationMonths: number;
-    paymentMethod:
-      "nwc_auto_renew" | "lightning_one_time" | "btc_btcpay_onchain";
-    priceUsd: number;
-  }> = [];
-
-  const yearlyMultiplier = 10;
-
-  for (const plan of plans) {
-    if (plan.id === "free" || plan.id === "teams" || Number(plan.price) === 0) {
-      continue;
-    }
-
-    if (plan.id === "founder") {
-      const once = Number(plan.price);
-      priceMatrix.push(
-        {
-          planId: "founder",
-          billingCadence: "yearly",
-          accessDurationMonths: 12,
-          paymentMethod: "lightning_one_time",
-          priceUsd: once,
-        },
-        {
-          planId: "founder",
-          billingCadence: "yearly",
-          accessDurationMonths: 12,
-          paymentMethod: "btc_btcpay_onchain",
-          priceUsd: once,
-        }
-      );
-      continue;
-    }
-
-    const monthly = Number(plan.price);
-    const yearly = monthly * yearlyMultiplier;
-
-    priceMatrix.push(
-      {
-        planId: plan.id,
-        billingCadence: "monthly",
-        accessDurationMonths: 1,
-        paymentMethod: "nwc_auto_renew",
-        priceUsd: monthly,
-      },
-      {
-        planId: plan.id,
-        billingCadence: "yearly",
-        accessDurationMonths: 12,
-        paymentMethod: "nwc_auto_renew",
-        priceUsd: yearly,
-      },
-      {
-        planId: plan.id,
-        billingCadence: "monthly",
-        accessDurationMonths: 1,
-        paymentMethod: "lightning_one_time",
-        priceUsd: monthly,
-      },
-      {
-        planId: plan.id,
-        billingCadence: "monthly",
-        accessDurationMonths: 3,
-        paymentMethod: "lightning_one_time",
-        priceUsd: monthly * 3,
-      },
-      {
-        planId: plan.id,
-        billingCadence: "monthly",
-        accessDurationMonths: 6,
-        paymentMethod: "lightning_one_time",
-        priceUsd: monthly * 6,
-      },
-      {
-        planId: plan.id,
-        billingCadence: "yearly",
-        accessDurationMonths: 12,
-        paymentMethod: "lightning_one_time",
-        priceUsd: yearly,
-      },
-      {
-        planId: plan.id,
-        billingCadence: "yearly",
-        accessDurationMonths: 12,
-        paymentMethod: "btc_btcpay_onchain",
-        priceUsd: yearly,
+  for (const [planId, amounts] of Object.entries(hostedPrices)) {
+    for (const [duration, priceSats] of Object.entries(amounts)) {
+      const accessDurationMonths = Number(duration);
+      const billingCadence = accessDurationMonths === 12 ? "yearly" : "monthly";
+      const methods = ["lightning_one_time"] as Array<
+        "lightning_one_time" | "nwc_auto_renew" | "btc_btcpay_onchain"
+      >;
+      if (accessDurationMonths === 12) methods.push("btc_btcpay_onchain");
+      if (planId !== "founder" && [1, 12].includes(accessDurationMonths)) {
+        methods.push("nwc_auto_renew");
       }
-    );
+      for (const paymentMethod of methods) {
+        const sku = {
+          planId,
+          accessDurationMonths,
+          billingCadence,
+          paymentMethod,
+        } as const;
+        await prisma.planPrice.upsert({
+          where: {
+            planId_billingCadence_accessDurationMonths_paymentMethod: sku,
+          },
+          create: { ...sku, priceSats },
+          update: {},
+        });
+      }
+    }
   }
 
-  for (const row of priceMatrix) {
-    await prisma.planPrice.upsert({
-      where: {
-        planId_billingCadence_accessDurationMonths_paymentMethod: {
-          planId: row.planId,
-          billingCadence: row.billingCadence,
-          accessDurationMonths: row.accessDurationMonths,
-          paymentMethod: row.paymentMethod,
-        },
-      },
-      create: {
-        planId: row.planId,
-        billingCadence: row.billingCadence,
-        accessDurationMonths: row.accessDurationMonths,
-        paymentMethod: row.paymentMethod,
-        priceUsd: row.priceUsd,
-        isActive: true,
-      },
-      update: {
-        priceUsd: row.priceUsd,
-        isActive: true,
-      },
-    });
-  }
-
-  console.log("✅ Plans seeded successfully!");
-  console.log("📊 Seeded plans:");
-  for (const plan of plans) {
-    console.log(`  - ${plan.name} (${plan.id}): $${plan.price}`);
-  }
+  console.log("Plans and fixed sat prices seeded successfully.");
 }
 
 main()

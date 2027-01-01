@@ -5,6 +5,7 @@
 import { Loader2 } from "lucide-react";
 import { Form, Link } from "react-router";
 
+import { formatSats } from "~/features/payments/checkout/hosted-offer";
 import type { PricingPagePlan } from "~/features/payments/types/plan-loader.types";
 
 interface PricingCardProps {
@@ -25,8 +26,8 @@ function cadenceSuffix(
   billingCadence: "monthly" | "yearly"
 ): string {
   if (isFree || isTeams) return "";
-  if (isRecurring && billingCadence === "yearly") return "/yr";
-  if (isRecurring) return "/mo";
+  if (isRecurring && billingCadence === "yearly") return "/year";
+  if (isRecurring) return "/month";
   return "";
 }
 
@@ -125,10 +126,10 @@ export function PricingCard({
   const isRecurring = plan.planBillingModel === "recurring";
   const bulletTextClass = isTeams ? "text-text/75" : "text-text-secondary";
 
-  const displayPriceUsd = isRecurring
+  const displayPriceSats = isRecurring
     ? billingCadence === "yearly"
-      ? plan.yearlyPriceUsd
-      : plan.monthlyPriceUsd
+      ? plan.yearlyPriceSats
+      : plan.monthlyPriceSats
     : 0;
 
   const cadenceLabel = cadenceSuffix(
@@ -151,33 +152,15 @@ export function PricingCard({
   );
   const isButtonDisabled =
     isTeams ||
-    !plan.purchasable ||
+    (!plan.purchasable && !isFree) ||
+    (isRecurring && displayPriceSats == null) ||
     (isLoading ? selectedPlan === plan.id : false);
 
-  const cardClass = isTeams
-    ? "border-border bg-surface-hover/20 relative flex h-full flex-col rounded-xl border p-4 pt-6 shadow-1 sm:p-5 sm:pt-6"
-    : `border-border relative flex h-full flex-col rounded-xl border bg-surface p-4 pt-6 shadow-2 sm:p-5 sm:pt-6 ${
-        plan.isPopular
-          ? "border-selection-border/35 ring-selection-border/25 shadow-2 ring-2"
-          : "hover:border-border/90 hover:shadow-2"
-      }`;
+  const cardClass =
+    "border-border relative flex h-full flex-col rounded-xl border bg-surface p-4 shadow-1 sm:p-5";
 
   return (
     <div className={cardClass}>
-      {plan.isPopular && !isTeams ? (
-        <div className="absolute -top-2.5 right-0 left-0 z-10 flex justify-center px-2">
-          <span className="bg-surface text-text/90 border-border shadow-1 inline-flex max-w-full items-center justify-center rounded-full border px-3 py-1 text-center text-xs font-semibold tracking-wide whitespace-nowrap">
-            Most popular
-          </span>
-        </div>
-      ) : null}
-      {plan.id === "pro" && !isTeams ? (
-        <div className="absolute -top-2.5 right-0 left-0 z-10 flex justify-center px-2">
-          <span className="bg-surface text-text-secondary border-border shadow-1 inline-flex max-w-full items-center justify-center rounded-full border px-3 py-1 text-center text-xs font-semibold whitespace-nowrap">
-            Multi-account
-          </span>
-        </div>
-      ) : null}
       {isTeams ? (
         <div className="absolute -top-2.5 right-0 left-0 z-10 flex justify-center px-2">
           <span className="bg-surface-hover text-text-secondary border-border inline-flex max-w-full items-center justify-center rounded-full border px-3 py-1 text-center text-xs font-medium whitespace-nowrap">
@@ -201,11 +184,13 @@ export function PricingCard({
             </span>
           ) : (
             <>
-              <span className="text-text text-4xl font-bold tracking-tight tabular-nums">
-                ${displayPriceUsd}
+              <span className="text-text text-3xl font-bold tracking-tight tabular-nums">
+                {displayPriceSats == null
+                  ? "Unavailable"
+                  : formatSats(displayPriceSats)}
               </span>
-              {cadenceLabel ? (
-                <span className="text-text-secondary ml-1.5 text-base font-medium">
+              {cadenceLabel && displayPriceSats != null ? (
+                <span className="text-text-secondary text-base font-medium">
                   {cadenceLabel}
                 </span>
               ) : null}

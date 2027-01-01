@@ -61,6 +61,7 @@ export function resetMockPaymentPrismaTransaction(
 ) {
   mockPrismaInstance.$transaction.mockImplementation(async (callback) => {
     const tx = {
+      $executeRaw: vi.fn(),
       plan: mockPrismaInstance.plan,
       payment: mockPrismaInstance.payment,
       subscription: mockPrismaInstance.subscription,

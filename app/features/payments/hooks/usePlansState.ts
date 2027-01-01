@@ -22,7 +22,7 @@ interface InvoiceData {
   invoice: string;
   paymentHash: string;
   amount: number;
-  amountUsd: number;
+  amountUsd?: number | null;
   paymentId: string;
   expiresAt: string;
   planName: string;
@@ -37,7 +37,6 @@ interface ActionData {
   invoice?: string;
   paymentHash?: string;
   amount?: number;
-  amountUsd?: number;
   paymentId?: string;
   expiresAt?: string;
   planName?: string;
@@ -49,18 +48,25 @@ interface ActionData {
 interface UsePlansStateProps {
   user: { id: string; isEnabled: boolean } | null;
   actionData: ActionData | null;
+  initialPlanId?: string;
 }
 
 /**
  * Custom hook for managing plans page state and operations
  */
-export function usePlansState({ user, actionData }: UsePlansStateProps) {
+export function usePlansState({
+  user,
+  actionData,
+  initialPlanId,
+}: UsePlansStateProps) {
   const navigate = useNavigate();
   const [showInvoice, setShowInvoice] = useState(false);
-  const [showCheckout, setShowCheckout] = useState(false);
+  const [showCheckout, setShowCheckout] = useState(Boolean(initialPlanId));
   const [invoiceData, setInvoiceData] = useState<InvoiceData | null>(null);
   const [paymentComplete, setPaymentComplete] = useState(false);
-  const [selectedPlan, setSelectedPlan] = useState<string | null>(null);
+  const [selectedPlan, setSelectedPlan] = useState<string | null>(
+    initialPlanId ?? null
+  );
   const [timeRemaining, setTimeRemaining] = useState<number>(0);
   const processedPaymentIdRef = useRef<string | null>(null);
   const [btcpayAwaitingConfirmations, setBtcpayAwaitingConfirmations] =
@@ -138,7 +144,6 @@ export function usePlansState({ user, actionData }: UsePlansStateProps) {
         if (
           actionData.paymentHash &&
           actionData.amount !== undefined &&
-          actionData.amountUsd !== undefined &&
           actionData.paymentId &&
           actionData.expiresAt &&
           actionData.planName &&
@@ -156,7 +161,6 @@ export function usePlansState({ user, actionData }: UsePlansStateProps) {
             invoice: actionData.invoice,
             paymentHash: actionData.paymentHash,
             amount: actionData.amount,
-            amountUsd: actionData.amountUsd,
             paymentId: actionData.paymentId,
             expiresAt: expiresAt,
             planName: actionData.planName,
@@ -256,6 +260,14 @@ export function usePlansState({ user, actionData }: UsePlansStateProps) {
     lastPolledPaymentIdRef.current = null;
   }, [btcpayAwaitingConfirmations]);
 
+  const resumeInvoice = useCallback((invoice: InvoiceData) => {
+    setInvoiceData(invoice);
+    setShowInvoice(true);
+    setTimeRemaining(
+      Math.max(0, new Date(invoice.expiresAt).getTime() - Date.now())
+    );
+  }, []);
+
   /** Call when checkout selections change so a new submit can be processed if actionData is reused. */
   const resetPaymentActionGuard = useCallback(() => {
     processedPaymentIdRef.current = null;
@@ -294,5 +306,6 @@ export function usePlansState({ user, actionData }: UsePlansStateProps) {
     checkPaymentStatusNow,
     handleCloseModal,
     resetPaymentActionGuard,
+    resumeInvoice,
   };
 }

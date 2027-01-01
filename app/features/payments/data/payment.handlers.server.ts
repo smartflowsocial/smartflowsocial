@@ -21,33 +21,22 @@ export async function handlePaymentCompleted(
   paymentId: string,
   userId: string,
   planId: string
-): Promise<void> {
+): Promise<boolean> {
   try {
     const existing = await prisma.payment.findUnique({
       where: { id: paymentId },
       select: { status: true, purpose: true },
     });
-    if (existing?.status === "COMPLETED") {
-      return;
-    }
 
     if (existing?.purpose === "GIVEAWAY_FINALIZATION") {
       await completeGiveawayFinalizationPayment(paymentId);
-      return;
+      return true;
     }
 
     if (existing?.purpose === "CONTEST_FINALIZATION") {
       await completeContestFinalizationPayment(paymentId);
-      return;
+      return true;
     }
-
-    await prisma.payment.update({
-      where: { id: paymentId },
-      data: {
-        status: "COMPLETED",
-        paidAt: new Date(),
-      },
-    });
 
     try {
       await extendUserSubscriptionFromPayment(userId, planId, paymentId);
@@ -68,18 +57,19 @@ export async function handlePaymentCompleted(
           paymentId,
           message: "Payment reverted: Founder sold out at grant time",
         });
-        return;
+        return false;
       }
       throw err;
     }
 
     const payment = await prisma.payment.findUnique({
       where: { id: paymentId },
-      select: { amount: true },
+      select: { amount: true, status: true },
     });
-    if (payment?.amount != null && payment.amount > 0) {
+    if (payment?.status === "COMPLETED" && payment.amount > 0) {
       await recordReferralEarningIfAny(userId, paymentId, payment.amount);
     }
+    return payment?.status === "COMPLETED";
   } catch (error) {
     logError(error instanceof Error ? error : new Error(String(error)), {
       userId,
@@ -96,10 +86,11 @@ export async function handlePaymentCompleted(
  */
 export async function handlePaymentTimeout(paymentId: string): Promise<void> {
   try {
-    await prisma.payment.update({
-      where: { id: paymentId },
+    await prisma.payment.updateMany({
+      where: { id: paymentId, status: "PENDING" },
       data: {
         status: "EXPIRED",
+        walletChargeStartedAt: null,
         failedAt: new Date(),
         failureReason: "Payment timeout",
       },

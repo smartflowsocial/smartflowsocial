@@ -8,9 +8,9 @@ describe("yearlySavingsLabel", () => {
     expect(yearlySavingsLabel(28, 28 * 12)).toBeNull();
   });
 
-  it("returns months-free style when roughly two months off", () => {
+  it("describes a full year priced at ten months", () => {
     const label = yearlySavingsLabel(28, 28 * 10);
-    expect(label).toMatch(/2 months free/i);
+    expect(label).toBe("12 months for the price of 10");
   });
 
   it("returns null when discount is under two months equivalent", () => {

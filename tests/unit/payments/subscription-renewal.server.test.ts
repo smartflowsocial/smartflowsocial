@@ -7,6 +7,8 @@ const payments = vi.hoisted(() => ({
   getUserSubscription: vi.fn(),
 }));
 const renewalData = vi.hoisted(() => ({
+  listSubscriptionPaymentsForReconciliation: vi.fn(async () => []),
+  markSubscriptionPaymentReconciled: vi.fn(),
   claimSubscriptionRenewalAttempt: vi.fn(),
   findPlanById: vi.fn(),
   updateSubscriptionCancelAtPeriodEndAndMetadata: vi.fn(),
@@ -66,7 +68,10 @@ vi.mock(
 );
 vi.mock(
   "~/features/payments/services/subscription-renewal-charge.server",
-  () => ({ chargeAutoRenewSubscription: infra.chargeAutoRenewSubscription })
+  () => ({
+    chargeAutoRenewSubscription: infra.chargeAutoRenewSubscription,
+    reconcileRenewalPayment: vi.fn(async () => false),
+  })
 );
 vi.mock("~/features/user", () => ({
   ...users,
@@ -244,7 +249,7 @@ describe("checkAndRenewSubscriptions", () => {
         encryptedNwc: "enc-paid",
         Subscription: subscription({
           paymentMethod: "nwc_auto_renew",
-          renewalMode: "auto_renew",
+          renewalMode: "fixed_auto_renew",
           billingCadence: "yearly",
         }),
       }),
@@ -254,7 +259,7 @@ describe("checkAndRenewSubscriptions", () => {
         Subscription: subscription({
           id: "sub-gone",
           paymentMethod: "nwc_auto_renew",
-          renewalMode: "auto_renew",
+          renewalMode: "fixed_auto_renew",
           Plan: { enableLifetimeAccess: false },
         }),
       }),
@@ -272,7 +277,7 @@ describe("checkAndRenewSubscriptions", () => {
         currentPeriodEnd: future,
         gracePeriodEndsAt: null,
         paymentMethod: "nwc_auto_renew",
-        renewalMode: "auto_renew",
+        renewalMode: "fixed_auto_renew",
         cancelAtPeriodEnd: false,
         Plan: { enableLifetimeAccess: false },
       })
@@ -288,7 +293,6 @@ describe("checkAndRenewSubscriptions", () => {
       expect.objectContaining({
         userId: "paid",
         billingCadence: "yearly",
-        planPriceUsd: 5,
       })
     );
     expect(renewalData.claimSubscriptionRenewalAttempt).toHaveBeenCalledTimes(
@@ -303,7 +307,7 @@ describe("checkAndRenewSubscriptions", () => {
         encryptedNwc: "enc",
         Subscription: subscription({
           paymentMethod: "nwc_auto_renew",
-          renewalMode: "auto_renew",
+          renewalMode: "fixed_auto_renew",
           nextRenewalAttemptAt: future,
         }),
       }),
@@ -312,7 +316,7 @@ describe("checkAndRenewSubscriptions", () => {
         encryptedNwc: "enc",
         Subscription: subscription({
           paymentMethod: "nwc_auto_renew",
-          renewalMode: "auto_renew",
+          renewalMode: "fixed_auto_renew",
         }),
       }),
       account("recovered", {
@@ -320,7 +324,7 @@ describe("checkAndRenewSubscriptions", () => {
         encryptedNwc: "enc",
         Subscription: subscription({
           paymentMethod: "nwc_auto_renew",
-          renewalMode: "auto_renew",
+          renewalMode: "fixed_auto_renew",
         }),
       }),
       account("dunning", {
@@ -328,7 +332,7 @@ describe("checkAndRenewSubscriptions", () => {
         encryptedNwc: "enc",
         Subscription: subscription({
           paymentMethod: "nwc_auto_renew",
-          renewalMode: "auto_renew",
+          renewalMode: "fixed_auto_renew",
           renewalFailureCount: 9,
           gracePeriodEndsAt: future,
         }),
@@ -338,7 +342,7 @@ describe("checkAndRenewSubscriptions", () => {
         encryptedNwc: "enc",
         Subscription: subscription({
           paymentMethod: "nwc_auto_renew",
-          renewalMode: "auto_renew",
+          renewalMode: "fixed_auto_renew",
           gracePeriodEndsAt: past,
         }),
       }),
@@ -385,7 +389,7 @@ describe("checkAndRenewSubscriptions", () => {
         encryptedNwc: "enc",
         Subscription: subscription({
           paymentMethod: "nwc_auto_renew",
-          renewalMode: "auto_renew",
+          renewalMode: "fixed_auto_renew",
         }),
       }),
     ]);
@@ -441,7 +445,7 @@ describe("checkAndRenewSubscriptions", () => {
           planId: null,
           plan: null,
           paymentMethod: "nwc_auto_renew",
-          renewalMode: "auto_renew",
+          renewalMode: "fixed_auto_renew",
         }),
       }),
       account("no-plan", {
@@ -450,7 +454,7 @@ describe("checkAndRenewSubscriptions", () => {
         Subscription: subscription({
           Plan: null,
           paymentMethod: "nwc_auto_renew",
-          renewalMode: "auto_renew",
+          renewalMode: "fixed_auto_renew",
         }),
       }),
     ]);

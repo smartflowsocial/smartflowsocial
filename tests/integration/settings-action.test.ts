@@ -60,7 +60,7 @@ vi.mock("~/features/posts/server", () => ({
 vi.mock("~/features/payments/data", () => ({
   getUserSubscription: vi.fn(),
   getPlanById: vi.fn(),
-  getPlanPriceUsd: vi.fn(),
+  getPlanPriceSats: vi.fn(),
   createPlanInvoice: vi.fn(),
   manuallyVerifyPayment: vi.fn(),
   updateUserSubscription: vi.fn(),
@@ -83,8 +83,6 @@ import { createFormData, TEST_USER_ID } from "../utils/test-helpers";
 import { updateReplyTemplate } from "~/features/engagement/engagement-reply-templates.server";
 import {
   createPlanInvoice,
-  getPlanById,
-  getPlanPriceUsd,
   getUserSubscription,
 } from "~/features/payments/data";
 import {
@@ -887,30 +885,7 @@ describe("Settings Action Handler", () => {
   });
 
   describe("Subscription Actions", () => {
-    it("should create a Lightning invoice for top-up", async () => {
-      (getUserSubscription as ReturnType<typeof vi.fn>).mockResolvedValue({
-        Plan: { price: 1000, enableLifetimeAccess: false },
-        planId: "current-plan",
-      });
-      (getPlanById as ReturnType<typeof vi.fn>).mockResolvedValue({
-        id: "pro",
-        name: "Pro",
-        price: 20,
-        isActive: true,
-        enableLifetimeAccess: false,
-      });
-      (getPlanPriceUsd as ReturnType<typeof vi.fn>).mockResolvedValue(60);
-      (createPlanInvoice as ReturnType<typeof vi.fn>).mockResolvedValue({
-        invoice: "lnbc1testinvoice",
-        paymentHash: "hash-123",
-        amount: 12345,
-        amountUsd: 60,
-        expiresAt: new Date("2026-01-01T00:30:00.000Z"),
-        paymentId: "pay_123",
-        planName: "Pro",
-        planId: "pro",
-      });
-
+    it("rejects a stale top-up form and asks the user to review current sats", async () => {
       const formData = createFormData({
         _action: "top_up_subscription",
         targetPlanId: "pro",
@@ -918,26 +893,14 @@ describe("Settings Action Handler", () => {
         billingCadence: "monthly",
         accessDurationMonths: "3",
       });
-
       const res = await asRouteResponse(
         await handleSettingsAction(TEST_USER_ID, formData)
       );
-      const data = (await res.json()) as Record<string, unknown>;
-
-      expect(res.status).toBe(200);
-      expect(getPlanPriceUsd).toHaveBeenCalledWith({
-        planId: "pro",
-        billingCadence: "monthly",
-        accessDurationMonths: 3,
-        paymentMethod: "lightning_one_time",
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({
+        error: expect.stringContaining("fixed sat") as unknown,
       });
-      expect(createPlanInvoice).toHaveBeenCalled();
-      expect(data).toMatchObject({
-        success: true,
-        invoice: "lnbc1testinvoice",
-        paymentId: "pay_123",
-        planId: "pro",
-      });
+      expect(createPlanInvoice).not.toHaveBeenCalled();
     });
   });
 
