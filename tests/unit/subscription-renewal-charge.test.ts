@@ -9,6 +9,7 @@ import {
 import {
   findOpenRenewalPaymentForPeriod,
   claimRenewalWalletCharge,
+  clearSubscriptionWalletCharge,
 } from "~/features/payments/repositories/subscription-renewal-data.server";
 import type * as NwcPayModule from "~/features/payments/services/nwc-user-pay.server";
 import {
@@ -16,7 +17,10 @@ import {
   NwcChargeError,
   payBolt11WithUserNwc,
 } from "~/features/payments/services/nwc-user-pay.server";
-import { chargeAutoRenewSubscription } from "~/features/payments/services/subscription-renewal-charge.server";
+import {
+  chargeAutoRenewSubscription,
+  reconcileRenewalPayment,
+} from "~/features/payments/services/subscription-renewal-charge.server";
 
 vi.mock("~/features/user", () => ({ touchUserNwcLastUsed: vi.fn() }));
 vi.mock("~/features/payments/data/payment-plan-invoice.server", () => ({
@@ -195,5 +199,78 @@ describe("fixed sat automatic renewal", () => {
     );
     expect(payBolt11WithUserNwc).not.toHaveBeenCalled();
     expect(createPlanInvoice).not.toHaveBeenCalled();
+  });
+
+  it("reconciles an outstanding invoice while charging is paused", async () => {
+    vi.stubEnv("HOSTED_BILLING_PAUSED", "true");
+    vi.mocked(findOpenRenewalPaymentForPeriod).mockResolvedValue(pending);
+    await expect(
+      reconcileRenewalPayment(terms.userId, periodEnd)
+    ).resolves.toBe(true);
+    expect(manuallyVerifyPayment).toHaveBeenCalledWith(pending.id);
+    expect(payBolt11WithUserNwc).not.toHaveBeenCalled();
+    vi.mocked(findOpenRenewalPaymentForPeriod).mockResolvedValue(null);
+    await expect(chargeAutoRenewSubscription(terms)).rejects.toThrow(
+      "charges are paused"
+    );
+    expect(createPlanInvoice).not.toHaveBeenCalled();
+  });
+
+  it("holds an existing fixed invoice when its amount differs from consent", async () => {
+    vi.mocked(findOpenRenewalPaymentForPeriod).mockResolvedValue({
+      ...pending,
+      amount: 11000,
+    });
+    vi.mocked(manuallyVerifyPayment).mockResolvedValue({
+      success: true,
+      paid: false,
+      message: "Pending",
+    });
+    await expect(chargeAutoRenewSubscription(terms)).rejects.toThrow(
+      "different terms"
+    );
+    expect(claimRenewalWalletCharge).not.toHaveBeenCalled();
+  });
+
+  it("clears the wallet claim only for a definitive rejection", async () => {
+    const rejection = new NwcChargeError(
+      "wallet_rejected",
+      "Wallet budget reached"
+    );
+    vi.mocked(payBolt11WithUserNwc).mockRejectedValue(rejection);
+    await expect(chargeAutoRenewSubscription(terms)).rejects.toBe(rejection);
+    expect(clearSubscriptionWalletCharge).toHaveBeenCalledExactlyOnceWith(
+      pending.id
+    );
+    expect(manuallyVerifyPayment).not.toHaveBeenCalled();
+  });
+
+  it("holds the claim and verifies the same invoice after an ambiguous wallet response", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.mocked(payBolt11WithUserNwc).mockRejectedValue(
+        new NwcChargeError("unconfirmed", "Wallet timed out")
+      );
+      vi.mocked(manuallyVerifyPayment).mockResolvedValue({
+        success: false,
+        paid: false,
+        message: "Pending",
+      });
+      const attempt = expect(
+        chargeAutoRenewSubscription(terms)
+      ).rejects.toThrow("Waiting for settlement");
+      await vi.runAllTimersAsync();
+      await attempt;
+      expect(payBolt11WithUserNwc).toHaveBeenCalledOnce();
+      expect(manuallyVerifyPayment).toHaveBeenCalledTimes(3);
+      expect(vi.mocked(manuallyVerifyPayment).mock.calls).toEqual([
+        [pending.id],
+        [pending.id],
+        [pending.id],
+      ]);
+      expect(clearSubscriptionWalletCharge).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

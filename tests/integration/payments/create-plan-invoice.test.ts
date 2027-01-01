@@ -5,6 +5,7 @@ import {
   type HostedOffer,
 } from "~/features/payments/checkout/hosted-offer";
 import catalog from "~/features/payments/checkout/hosted-prices.v1.json";
+import { manuallyVerifyPayment } from "~/features/payments/data/payment-manual-verify.server";
 import { createPlanInvoice } from "~/features/payments/data/payment-plan-invoice.server";
 
 const mocks = vi.hoisted(() => {
@@ -175,6 +176,103 @@ describe("fixed hosted subscription invoices", () => {
     await createPlanInvoice({ userId: "buyer", planId: "free" });
     expect(mocks.free).toHaveBeenCalledWith("buyer", "free", undefined);
     expect(mocks.request).not.toHaveBeenCalled();
+  });
+
+  it("rejects inactive plans, paused paid checkout, and free activations that would replace paid access", async () => {
+    mocks.plan.mockResolvedValueOnce(null);
+    await expect(
+      createPlanInvoice({
+        userId: "buyer",
+        planId: "creator",
+        expectedAmountSats: 10000,
+      })
+    ).rejects.toThrow("plan is unavailable");
+    vi.stubEnv("HOSTED_BILLING_PAUSED", "true");
+    await expect(
+      createPlanInvoice({
+        userId: "buyer",
+        planId: "creator",
+        expectedAmountSats: 10000,
+      })
+    ).rejects.toThrow("temporarily paused");
+    mocks.plan.mockResolvedValueOnce({
+      id: "free",
+      isActive: true,
+      planBillingModel: "free",
+    });
+    mocks.tx.subscription.findUnique.mockResolvedValueOnce({
+      planId: "creator",
+      currentPeriodEnd: expiresAt,
+    });
+    await expect(
+      createPlanInvoice({ userId: "buyer", planId: "free" })
+    ).rejects.toThrow("billing settings");
+    expect(mocks.free).not.toHaveBeenCalled();
+    expect(mocks.request).not.toHaveBeenCalled();
+  });
+
+  it("blocks a manual renewal and revalidates automatic approval inside the checkout transaction", async () => {
+    mocks.price.mockResolvedValue({ priceSats: 10000 });
+    const terms = {
+      userId: "buyer",
+      planId: "creator",
+      expectedAmountSats: 10000,
+      renewal: { subscriptionId: "sub", periodEnd: expiresAt },
+    };
+    await expect(createPlanInvoice(terms)).rejects.toThrow(
+      "does not renew automatically"
+    );
+    mocks.tx.subscription.findUnique.mockResolvedValueOnce({
+      id: "sub",
+      currentPeriodEnd: expiresAt,
+      renewalMode: "fixed_auto_renew",
+      renewalPriceSats: 9000,
+    });
+    await expect(
+      createPlanInvoice({ ...terms, billingPaymentMethod: "nwc_auto_renew" })
+    ).rejects.toThrow("authorization changed");
+    expect(mocks.request).not.toHaveBeenCalled();
+  });
+
+  it("rejects a provider invoice hash that another payment already uses", async () => {
+    mocks.price.mockResolvedValue({ priceSats: 10000 });
+    mocks.tx.payment.findFirst
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ id: "other" });
+    await expect(
+      createPlanInvoice({
+        userId: "buyer",
+        planId: "creator",
+        expectedAmountSats: 10000,
+      })
+    ).rejects.toThrow("already in use");
+    expect(mocks.tx.payment.create).not.toHaveBeenCalled();
+  });
+
+  it("runs verification on the paid notification without granting access from the callback alone", async () => {
+    mocks.price.mockResolvedValue({ priceSats: 10000 });
+    const onPaid =
+      vi.fn<
+        (callback: () => void) => { onTimeout: ReturnType<typeof vi.fn> }
+      >();
+    onPaid.mockReturnValue({ onTimeout: vi.fn() });
+    mocks.request.mockResolvedValueOnce({
+      invoice: "test-invoice",
+      paymentHash: hash,
+      onPaid,
+    });
+    const created = await createPlanInvoice({
+      userId: "buyer",
+      planId: "creator",
+      expectedAmountSats: 10000,
+    });
+    expect(manuallyVerifyPayment).not.toHaveBeenCalled();
+    const paid = onPaid.mock.calls[0]?.[0];
+    expect(paid).toBeTypeOf("function");
+    paid?.();
+    expect(manuallyVerifyPayment).toHaveBeenCalledExactlyOnceWith(
+      created.paymentId
+    );
   });
 
   it.each([

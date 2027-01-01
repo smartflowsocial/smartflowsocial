@@ -18,7 +18,7 @@ interface InvoiceParams {
   planId: string;
   userId: string;
   description: string;
-  amountUsdOverride: number;
+  expectedAmountSats?: number;
   billingCadence: "monthly" | "yearly";
   accessDurationMonths: number;
   billingPaymentMethod:
@@ -54,6 +54,13 @@ interface VerifyResult {
   success: boolean;
   paid: boolean;
 }
+
+const acceptedWallet = {
+  paymentMode: "auto_renew",
+  acceptRenewal: "yes",
+  expectedAmountSats: "25000",
+  nwcString: `nostr+walletconnect://${"a".repeat(64)}?relay=wss%3A%2F%2Fexample.invalid&secret=${"b".repeat(64)}`,
+};
 
 const EXPIRES = new Date("2099-03-01T00:00:00.000Z");
 
@@ -125,6 +132,15 @@ const nwc = vi.hoisted(() => {
   };
 });
 
+const walletCharge = vi.hoisted(() => ({
+  claimCheckoutWalletCharge: vi.fn(),
+  clearSubscriptionWalletCharge: vi.fn(),
+}));
+vi.mock(
+  "~/features/payments/repositories/subscription-renewal-data.server",
+  () => walletCharge
+);
+
 const users = vi.hoisted(() => ({
   getDecryptedUserNWC: vi.fn(
     async (_userId: string): Promise<string | null> => "stored-nwc"
@@ -133,11 +149,9 @@ const users = vi.hoisted(() => ({
     async (_userId: string): Promise<void> => undefined
   ),
   updateUserNWC: vi.fn(
-    async (
-      _userId: string,
-      _connection: string,
-      _enabled: boolean
-    ): Promise<void> => undefined
+    async (_userId: string, _connection: string, _enabled: boolean) => ({
+      nwcAuthorizationVersion: 7,
+    })
   ),
 }));
 
@@ -285,6 +299,8 @@ describe("handlePlansAction", () => {
       status: "PENDING",
     });
     users.getDecryptedUserNWC.mockResolvedValue("stored-nwc");
+    users.updateUserNWC.mockResolvedValue({ nwcAuthorizationVersion: 7 });
+    walletCharge.claimCheckoutWalletCharge.mockResolvedValue(true);
     nwc.nwcChargeFailureNotice.mockImplementation(
       (kind: string) => `Wallet notice: ${kind}`
     );
@@ -477,6 +493,45 @@ describe("handlePlansAction", () => {
     ).resolves.toMatchObject({ status: 400 });
     expect(payments.createPlanInvoice).not.toHaveBeenCalled();
     expect(users.updateUserNWC).not.toHaveBeenCalled();
+  });
+
+  it("charges a reviewed wallet invoice only after a claim for the saved wallet version", async () => {
+    await expect(select(acceptedWallet)).resolves.toMatchObject({
+      success: true,
+      paid: true,
+    });
+    expect(invoiceCall()).toMatchObject({
+      expectedAmountSats: 25000,
+      billingPaymentMethod: "nwc_auto_renew",
+    });
+    expect(
+      walletCharge.claimCheckoutWalletCharge
+    ).toHaveBeenCalledExactlyOnceWith("pay_1", 7);
+    expect(walletCharge.claimCheckoutWalletCharge).toHaveBeenCalledBefore(
+      nwc.payBolt11WithUserNwc
+    );
+  });
+
+  it("tells the user to reconcile the existing invoice if the charge claim was lost", async () => {
+    walletCharge.claimCheckoutWalletCharge.mockResolvedValue(false);
+    await expect(select(acceptedWallet)).resolves.toMatchObject({
+      success: false,
+      status: 409,
+    });
+    expect(nwc.payBolt11WithUserNwc).not.toHaveBeenCalled();
+  });
+
+  it("releases a claimed checkout only after an explicit wallet rejection", async () => {
+    nwc.payBolt11WithUserNwc.mockRejectedValue(
+      new nwc.NwcChargeError("wallet_rejected", "Wallet limit")
+    );
+    await expect(select(acceptedWallet)).resolves.toMatchObject({
+      success: false,
+      status: 502,
+    });
+    expect(
+      walletCharge.clearSubscriptionWalletCharge
+    ).toHaveBeenCalledExactlyOnceWith("pay_1");
   });
 
   it("preserves an explicit checkout kind and logs invoice failures", async () => {
