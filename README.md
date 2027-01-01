@@ -22,9 +22,9 @@ Write notes, threads, polls and long-form articles. Add images and video, save d
 templates. Publish now, choose a time on the calendar, or fill a recurring queue in batches. Attach
 replies, quotes and reposts as follow-ups, or catch up on interactions in the engagement feed.
 
-[![Weekly publishing calendar with scheduled posts and queue filters](https://smartflow.social/screenshots/showcase-light-1280.webp)](https://smartflow.social/screenshots/showcase-light-1280.webp)
+[![Publishing dashboard showing the next scheduled post, the week ahead and active queues](https://smartflow.social/screenshots/hero-light-1280.webp)](https://smartflow.social/screenshots/hero-light-1280.webp)
 
-[![Nostr composer with post, poll, thread and article tabs and options to publish now, schedule or queue](https://smartflow.social/screenshots/showcase-light-2-1280.webp)](https://smartflow.social/screenshots/showcase-light-2-1280.webp)
+[![Weekly publishing calendar with scheduled posts and queue filters](https://smartflow.social/screenshots/showcase-light-1280.webp)](https://smartflow.social/screenshots/showcase-light-1280.webp)
 
 [Posting](./docs/guides/user-guides/posting.md) · [Calendar](./docs/guides/user-guides/calendar.md)
 · [Engagement](./docs/guides/user-guides/engagement.md)
