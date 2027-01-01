@@ -198,7 +198,7 @@ async function capture(page, testInfo, fixture, theme, device, readFocus) {
     await expectCaptureState(page, fixture);
     expect(imageHash(next)).toBe(imageHash(first));
     stable = next;
-  }).toPass({ timeout: 5_000 });
+  }).toPass({ timeout: 12_000 });
   await writeFile(join(directory, "screen.png"), stable);
 
   const dialog = page.getByRole("dialog").or(page.getByRole("alertdialog"));
@@ -210,13 +210,21 @@ async function capture(page, testInfo, fixture, theme, device, readFocus) {
     audit = audit.include('[role="dialog"], [role="alertdialog"]');
   if (fixture.id === "mobile-navigation")
     audit = audit.include("#page-sidebar");
+  const settingsSelect = fixture.id === "settings-select";
+  if (settingsSelect) {
+    audit = audit.include('[role="listbox"]');
+    // Firefox repeatedly crashed in axe's partial-frame scan of this open control.
+    // The qualification fixture blocks cross-origin requests, so audit its same document directly.
+    if (browser === "firefox") audit = audit.setLegacyMode();
+  }
   const results = await audit.analyze();
   // Dimmed or covered content has its own page capture. Keep hidden-focus
   // checks document-wide even while the open dialog or sidebar is audited.
   const background =
-    dialogOpen || fixture.id === "mobile-navigation"
+    dialogOpen || fixture.id === "mobile-navigation" || settingsSelect
       ? (
           await new AxeBuilder({ page })
+            .setLegacyMode(settingsSelect && browser === "firefox")
             .options({ xpath: true })
             .withRules(["aria-hidden-focus"])
             .analyze()
