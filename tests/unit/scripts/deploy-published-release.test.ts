@@ -115,7 +115,7 @@ describe("first fixed-sat release billing pause", () => {
   };
 
   it("writes the pause and accepts a Coolify response that hides values", async () => {
-    await assertProductionBillingPause(async (body) => {
+    await assertProductionBillingPause(async (body: unknown) => {
       expect(body).toEqual({ ...saved, value: "true" });
       return saved;
     });
