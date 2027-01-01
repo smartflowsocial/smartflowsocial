@@ -29,6 +29,7 @@ const { mockPrisma } = vi.hoisted(() => {
       create: vi.fn(),
       findUnique: vi.fn(),
       findMany: vi.fn(),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
       update: vi.fn(),
     },
     subscription: {

@@ -641,7 +641,7 @@ your data and infrastructure.
 **How do I sign up for the hosted version?**
 
 Visit [app.smartflow.social](https://app.smartflow.social) and sign in with your Nostr extension. No
-credit card required for the free plan.
+payment required for the Free plan.
 
 ### Setup & Installation
 

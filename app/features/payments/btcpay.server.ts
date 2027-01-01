@@ -59,24 +59,57 @@ function asRecord(data: unknown): Record<string, unknown> {
   return {};
 }
 
-export async function btcpayCreateInvoice(params: {
-  amountUsd: number;
+export function satsToBtc(sats: number): string {
+  if (!Number.isSafeInteger(sats) || sats <= 0)
+    throw new RangeError("Invalid sat amount");
+  const amount = BigInt(sats);
+  return `${amount / 100_000_000n}.${String(amount % 100_000_000n).padStart(8, "0")}`;
+}
+
+function btcSats(amount: unknown): bigint | null {
+  if (typeof amount !== "string" && typeof amount !== "number") return null;
+  const match = /^(\d+)(?:\.(\d{1,8}))?$/.exec(String(amount));
+  if (!match?.[1]) return null;
+  return (
+    BigInt(match[1]) * 100_000_000n + BigInt((match[2] ?? "").padEnd(8, "0"))
+  );
+}
+
+interface FixedBtcpayTerms {
   paymentId: string;
   userId: string;
   planId: string;
-  planLabel: string;
-}): Promise<BtcpayInvoiceCreateResult> {
+  amountSats: number;
+}
+
+function matchesInvoiceTerms(
+  invoice: Record<string, unknown>,
+  terms: FixedBtcpayTerms
+): boolean {
+  const metadata = asRecord(invoice["metadata"]);
+  return (
+    invoice["currency"] === "BTC" &&
+    btcSats(invoice["amount"]) === BigInt(terms.amountSats) &&
+    metadata["smartflowPaymentId"] === terms.paymentId &&
+    metadata["smartflowUserId"] === terms.userId &&
+    metadata["smartflowPlanId"] === terms.planId
+  );
+}
+
+export async function btcpayCreateInvoice(
+  params: FixedBtcpayTerms
+): Promise<BtcpayInvoiceCreateResult> {
   if (!isBtcpayConfigured()) {
     throw new Error("BTCPay is not configured");
   }
 
-  const amountStr = params.amountUsd.toFixed(2);
+  const amountStr = satsToBtc(params.amountSats);
   const storeId = env.BTCPAY_STORE_ID!.trim();
   const url = `${baseUrl()}/api/v1/stores/${encodeURIComponent(storeId)}/invoices`;
 
   const body: Record<string, unknown> = {
     amount: amountStr,
-    currency: "USD",
+    currency: "BTC",
     metadata: {
       smartflowPaymentId: params.paymentId,
       smartflowUserId: params.userId,
@@ -86,6 +119,10 @@ export async function btcpayCreateInvoice(params: {
 
   const checkout: Record<string, unknown> = {
     expirationMinutes: BTCPAY_ONCHAIN_CHECKOUT_EXPIRATION_MINUTES,
+    paymentMethods: ["BTC-CHAIN"],
+    lazyPaymentMethods: false,
+    paymentTolerance: 0,
+    speedPolicy: "MediumSpeed",
   };
   const appUrl = env.APP_URL?.trim();
   if (appUrl) {
@@ -98,6 +135,7 @@ export async function btcpayCreateInvoice(params: {
     method: "POST",
     headers: authHeaders(),
     body: JSON.stringify(body),
+    signal: AbortSignal.timeout(15_000),
   });
 
   const text = await res.text();
@@ -130,12 +168,30 @@ export async function btcpayCreateInvoice(params: {
       ? obj["expirationTime"]
       : undefined;
 
-  if (!id || !checkoutLink) {
-    logError(new Error("BTCPay invoice response missing id or checkoutLink"), {
-      paymentId: params.paymentId,
-    });
+  if (
+    !id ||
+    URL.parse(checkoutLink)?.origin !== URL.parse(baseUrl())?.origin ||
+    !matchesInvoiceTerms(obj, params)
+  ) {
+    logError(
+      new Error("BTCPay invoice response did not match checkout terms"),
+      {
+        paymentId: params.paymentId,
+      }
+    );
     throw new ExternalServiceError(
       "Invalid response from payment provider.",
+      502,
+      {}
+    );
+  }
+
+  const chain = await getBtcpayChainPaymentMethod(
+    `${url}/${encodeURIComponent(id)}`
+  );
+  if (btcSats(chain["due"]) !== BigInt(params.amountSats)) {
+    throw new ExternalServiceError(
+      "Bitcoin checkout total differs from the reviewed price.",
       502,
       {}
     );
@@ -149,6 +205,7 @@ export const BTCPAY_MIN_ONCHAIN_CONFIRMS_FOR_ACCESS = 1;
 
 export interface BtcpayInvoiceOnChainSnapshot {
   invoiceStatus: string;
+  monitoringEndsAt?: number;
   maxOnChainConfirmations: number;
   /**
    * A payment has been seen. Also true when the invoice itself is
@@ -307,8 +364,42 @@ function applyInvoiceStatusSignal(
   }
 }
 
+async function getBtcpayChainPaymentMethod(
+  url: string
+): Promise<Record<string, unknown>> {
+  const methodsResponse = await fetch(
+    `${url}/payment-methods?onlyAccountedPayments=true`,
+    {
+      headers: authHeaders(),
+      signal: AbortSignal.timeout(10_000),
+    }
+  );
+  if (!methodsResponse.ok) {
+    throw new ExternalServiceError("BTCPay payment lookup failed.", 502, {});
+  }
+  const methods: unknown = await methodsResponse.json();
+  const chain =
+    Array.isArray(methods) &&
+    methods
+      .map((method: unknown) => asRecord(method))
+      .find(
+        (method) =>
+          method["paymentMethodId"] === "BTC-CHAIN" &&
+          method["currency"] === "BTC"
+      );
+  if (!chain)
+    throw new ExternalServiceError(
+      "BTCPay on-chain payment details unavailable.",
+      502,
+      {}
+    );
+
+  return chain;
+}
+
 export async function btcpayGetInvoiceSnapshot(
-  btcpayInvoiceId: string
+  btcpayInvoiceId: string,
+  fixedTerms?: FixedBtcpayTerms
 ): Promise<BtcpayInvoiceOnChainSnapshot> {
   if (!isBtcpayConfigured()) {
     throw new Error("BTCPay is not configured");
@@ -316,7 +407,10 @@ export async function btcpayGetInvoiceSnapshot(
   const storeId = env.BTCPAY_STORE_ID!.trim();
   const url = `${baseUrl()}/api/v1/stores/${encodeURIComponent(storeId)}/invoices/${encodeURIComponent(btcpayInvoiceId)}`;
 
-  const res = await fetch(url, { headers: authHeaders() });
+  const res = await fetch(url, {
+    headers: authHeaders(),
+    signal: AbortSignal.timeout(10_000),
+  });
   const text = await res.text();
   let data: unknown;
   try {
@@ -333,7 +427,51 @@ export async function btcpayGetInvoiceSnapshot(
     );
   }
 
-  return parseBtcpayInvoiceOnChainSnapshot(data);
+  if (!fixedTerms) return parseBtcpayInvoiceOnChainSnapshot(data);
+
+  const invoice = asRecord(data);
+  if (
+    invoice["id"] !== btcpayInvoiceId ||
+    !matchesInvoiceTerms(invoice, fixedTerms)
+  ) {
+    throw new ExternalServiceError(
+      "BTCPay returned different invoice terms.",
+      502,
+      {}
+    );
+  }
+  const invoiceStatus = String(invoice["status"] ?? "");
+  const chain = await getBtcpayChainPaymentMethod(url);
+  const payments = chain["payments"];
+  const settledSats = Array.isArray(payments)
+    ? payments
+        .map((payment: unknown) => asRecord(payment))
+        .filter((payment) => payment["status"] === "Settled")
+        .reduce((sum, payment) => sum + (btcSats(payment["value"]) ?? 0n), 0n)
+    : 0n;
+  const paidSats = btcSats(chain["paymentMethodPaid"]);
+  if (paidSats === null) {
+    throw new ExternalServiceError(
+      "BTCPay returned an invalid paid amount.",
+      502,
+      {}
+    );
+  }
+  const settled =
+    invoiceStatus === "Settled" &&
+    settledSats >= BigInt(fixedTerms.amountSats) &&
+    paidSats >= BigInt(fixedTerms.amountSats);
+  return {
+    invoiceStatus,
+    monitoringEndsAt:
+      typeof invoice["monitoringExpiration"] === "number"
+        ? invoice["monitoringExpiration"] * 1000
+        : undefined,
+    hasOnChainPaymentStarted: paidSats > 0n,
+    maxOnChainConfirmations: settled
+      ? BTCPAY_MIN_ONCHAIN_CONFIRMS_FOR_ACCESS
+      : 0,
+  };
 }
 
 export function verifyBtcpayWebhookSignature(

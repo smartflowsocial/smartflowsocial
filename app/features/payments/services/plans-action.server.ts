@@ -6,17 +6,11 @@
 import { data } from "react-router";
 
 import { requireUser } from "~/features/auth/session.server";
-import { isBtcpayConfigured } from "~/features/payments/btcpay.server";
 import {
   checkPaymentStatus,
-  countActiveSubscriptionsForPlan,
   createPlanInvoice,
   getPaymentUserId,
-  getPlanById,
-  getPlanPriceUsd,
-  getUserSubscription,
   manuallyVerifyPayment,
-  PlanBillingModel,
 } from "~/features/payments/data";
 import { currentDeployment } from "~/features/payments/entitlements/deployment-mode.server";
 import { LINKED_CHILD_BILLING_ERROR } from "~/features/payments/linked-account-subscription";
@@ -27,10 +21,18 @@ import {
 } from "~/features/payments/services/nwc-user-pay.server";
 import { touchUserNwcLastUsed, updateUserNWC } from "~/features/user";
 import { planSubscriptionDescription } from "~/lib/brand";
-import { WalletCredentialUnavailable } from "~/lib/encryption.server";
+import {
+  validateNWCString,
+  WalletCredentialUnavailable,
+} from "~/lib/encryption.server";
 import { logError } from "~/lib/error-logger.server";
 import { trackProductEvent } from "~/lib/product-events.server";
 import { plansActionSchema, validateFormDataOrRespond } from "~/lib/validation";
+
+import {
+  claimCheckoutWalletCharge,
+  clearSubscriptionWalletCharge,
+} from "../repositories/subscription-renewal-data.server";
 
 async function handleCheckPaymentIntent(paymentId: string, userId: string) {
   try {
@@ -38,6 +40,7 @@ async function handleCheckPaymentIntent(paymentId: string, userId: string) {
       return { success: false, error: "Payment not found", status: 404 };
     }
     trackProductEvent("checkout_payment_status_checked", { paymentId });
+    const verification = await manuallyVerifyPayment(paymentId);
     const paymentStatus = await checkPaymentStatus(paymentId);
 
     if (paymentStatus.paid) {
@@ -49,7 +52,12 @@ async function handleCheckPaymentIntent(paymentId: string, userId: string) {
       };
     }
 
-    return { success: true, paid: false, status: paymentStatus.status };
+    return {
+      success: true,
+      paid: false,
+      status: paymentStatus.status,
+      message: verification.message,
+    };
   } catch (error) {
     const { handleActionError } = await import("~/lib/error-handler.server");
     const errorResponse = handleActionError(error);
@@ -76,61 +84,6 @@ function resolveDurationMonths(params: {
   return params.billingCadence === "yearly" ? 12 : 1;
 }
 
-function fallbackPriceUsd(params: {
-  plan: { price: unknown; planBillingModel: PlanBillingModel };
-  billingCadence: "monthly" | "yearly";
-  accessDurationMonths: number;
-  billingPaymentMethod:
-    "nwc_auto_renew" | "lightning_one_time" | "btc_btcpay_onchain";
-}): number | null {
-  const baseMonthly = Number(params.plan.price);
-  if (!Number.isFinite(baseMonthly) || baseMonthly < 0) return null;
-
-  if (params.plan.planBillingModel === PlanBillingModel.lifetime) {
-    return baseMonthly;
-  }
-
-  if (params.billingCadence === "yearly") {
-    if (params.accessDurationMonths !== 12) return null;
-    // Public policy: yearly equals 10 months.
-    return baseMonthly * 10;
-  }
-
-  if (
-    params.accessDurationMonths !== 1 &&
-    params.accessDurationMonths !== 3 &&
-    params.accessDurationMonths !== 6
-  ) {
-    return null;
-  }
-
-  if (params.billingPaymentMethod === "nwc_auto_renew") {
-    return params.accessDurationMonths === 1 ? baseMonthly : null;
-  }
-
-  return baseMonthly * params.accessDurationMonths;
-}
-
-async function createInvoiceForSelection(params: {
-  planId: string;
-  userId: string;
-  billingCadence: "monthly" | "yearly";
-  accessDurationMonths: number;
-  billingPaymentMethod:
-    "nwc_auto_renew" | "lightning_one_time" | "btc_btcpay_onchain";
-  priceUsd: number;
-}) {
-  return createPlanInvoice({
-    planId: params.planId,
-    userId: params.userId,
-    description: planSubscriptionDescription,
-    amountUsdOverride: params.priceUsd,
-    billingCadence: params.billingCadence,
-    accessDurationMonths: params.accessDurationMonths,
-    billingPaymentMethod: params.billingPaymentMethod,
-  });
-}
-
 async function attemptImmediateNwcPayment(params: {
   userId: string;
   planId: string;
@@ -141,8 +94,14 @@ async function attemptImmediateNwcPayment(params: {
     userId: params.userId,
     planId: params.planId,
   });
+  let walletVersion: number;
   try {
-    await updateUserNWC(params.userId, params.nwcString, true);
+    const savedWallet = await updateUserNWC(
+      params.userId,
+      params.nwcString,
+      true
+    );
+    walletVersion = savedWallet.nwcAuthorizationVersion;
   } catch (error) {
     if (!(error instanceof WalletCredentialUnavailable)) throw error;
     return { ok: false as const, error: error.message, status: 503 as const };
@@ -153,12 +112,19 @@ async function attemptImmediateNwcPayment(params: {
   });
 
   try {
+    const claimed = await claimCheckoutWalletCharge(
+      params.invoice.paymentId,
+      walletVersion
+    );
+    if (!claimed) return { ok: true as const, paid: false as const };
     await payBolt11WithUserNwc(params.nwcString, params.invoice.invoice);
     await touchUserNwcLastUsed(params.userId);
   } catch (error) {
     if (!(error instanceof NwcChargeError) || error.kind !== "unconfirmed") {
-      const kind =
-        error instanceof NwcChargeError ? error.kind : "wallet_rejected";
+      const kind = error instanceof NwcChargeError ? error.kind : "unconfirmed";
+      if (kind === "wallet_rejected") {
+        await clearSubscriptionWalletCharge(params.invoice.paymentId);
+      }
       logError(error instanceof Error ? error : new Error(String(error)), {
         userId: params.userId,
         planId: params.planId,
@@ -186,20 +152,6 @@ async function attemptImmediateNwcPayment(params: {
   return { ok: true as const, paid: false as const };
 }
 
-async function assertFounderSeatsForInvoice(
-  plan: { id: string; founderSeatCap: number | null },
-  userId: string
-): Promise<{ ok: true } | { ok: false; error: string }> {
-  if (plan.founderSeatCap == null) return { ok: true };
-  const claimed = await countActiveSubscriptionsForPlan(plan.id);
-  const sub = await getUserSubscription(userId);
-  const alreadyFounder = sub?.planId === plan.id && sub.status === "ACTIVE";
-  if (!alreadyFounder && claimed >= plan.founderSeatCap) {
-    return { ok: false, error: "Founder access is sold out." };
-  }
-  return { ok: true };
-}
-
 async function handleSelectPlanIntent(
   selectData: Extract<
     (typeof plansActionSchema)["_output"],
@@ -223,208 +175,50 @@ async function handleSelectPlanIntent(
     paymentMode: selectData.paymentMode,
   });
 
-  if (selectData.planId === "free") {
-    if (selectData.paymentMode === "btc_onchain") {
-      return {
-        success: false,
-        error: "Bitcoin on-chain checkout is not available for the free plan.",
-        status: 400,
-      };
-    }
-    const invoice = await createInvoiceForSelection({
-      planId: "free",
-      userId: user.id,
-      billingCadence: "monthly",
-      accessDurationMonths: 1,
-      billingPaymentMethod: "lightning_one_time",
-      priceUsd: 0,
-    });
-    if (invoice.invoice === "free_plan") {
-      return {
-        redirect:
-          "/dashboard?planActivated=true&message=" +
-          encodeURIComponent("Free plan activated successfully!"),
-      };
-    }
-    return {
-      success: false,
-      error: "Could not activate the free plan.",
-      status: 500,
-    };
-  }
+  const cadence = selectData.billingCadence;
+  const durationMonths = resolveDurationMonths({
+    billingCadence: cadence,
+    accessDurationMonths: selectData.accessDurationMonths,
+  });
+  const billingPaymentMethod =
+    selectData.paymentMode === "auto_renew"
+      ? "nwc_auto_renew"
+      : selectData.paymentMode === "btc_onchain"
+        ? "btc_btcpay_onchain"
+        : "lightning_one_time";
 
-  const plan = await getPlanById(selectData.planId);
-  if (!plan?.isActive) {
-    return {
-      success: false,
-      error: "This plan is not available.",
-      status: 404,
-    };
-  }
   if (
-    plan.planBillingModel === PlanBillingModel.disabled ||
-    !plan.purchasable
+    selectData.paymentMode === "auto_renew" &&
+    (!selectData.nwcString ||
+      !validateNWCString(selectData.nwcString) ||
+      selectData.acceptRenewal !== "yes")
   ) {
     return {
       success: false,
-      error: "This plan is not available for purchase.",
+      error:
+        "Review and accept the amount and renewal cadence, then enter your wallet connection.",
       status: 400,
     };
   }
+  const invoice = await createPlanInvoice({
+    planId: selectData.planId,
+    userId: user.id,
+    description: planSubscriptionDescription,
+    expectedAmountSats: selectData.expectedAmountSats,
+    billingCadence: cadence,
+    accessDurationMonths: durationMonths,
+    billingPaymentMethod,
+  });
+  if (invoice.invoice === "free_plan")
+    return { redirect: "/dashboard?planActivated=true" };
 
-  const isLifetime = plan.planBillingModel === PlanBillingModel.lifetime;
-
-  if (isLifetime) {
-    if (selectData.paymentMode === "auto_renew") {
-      return {
-        success: false,
-        error:
-          "Lifetime access does not support wallet auto-renew. Use one-time Lightning or Bitcoin on-chain.",
-        status: 400,
-      };
-    }
-    const seatOk = await assertFounderSeatsForInvoice(plan, user.id);
-    if (!seatOk.ok) {
-      return { success: false, error: seatOk.error, status: 400 };
-    }
-  }
-
-  if (selectData.paymentMode === "btc_onchain") {
-    if (!isBtcpayConfigured()) {
-      return {
-        success: false,
-        error: "Bitcoin on-chain checkout is not available right now.",
-        status: 503,
-      };
-    }
-
-    const cadence = "yearly" as const;
-    const durationMonths = resolveDurationMonths({
-      billingCadence: cadence,
-      accessDurationMonths:
-        typeof selectData.accessDurationMonths === "number"
-          ? selectData.accessDurationMonths
-          : undefined,
-    });
-    const billingPaymentMethod = "btc_btcpay_onchain" as const;
-    const priceUsd = await getPlanPriceUsd({
-      planId: selectData.planId,
-      billingCadence: cadence,
-      accessDurationMonths: durationMonths,
-      paymentMethod: billingPaymentMethod,
-    });
-
-    const resolvedPriceUsd =
-      priceUsd ??
-      fallbackPriceUsd({
-        plan,
-        billingCadence: cadence,
-        accessDurationMonths: durationMonths,
-        billingPaymentMethod,
-      });
-
-    if (resolvedPriceUsd == null) {
-      return {
-        success: false,
-        error:
-          "Bitcoin on-chain price is not configured for this plan (yearly).",
-        status: 400,
-      };
-    }
-
-    const invoice = await createInvoiceForSelection({
-      planId: selectData.planId,
-      userId: user.id,
-      billingCadence: cadence,
-      accessDurationMonths: durationMonths,
-      billingPaymentMethod,
-      priceUsd: resolvedPriceUsd,
-    });
-
+  if (invoice.checkoutKind === "btcpay") {
     trackProductEvent("checkout_btcpay_invoice_created", {
       userId: user.id,
       planId: selectData.planId,
       paymentId: invoice.paymentId,
     });
-
-    return {
-      success: true,
-      paymentMode: selectData.paymentMode,
-      invoice: invoice.invoice,
-      paymentHash: invoice.paymentHash,
-      amount: invoice.amount,
-      amountUsd: invoice.amountUsd,
-      paymentId: invoice.paymentId,
-      expiresAt: invoice.expiresAt.toISOString(),
-      planName: invoice.planName,
-      planId: invoice.planId,
-      checkoutKind: invoice.checkoutKind ?? "btcpay",
-    };
   }
-
-  let cadence = selectData.billingCadence;
-  let durationMonths = resolveDurationMonths({
-    billingCadence: cadence,
-    accessDurationMonths:
-      typeof selectData.accessDurationMonths === "number"
-        ? selectData.accessDurationMonths
-        : undefined,
-  });
-
-  if (isLifetime) {
-    cadence = "yearly";
-    durationMonths = 12;
-  }
-
-  const billingPaymentMethod =
-    selectData.paymentMode === "auto_renew"
-      ? "nwc_auto_renew"
-      : "lightning_one_time";
-
-  const priceUsd = await getPlanPriceUsd({
-    planId: selectData.planId,
-    billingCadence: cadence,
-    accessDurationMonths: durationMonths,
-    paymentMethod: billingPaymentMethod,
-  });
-
-  const resolvedPriceUsd =
-    priceUsd ??
-    fallbackPriceUsd({
-      plan,
-      billingCadence: cadence,
-      accessDurationMonths: durationMonths,
-      billingPaymentMethod,
-    });
-
-  if (resolvedPriceUsd == null) {
-    return {
-      success: false,
-      error: "This billing option is not available for the selected plan.",
-      status: 400,
-    };
-  }
-
-  if (
-    selectData.paymentMode === "auto_renew" &&
-    !selectData.nwcString?.trim()
-  ) {
-    return {
-      success: false,
-      error:
-        "Enter a wallet connection to authorize the first payment and renewals.",
-      status: 400,
-    };
-  }
-
-  const invoice = await createInvoiceForSelection({
-    planId: selectData.planId,
-    userId: user.id,
-    billingCadence: cadence,
-    accessDurationMonths: durationMonths,
-    billingPaymentMethod,
-    priceUsd: resolvedPriceUsd,
-  });
 
   if (selectData.paymentMode === "auto_renew" && selectData.nwcString) {
     const immediate = await attemptImmediateNwcPayment({
@@ -461,6 +255,12 @@ async function handleSelectPlanIntent(
       paymentId: invoice.paymentId,
       paymentMode: "auto_renew",
     });
+    return {
+      success: false,
+      error:
+        "Wallet payment is awaiting confirmation. Close this review and check the existing invoice.",
+      status: 409,
+    };
   }
 
   return {
@@ -469,7 +269,6 @@ async function handleSelectPlanIntent(
     invoice: invoice.invoice,
     paymentHash: invoice.paymentHash,
     amount: invoice.amount,
-    amountUsd: invoice.amountUsd,
     paymentId: invoice.paymentId,
     expiresAt: invoice.expiresAt.toISOString(),
     planName: invoice.planName,

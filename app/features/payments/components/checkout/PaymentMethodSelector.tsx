@@ -1,7 +1,6 @@
 import { Bitcoin, Wallet, Zap } from "lucide-react";
 
 import type { CheckoutPaymentMethodId } from "~/features/payments/checkout/checkout-method-config";
-import { isRecommendedMethod } from "~/features/payments/checkout/checkout-method-config";
 import { cn } from "~/lib/utils";
 
 const COPY: Record<
@@ -10,7 +9,7 @@ const COPY: Record<
 > = {
   auto_renew: {
     label: "Auto-renew with wallet",
-    supporting: "Connect once, renew until you cancel",
+    supporting: "Authorize monthly or yearly charges",
   },
   lightning_one_time: {
     label: "One-time Lightning",
@@ -40,11 +39,13 @@ export function PaymentMethodSelector({
   value,
   onChange,
   disabled,
-}: PaymentMethodSelectorProps): React.ReactElement {
+}: PaymentMethodSelectorProps): React.ReactElement | null {
+  if (methods.length < 2) return null;
+
   return (
     <div
       className="stack-tight sm:flex-row sm:flex-wrap"
-      role="tablist"
+      role="group"
       aria-label="Payment method"
     >
       {methods.map((id) => {
@@ -55,8 +56,7 @@ export function PaymentMethodSelector({
           <button
             key={id}
             type="button"
-            role="tab"
-            aria-selected={selected}
+            aria-pressed={selected}
             disabled={disabled}
             onClick={() => onChange(id)}
             className={cn(
@@ -66,11 +66,6 @@ export function PaymentMethodSelector({
                 : "bg-surface hover:bg-surface-hover/40"
             )}
           >
-            {isRecommendedMethod(id) ? (
-              <span className="bg-selection-wash text-selection-foreground mb-1 inline-block rounded-full px-2 py-0.5 text-[10px] font-semibold tracking-wide uppercase">
-                Recommended
-              </span>
-            ) : null}
             <span className="cluster font-semibold">
               <Icon
                 className={cn(

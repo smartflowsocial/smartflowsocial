@@ -17,6 +17,7 @@ const paymentsData = vi.hoisted(() => ({
   },
   countActiveSubscriptionsForPlan: vi.fn(),
   getAllPlans: vi.fn(),
+  getOpenSubscriptionPayment: vi.fn(),
   getUserSubscription: vi.fn(),
   listActivePlanPricesForPlans: vi.fn(),
 }));
@@ -43,31 +44,21 @@ vi.mock("~/lib/feature-flags.server", () => flags);
 
 import { loadPlansData } from "~/features/payments/services/plans-loader.server";
 
-const FREE_CALLOUTS = [
-  "Full product access with strict hard caps",
-  "Bulk scheduling, up to 10 scheduled items",
-  "1 queue",
-  "Browse broadcasts (no sending)",
-  "Paid plans unlock full send volume",
-];
+const FREE_CALLOUTS = ["1 account", "10 items scheduled at a time", "1 queue"];
 const STARTER_CALLOUTS = [
-  "1 serious account",
+  "1 account",
+  "50 items scheduled at a time",
   "2 queues",
-  "5 GB storage / 20 GB uploads",
-  "50 MB max file size",
-  "Up to 50 scheduled items",
 ];
 const CREATOR_CALLOUTS = [
-  "Up to 2 accounts",
-  "More scheduling and queue headroom",
-  "Broadcast sending included",
-  "Hosted media included",
+  "2 accounts",
+  "200 items scheduled at a time",
+  "5 queues",
 ];
 const PRO_CALLOUTS = [
-  "Up to 5 accounts",
-  "Highest workflow and queue capacity",
-  "Largest hosted media allocation",
-  "Blastr fanout distribution included",
+  "5 accounts",
+  "1,000 items scheduled at a time",
+  "15 queues",
 ];
 const FOUNDER_BENEFITS = [
   "Permanent access to the top individual tier",
@@ -151,14 +142,14 @@ function priceRow(
   billingCadence: "monthly" | "yearly",
   accessDurationMonths: number,
   paymentMethod: "nwc_auto_renew" | "lightning_one_time" | "btc_btcpay_onchain",
-  priceUsd: number
+  priceSats: number
 ) {
   return {
     planId,
     billingCadence,
     accessDurationMonths,
     paymentMethod,
-    priceUsd,
+    priceSats,
   };
 }
 
@@ -195,6 +186,7 @@ describe("loadPlansData", () => {
     flags.featureFlags.subscriptionCheckoutV2Enabled = true;
     session.requireUser.mockRejectedValue(new Error("Unauthorized"));
     paymentsData.getAllPlans.mockResolvedValue([]);
+    paymentsData.getOpenSubscriptionPayment.mockResolvedValue(null);
     paymentsData.getUserSubscription.mockResolvedValue(null);
     paymentsData.listActivePlanPricesForPlans.mockResolvedValue([]);
     paymentsData.countActiveSubscriptionsForPlan.mockResolvedValue(0);
@@ -207,13 +199,14 @@ describe("loadPlansData", () => {
 
     expect(data).toEqual({
       mainGridPlans: [],
+      openPayment: null,
       comparisonTablePlans: [],
       founderOffering: null,
       user: null,
       linkedChildAccount: false,
       nwc: null,
       subscriptionCheckoutV2Enabled: true,
-      btcpayYearlyOnChainEnabled: true,
+      btcpayYearlyOnChainEnabled: false,
       billingCadences: ["monthly", "yearly"],
       manualDurationsByCadence: {
         monthly: [1, 3, 6],
@@ -228,275 +221,74 @@ describe("loadPlansData", () => {
     expect(paymentsData.countActiveSubscriptionsForPlan).not.toHaveBeenCalled();
   });
 
-  it("maps free, starter, creator, and pro rows plus a founder offer", async () => {
+  it("returns only catalog prices and never derives missing offers from historical dollars", async () => {
     paymentsData.getAllPlans.mockResolvedValue([
-      makePlan({
-        id: "enterprise",
-        name: "Enterprise",
-        planBillingModel: paymentsData.PlanBillingModel.recurring,
-      }),
-      makePlan({
-        id: "ghost",
-        name: "Ghost",
-        visibleOnPricingPage: false,
-        planBillingModel: paymentsData.PlanBillingModel.free,
-      }),
-      makePlan({
-        id: "pro",
-        name: "Professional",
-        description: "db pro",
-        price: 40,
-        planBillingModel: paymentsData.PlanBillingModel.recurring,
-        isComingSoon: true,
-        enableRelayBlast: true,
-      }),
-      makePlan({
-        id: "free",
-        name: "Community",
-        description: "db free",
-        price: 0,
-        planBillingModel: paymentsData.PlanBillingModel.free,
-        purchasable: false,
-        enableBasicScheduling: true,
-        enableGiveaways: true,
-      }),
+      makePlan({ id: "pro", price: 199 }),
+      makePlan({ id: "free", planBillingModel: "free", purchasable: false }),
       makePlan({
         id: "teams",
-        name: "Teams",
-        price: 99,
-        isComingSoon: true,
-        planBillingModel: paymentsData.PlanBillingModel.recurring,
+        planBillingModel: "disabled",
+        purchasable: false,
       }),
-      makePlan({
-        id: "starter",
-        name: "Starter Plus",
-        description: "db starter",
-        price: 9,
-        planBillingModel: paymentsData.PlanBillingModel.recurring,
-        enableMultipleQueues: true,
-      }),
-      makePlan({
-        id: "creator",
-        name: "Creator Plus",
-        description: "db creator",
-        price: 15,
-        planBillingModel: paymentsData.PlanBillingModel.recurring,
-        enableBasicScheduling: true,
-        enableCommissions: true,
-        enableLifetimeAccess: true,
-        enableMultipleQueues: true,
-        features: {
-          basicScheduling: false,
-          commissions: "Custom",
-          lifetimeAccess: false,
-          relayBlast: true,
-        },
-      }),
+      makePlan({ id: "starter", price: 99 }),
+      makePlan({ id: "creator", price: 1 }),
       makePlan({
         id: "founder",
-        name: "Founder",
-        description: null,
-        price: 499,
-        planBillingModel: paymentsData.PlanBillingModel.lifetime,
+        price: 899,
+        planBillingModel: "lifetime",
         isSpecialOffering: true,
-        founderSeatCap: 10,
-        enableLifetimeAccess: true,
-      }),
-      makePlan({
-        id: "Founder",
-        name: "Alpha Founder",
-        description: "Custom founder note",
-        price: 1,
-        planBillingModel: paymentsData.PlanBillingModel.disabled,
-      }),
-      makePlan({
-        id: "Teams",
-        name: "Zulu Teams",
-        description: "Teams note",
-        price: 2,
-        planBillingModel: "mystery",
+        founderSeatCap: 21,
       }),
     ]);
     paymentsData.listActivePlanPricesForPlans.mockResolvedValue([
-      priceRow("creator", "monthly", 1, "nwc_auto_renew", 20),
-      priceRow("creator", "yearly", 12, "nwc_auto_renew", 160),
-      priceRow("creator", "monthly", 1, "lightning_one_time", 18),
-      priceRow("creator", "monthly", 3, "lightning_one_time", 54),
-      priceRow("creator", "monthly", 6, "lightning_one_time", 100),
-      priceRow("creator", "yearly", 12, "lightning_one_time", 150),
-      priceRow("creator", "yearly", 12, "btc_btcpay_onchain", 140),
-      priceRow("pro", "monthly", 1, "nwc_auto_renew", 30),
-      priceRow("pro", "yearly", 12, "nwc_auto_renew", 360),
-      priceRow("founder", "monthly", 1, "nwc_auto_renew", 49),
-      priceRow("founder", "yearly", 12, "nwc_auto_renew", 399),
+      priceRow("creator", "monthly", 1, "nwc_auto_renew", 10000),
+      priceRow("creator", "monthly", 1, "lightning_one_time", 10000),
+      priceRow("creator", "monthly", 6, "lightning_one_time", 60000),
+      priceRow("creator", "yearly", 12, "lightning_one_time", 100000),
+      priceRow("founder", "yearly", 12, "lightning_one_time", 1000000),
     ]);
     paymentsData.countActiveSubscriptionsForPlan.mockResolvedValue(4);
-
     const data = await loadPlansData(plansRequest());
-    const free = requirePlan(data.mainGridPlans, "free");
-    const starter = requirePlan(data.mainGridPlans, "starter");
-    const creator = requirePlan(data.mainGridPlans, "creator");
-    const pro = requirePlan(data.mainGridPlans, "pro");
-    const alpha = requirePlan(data.mainGridPlans, "Founder");
-    const teamsCard = requirePlan(data.mainGridPlans, "Teams");
-
     expect(data.mainGridPlans.map((plan) => plan.id)).toEqual([
       "free",
       "starter",
       "creator",
       "pro",
-      "Founder",
-      "Teams",
     ]);
     expect(data.comparisonTablePlans).toEqual(data.mainGridPlans);
-    expect(data.user).toBeNull();
-    expect(data.currentSubscription).toBeNull();
-    expect(data.nwc).toBeNull();
-    expect(data.linkedChildAccount).toBe(false);
-    expect(paymentsData.listActivePlanPricesForPlans).toHaveBeenCalledWith([
-      "pro",
-      "teams",
-      "starter",
-      "creator",
-      "founder",
-    ]);
-    expect(paymentsData.countActiveSubscriptionsForPlan).toHaveBeenCalledWith(
-      "founder"
-    );
-
-    expect(free.name).toBe("Community");
-    expect(free.description).toBe(
-      "Try everything with strict limits before you pay"
-    );
-    expect(free.monthlyPriceUsd).toBe(0);
-    expect(free.yearlyPriceUsd).toBe(0);
-    expect(free.yearlySavingsNote).toBeNull();
-    expect(free.planBillingModel).toBe("free");
-    expect(free.purchasable).toBe(false);
-    expect(free.isPopular).toBe(false);
-    expect(free.isComingSoon).toBe(false);
-    expect(free.isTeamsPlaceholder).toBe(false);
-    expect(free.features["basicScheduling"]).toBe(true);
-    expect(free.features["giveaways"]).toBe(true);
-    expect(free.features["commissions"]).toBe("High");
-    expect(free.checkoutPricing).toEqual({
-      nwcAutoRenewMonthlyUsd: 0,
-      nwcAutoRenewYearlyUsd: 0,
-      lightningOneTimeMonthlyUsd: { 1: 0, 3: 0, 6: 0 },
-      lightningOneTimeYearlyUsd: 0,
-      btcOnchainYearlyUsd: null,
-    });
-    expectCallouts(free.callouts, FREE_CALLOUTS);
-
-    expect(starter.name).toBe("Starter");
-    expect(starter.description).toBe(
-      "Cheapest paid tier for one serious account"
-    );
-    expect(starter.monthlyPriceUsd).toBe(9);
-    expect(starter.yearlyPriceUsd).toBe(90);
-    expect(starter.yearlySavingsNote).toBe("2 months free");
-    expect(starter.planBillingModel).toBe("recurring");
-    expect(starter.isPopular).toBe(false);
-    expect(starter.features["multipleQueues"]).toBe(true);
-    expect(starter.checkoutPricing).toEqual({
-      nwcAutoRenewMonthlyUsd: 9,
-      nwcAutoRenewYearlyUsd: 90,
-      lightningOneTimeMonthlyUsd: { 1: 9, 3: 27, 6: 54 },
-      lightningOneTimeYearlyUsd: 90,
-      btcOnchainYearlyUsd: null,
-    });
-    expectCallouts(starter.callouts, STARTER_CALLOUTS);
-
-    expect(creator.name).toBe("Creator");
-    expect(creator.description).toBe(
-      "Best solo plan with more workflow headroom"
-    );
-    expect(creator.monthlyPriceUsd).toBe(20);
-    expect(creator.yearlyPriceUsd).toBe(160);
-    expect(creator.yearlySavingsNote).toBe("4 months free");
-    expect(creator.isPopular).toBe(true);
-    expect(creator.features["basicScheduling"]).toBe(false);
-    expect(creator.features["commissions"]).toBe("Custom");
-    expect(creator.features["lifetimeAccess"]).toBe(false);
-    expect(creator.features["relayBlast"]).toBe(true);
-    expect(creator.features["multipleQueues"]).toBe(true);
-    expect(creator.checkoutPricing).toEqual({
-      nwcAutoRenewMonthlyUsd: 20,
-      nwcAutoRenewYearlyUsd: 160,
-      lightningOneTimeMonthlyUsd: { 1: 18, 3: 54, 6: 100 },
-      lightningOneTimeYearlyUsd: 150,
-      btcOnchainYearlyUsd: 140,
-    });
-    expectCallouts(creator.callouts, CREATOR_CALLOUTS);
-
-    expect(pro.name).toBe("Pro");
-    expect(pro.description).toBe(
-      "Multi-account tier with top infra and fanout"
-    );
-    expect(pro.monthlyPriceUsd).toBe(30);
-    expect(pro.yearlyPriceUsd).toBe(360);
-    expect(pro.yearlySavingsNote).toBeNull();
-    expect(pro.isComingSoon).toBe(true);
-    expect(pro.isPopular).toBe(false);
-    expect(pro.features["relayBlast"]).toBe(true);
-    expect(pro.checkoutPricing).toEqual({
-      nwcAutoRenewMonthlyUsd: 30,
-      nwcAutoRenewYearlyUsd: 360,
-      lightningOneTimeMonthlyUsd: { 1: 30, 3: 90, 6: 180 },
-      lightningOneTimeYearlyUsd: 360,
-      btcOnchainYearlyUsd: null,
-    });
-    expectCallouts(pro.callouts, PRO_CALLOUTS);
-
-    expect(alpha.name).toBe("Alpha Founder");
-    expect(alpha.description).toBe("Custom founder note");
-    expect(alpha.planBillingModel).toBe("disabled");
-    expect(alpha.monthlyPriceUsd).toBe(0);
-    expect(alpha.yearlySavingsNote).toBeNull();
-    expect(alpha.isPopular).toBe(false);
-    expectCallouts(alpha.callouts, []);
-
-    expect(teamsCard.name).toBe("Zulu Teams");
-    expect(teamsCard.description).toBe("Teams note");
-    expect(teamsCard.planBillingModel).toBe("recurring");
-    expect(teamsCard.isTeamsPlaceholder).toBe(false);
-    expect(teamsCard.monthlyPriceUsd).toBe(0);
-    expectCallouts(teamsCard.callouts, []);
-
-    expect(data.founderOffering).toEqual({
-      id: "founder",
-      name: "Founder",
-      description: "",
-      oneTimePriceUsd: 499,
-      seatCap: 10,
-      seatsClaimed: 4,
-      seatsRemaining: 6,
-      canPurchase: true,
-      benefits: FOUNDER_BENEFITS,
-      features: {
-        advancedAnalytics: false,
-        basicScheduling: false,
-        bulkScheduling: false,
-        commissions: "High",
-        engagementFeed: false,
-        giveaways: false,
-        leaderboards: false,
-        lifetimeAccess: true,
-        multiAccountSwitching: false,
-        multipleQueues: false,
-        nativeS3BlossomStorage: false,
-        relayBlast: false,
-        repostsAndQuotes: false,
-        visualPerks: false,
-        wolfFilteringAndVortex: false,
-      },
+    const creator = requirePlan(data.mainGridPlans, "creator");
+    expect(creator).toMatchObject({
+      monthlyPriceSats: 10000,
+      yearlyPriceSats: 100000,
+      yearlySavingsNote: "12 months for the price of 10",
       checkoutPricing: {
-        nwcAutoRenewMonthlyUsd: 49,
-        nwcAutoRenewYearlyUsd: 399,
-        lightningOneTimeMonthlyUsd: { 1: 49, 3: 147, 6: 294 },
-        lightningOneTimeYearlyUsd: 399,
-        btcOnchainYearlyUsd: null,
+        nwcAutoRenewMonthlySats: 10000,
+        nwcAutoRenewYearlySats: null,
+        lightningOneTimeMonthlySats: { 1: 10000, 3: null, 6: 60000 },
+        lightningOneTimeYearlySats: 100000,
+        btcOnchainYearlySats: null,
       },
+    });
+    const starter = requirePlan(data.mainGridPlans, "starter");
+    expect(starter.monthlyPriceSats).toBeNull();
+    expect(starter.yearlyPriceSats).toBeNull();
+    expectCallouts(
+      requirePlan(data.mainGridPlans, "free").callouts,
+      FREE_CALLOUTS
+    );
+    expectCallouts(starter.callouts, STARTER_CALLOUTS);
+    expectCallouts(creator.callouts, CREATOR_CALLOUTS);
+    expectCallouts(
+      requirePlan(data.mainGridPlans, "pro").callouts,
+      PRO_CALLOUTS
+    );
+    expect(data.founderOffering).toMatchObject({
+      oneTimePriceSats: 1000000,
+      seatCap: 21,
+      seatsClaimed: 4,
+      seatsRemaining: 17,
+      benefits: FOUNDER_BENEFITS,
+      canPurchase: true,
     });
   });
 
@@ -522,6 +314,70 @@ describe("loadPlansData", () => {
     expect(paymentsData.getUserSubscription).toHaveBeenCalledWith("user-1");
     expect(userApi.getUserNWC).toHaveBeenCalledWith("user-1");
   });
+
+  it.each([
+    {
+      fixedPrice: false,
+      walletChargeStartedAt: null,
+      billingPaymentMethod: "nwc_auto_renew",
+      btcpayInvoiceId: null,
+      amountUsd: { toNumber: () => 39 },
+      checkoutKind: "lightning",
+      awaitingSettlement: true,
+    },
+    {
+      fixedPrice: true,
+      walletChargeStartedAt: new Date("2027-01-01"),
+      billingPaymentMethod: "lightning_one_time",
+      btcpayInvoiceId: null,
+      amountUsd: null,
+      checkoutKind: "lightning",
+      awaitingSettlement: true,
+    },
+    {
+      fixedPrice: true,
+      walletChargeStartedAt: null,
+      billingPaymentMethod: "btc_btcpay_onchain",
+      btcpayInvoiceId: "provider-invoice",
+      amountUsd: null,
+      checkoutKind: "btcpay",
+      awaitingSettlement: false,
+    },
+  ])(
+    "presents the original amount and recovery state for an open $checkoutKind invoice",
+    async (fixture) => {
+      const lastPaymentDate = new Date("2026-11-01");
+      const expiresAt = new Date("2027-01-02");
+      session.requireUser.mockResolvedValue({ id: "buyer", isChild: false });
+      paymentsData.getUserSubscription.mockResolvedValue({
+        planId: "starter",
+        status: "ACTIVE",
+        lastPaymentDate,
+      });
+      paymentsData.getOpenSubscriptionPayment.mockResolvedValue({
+        id: "payment",
+        invoice: "provider checkout",
+        paymentHash: "test-hash",
+        amount: 50000,
+        expiresAt,
+        ...fixture,
+      });
+      const data = await loadPlansData(plansRequest());
+      expect(
+        paymentsData.getOpenSubscriptionPayment
+      ).toHaveBeenCalledExactlyOnceWith("buyer", lastPaymentDate);
+      expect(data.openPayment).toEqual({
+        paymentId: "payment",
+        invoice: "provider checkout",
+        paymentHash: "test-hash",
+        amount: 50000,
+        amountUsd: fixture.amountUsd?.toNumber() ?? null,
+        expiresAt: expiresAt.toISOString(),
+        checkoutKind: fixture.checkoutKind,
+        awaitingSettlement: fixture.awaitingSettlement,
+      });
+    }
+  );
 
   it("returns a linked child with an active subscription", async () => {
     const periodEnd = new Date("2099-06-01T00:00:00.000Z");
@@ -748,7 +604,7 @@ describe("loadPlansData", () => {
     const data = await loadPlansData(plansRequest());
 
     expect(data.subscriptionCheckoutV2Enabled).toBe(false);
-    expect(data.btcpayYearlyOnChainEnabled).toBe(true);
+    expect(data.btcpayYearlyOnChainEnabled).toBe(false);
   });
 
   it("rejects when the plan catalog, prices, or seat count throw", async () => {

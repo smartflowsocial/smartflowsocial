@@ -101,14 +101,14 @@ export function NWCSettings({
       description={
         forCampaigns
           ? "Connect a Lightning wallet with Nostr Wallet Connect to pay campaign prizes. You can disconnect or revoke access at any time."
-          : `Connect a Lightning wallet (NWC) so subscription renewals can be paid automatically. ${BRAND_NAME} never holds your funds - you can disconnect or revoke access at any time.`
+          : `Connect a Lightning wallet (NWC). Automatic renewal requires separate approval of the price and billing period. ${BRAND_NAME} never holds your funds - you can disconnect or revoke access at any time.`
       }
     >
       <div className="space-y-4">
         {!forCampaigns ? (
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="min-w-0 space-y-0.5">
-              <Label htmlFor="nwc-enabled">Enable auto-renew</Label>
+              <Label htmlFor="nwc-enabled">Enable wallet connection</Label>
               <p className="text-text-secondary text-sm">
                 When on, renewals can be charged via your connected wallet.
                 {BRAND_NAME} never holds your funds.

@@ -18,17 +18,16 @@ import {
   defaultCheckoutPaymentMethod,
   getAvailableCheckoutMethods,
 } from "~/features/payments/checkout/checkout-method-config";
+import { computeCheckoutDueSats } from "~/features/payments/checkout/checkout-pricing";
 import type { PlanCheckoutPricing } from "~/features/payments/checkout/checkout-pricing";
+import { formatSats } from "~/features/payments/checkout/hosted-offer";
 import { isLikelyNwcConnectionString } from "~/features/payments/checkout/nwc-string-guard";
 import { CheckoutSummary } from "~/features/payments/components/checkout/CheckoutSummary";
 import { PaymentMethodSelector } from "~/features/payments/components/checkout/PaymentMethodSelector";
-import { TrustStrip } from "~/features/payments/components/checkout/TrustStrip";
 
 export interface SubscriptionCheckoutPlan {
   id: string;
   name: string;
-  price: number;
-  period: string;
   checkoutPricing: PlanCheckoutPricing;
 }
 
@@ -73,26 +72,39 @@ export function SubscriptionCheckoutModal({
   paymentMethod,
   onPaymentMethodChange,
 }: SubscriptionCheckoutModalProps) {
+  const [acceptedTerms, setAcceptedTerms] = useState("");
   const [nwcTouched, setNwcTouched] = useState(false);
   const nwcStartedRef = useRef(false);
   const nwcValidEmittedRef = useRef(false);
 
   if (!isOpen || !plan) return null;
 
+  const showManualDurationPicker = billingCadence === "monthly";
+  const accessMonths =
+    billingCadence === "yearly" ? 12 : selectedManualDurationMonths;
+
   const available = getAvailableCheckoutMethods({
     planId: plan.id,
     billingCadence,
-    btcpayYearlyOnChainEnabled: Boolean(btcpayYearlyOnChainEnabled),
-  });
+    btcpayYearlyOnChainEnabled:
+      Boolean(btcpayYearlyOnChainEnabled) &&
+      plan.checkoutPricing.btcOnchainYearlySats != null,
+  }).filter(
+    (method) =>
+      method !== "auto_renew" || accessMonths === 1 || accessMonths === 12
+  );
 
   const effectiveMethod = available.includes(paymentMethod)
     ? paymentMethod
     : (available[0] ?? defaultCheckoutPaymentMethod());
 
-  const showManualDurationPicker = billingCadence === "monthly";
-  const accessMonths =
-    billingCadence === "yearly" ? 12 : selectedManualDurationMonths;
-
+  const due = computeCheckoutDueSats({
+    method: effectiveMethod,
+    billingCadence,
+    accessDurationMonths: accessMonths,
+    pricing: plan.checkoutPricing,
+  });
+  const consentKey = `${plan.id}:${billingCadence}:${due ?? "unavailable"}`;
   const autoRenewOk = isLikelyNwcConnectionString(nwcString);
   const showNwcError =
     nwcTouched &&
@@ -144,12 +156,16 @@ export function SubscriptionCheckoutModal({
                 Complete checkout
               </DialogTitle>
               <p className="text-text text-base font-semibold">
-                {plan.name} · {plan.price === 0 ? "Free" : `$${plan.price}`}{" "}
-                {plan.period ? plan.period : ""}
+                {plan.name} ·{" "}
+                {accessMonths === 1 ? "1 month" : `${accessMonths} months`}
               </p>
-              <p className="text-text-secondary text-sm leading-relaxed">
-                Pick a payment path. Access activates after your payment
-                confirms.
+              <p className="text-text text-2xl font-bold tracking-tight tabular-nums">
+                {due == null ? "Unavailable" : formatSats(due)}
+                {due == null ? null : (
+                  <span className="text-text-secondary ml-2 text-sm font-medium">
+                    due now
+                  </span>
+                )}
               </p>
             </DialogHeader>
             <DialogClose asChild>
@@ -161,8 +177,6 @@ export function SubscriptionCheckoutModal({
               </button>
             </DialogClose>
           </div>
-
-          <TrustStrip />
         </div>
 
         <div className="space-y-4 px-6 py-4">
@@ -271,8 +285,8 @@ export function SubscriptionCheckoutModal({
                       ))}
                     </select>
                     <p className="text-text-secondary mt-2 text-xs">
-                      Prefer auto-renew later? Pay once now, connect NWC in
-                      Settings when you are ready.
+                      Automatic renewal is available for monthly and yearly
+                      terms.
                     </p>
                   </div>
                 ) : (
@@ -312,6 +326,22 @@ export function SubscriptionCheckoutModal({
             pricing={plan.checkoutPricing}
           />
 
+          {effectiveMethod === "auto_renew" && due != null ? (
+            <label className="flex items-start gap-3 text-sm">
+              <input
+                type="checkbox"
+                checked={acceptedTerms === consentKey}
+                onChange={(event) =>
+                  setAcceptedTerms(event.target.checked ? consentKey : "")
+                }
+              />
+              <span>
+                I authorize {formatSats(due)} now and{" "}
+                {billingCadence === "yearly" ? "each year" : "each month"} at
+                the end of the paid period until I cancel.
+              </span>
+            </label>
+          ) : null}
           {errorMessage ? (
             <p className="text-danger text-sm" role="alert">
               {errorMessage}
@@ -324,7 +354,7 @@ export function SubscriptionCheckoutModal({
                 type="button"
                 className="focus-ring border-border bg-canvas text-text-secondary hover:bg-surface-hover/60 order-2 rounded-lg border px-4 py-2.5 text-sm font-medium sm:order-1"
               >
-                Cancel
+                Change plan
               </button>
             </DialogClose>
             <div className="order-1 flex w-full flex-col gap-2 sm:order-2 sm:max-w-md sm:flex-1">
@@ -332,7 +362,12 @@ export function SubscriptionCheckoutModal({
                 <button
                   type="button"
                   onClick={onSelectAutoRenew}
-                  disabled={isSubmitting || !autoRenewOk}
+                  disabled={
+                    isSubmitting ||
+                    due == null ||
+                    !autoRenewOk ||
+                    acceptedTerms !== consentKey
+                  }
                   className="focus-ring bg-action-primary text-action-primary-foreground hover:bg-action-primary/90 motion-fast w-full rounded-lg px-4 py-3 text-sm font-medium disabled:opacity-50"
                 >
                   {isSubmitting ? (
@@ -349,7 +384,7 @@ export function SubscriptionCheckoutModal({
                 <button
                   type="button"
                   onClick={onSelectManual}
-                  disabled={isSubmitting}
+                  disabled={isSubmitting || due == null}
                   className="focus-ring bg-action-primary text-action-primary-foreground hover:bg-action-primary/90 motion-fast w-full rounded-lg px-4 py-3 text-sm font-medium disabled:opacity-50"
                 >
                   {isSubmitting ? (
@@ -367,7 +402,7 @@ export function SubscriptionCheckoutModal({
                 <button
                   type="button"
                   onClick={onSelectBtcOnchain}
-                  disabled={isSubmitting}
+                  disabled={isSubmitting || due == null}
                   className="focus-ring bg-action-primary text-action-primary-foreground hover:bg-action-primary/90 motion-fast w-full rounded-lg px-4 py-3 text-sm font-medium disabled:opacity-50"
                 >
                   {isSubmitting ? (

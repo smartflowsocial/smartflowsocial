@@ -3,6 +3,8 @@ import { format } from "date-fns";
 import type { BillingNotificationCommMode } from "~/features/payments/types/subscription-billing.types";
 import { BRAND_NAME } from "~/lib/brand";
 
+import { formatSats } from "../checkout/hosted-offer";
+
 import type { SubscriptionNotificationEventType } from "./subscription-notification-types";
 
 function formatEnd(date: Date): string {
@@ -18,6 +20,7 @@ export function buildSubscriptionNotificationMessage(params: {
   gracePeriodEndsAt: Date | null;
   /** Why an NWC renewal charge failed, when the caller knows. */
   failureDetail?: string;
+  renewalTerms?: { amountSats: number; cadence: "monthly" | "yearly" };
 }): string {
   const {
     eventType,
@@ -32,7 +35,13 @@ export function buildSubscriptionNotificationMessage(params: {
   if (commMode === "MANUAL_TOP_UP") {
     return buildManualCopy(eventType, endStr, graceStr);
   }
-  return buildNwcCopy(eventType, endStr, graceStr, failureDetail);
+  const message = buildNwcCopy(eventType, endStr, graceStr, failureDetail);
+  const terms = params.renewalTerms;
+  return terms &&
+    (eventType === "renewal_upcoming_3d" ||
+      eventType === "renewal_upcoming_24h")
+    ? `${message}\nNext charge: ${formatSats(terms.amountSats)} ${terms.cadence}, due ${endStr}.`
+    : message;
 }
 
 function buildManualCopy(
@@ -44,9 +53,7 @@ function buildManualCopy(
     case "topup_reminder_7d":
       return [
         `Your ${BRAND_NAME} paid period ends in 7 days.`,
-        "Auto-renew is not enabled on this account. Top up your subscription now if you want uninterrupted access.",
-        "",
-        "This account uses manual top-ups, not auto-renew. If you want uninterrupted access, extend your subscription before it ends.",
+        "Review the current sat price in billing settings and extend your paid period. You can also authorize eligible wallet renewals there.",
       ].join("\n");
     case "topup_reminder_3d":
       return `Your ${BRAND_NAME} paid period ends in 3 days.\nTo keep your plan active without interruption, top up before ${endStr}.`;

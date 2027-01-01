@@ -24,9 +24,12 @@ export default defineConfig({
   },
   projects: ["chromium", "firefox", "webkit"].map((browserName) => ({
     name: browserName,
-    // CI Firefox can crash during the accessibility scan on a long run.
-    // Retry twice in a fresh worker while keeping every assertion required.
-    retries: browserName === "firefox" && process.env["CI"] === "true" ? 2 : 0,
+    // Recreate the browser after the observed CI renderer crashes and capture instability.
+    // Each retry must still pass every keyboard, screenshot and accessibility assertion.
+    retries:
+      process.env["CI"] === "true"
+        ? ({ firefox: 2, webkit: 1 }[browserName] ?? 0)
+        : 0,
     use: { browserName },
   })),
 });

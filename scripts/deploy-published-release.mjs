@@ -190,6 +190,58 @@ async function verifyDeployment(candidate, decision) {
   );
 }
 
+const fixedSatMigration =
+  "prisma/migrations/20270101000000_fixed_hosted_sat_prices/migration.sql";
+
+function hasFixedSatMigration(revision) {
+  const { tree, truncated } = github(`/git/trees/${revision}?recursive=1`);
+  requireEvidence(
+    Array.isArray(tree) && truncated === false,
+    "Could not verify the billing migration at the release revision"
+  );
+  return tree.some(
+    ({ path, type }) => path === fixedSatMigration && type === "blob"
+  );
+}
+
+export function requireDrainedBillingRelease({
+  drainedRevision,
+  pinnedRevision,
+  status,
+  runningRevision,
+}) {
+  requireEvidence(
+    SHA_RE.test(drainedRevision ?? "") && drainedRevision === pinnedRevision,
+    "Dispatch the first fixed-sat release with the exact drained production revision"
+  );
+  requireEvidence(
+    typeof status === "string" &&
+      ["exited", "stopped"].includes(status.split(":")[0]) &&
+      !runningRevision,
+    "Stop the old application and worker before the fixed-sat migration starts"
+  );
+}
+
+export async function assertProductionBillingPause(writeRuntimeVariable) {
+  const saved = await writeRuntimeVariable({
+    key: "HOSTED_BILLING_PAUSED",
+    value: "true",
+    is_preview: false,
+    is_runtime: true,
+    is_buildtime: false,
+  });
+  // Coolify acknowledges the saved variable even when the scoped token cannot read values.
+  const visibleValue = saved?.real_value ?? saved?.value;
+  requireEvidence(
+    saved?.key === "HOSTED_BILLING_PAUSED" &&
+      saved.is_preview === false &&
+      saved.is_runtime === true &&
+      saved.is_buildtime === false &&
+      (visibleValue === undefined || visibleValue === "true"),
+    "The first fixed-sat app and worker must start with HOSTED_BILLING_PAUSED=true"
+  );
+}
+
 async function main() {
   requireEvidence(
     process.env.GITHUB_REPOSITORY === repository &&
@@ -210,11 +262,7 @@ async function main() {
     "A published numeric GitHub release ID is required"
   );
   const { candidate, tag } = await resolveRelease(releaseId);
-  const [app, entries, running] = await Promise.all([
-    api(appPath),
-    history(),
-    liveHealth(production),
-  ]);
+  const [app, entries] = await Promise.all([api(appPath), history()]);
   requireEvidence(
     app.uuid === appUuid &&
       app.git_repository === repository &&
@@ -225,6 +273,36 @@ async function main() {
     "Production must use canonical main with a pinned commit and push/preview deploys disabled"
   );
 
+  const firstFixedSatRelease =
+    hasFixedSatMigration(candidate) &&
+    !hasFixedSatMigration(app.git_commit_sha);
+  const drainedRevision = process.env.DRAINED_BILLING_REVISION;
+  let running;
+  if (firstFixedSatRelease) {
+    requireEvidence(
+      drainedRevision === app.git_commit_sha,
+      "Follow the fixed-sat cutover runbook before dispatching this release"
+    );
+    const runningRevision = await liveHealth(production).catch(() => undefined);
+    requireDrainedBillingRelease({
+      drainedRevision,
+      pinnedRevision: app.git_commit_sha,
+      status: app.status,
+      runningRevision,
+    });
+    running = runningRevision;
+  } else {
+    // A rerun of an explicitly drained release can observe its existing queued deployment.
+    const retryingDrainedDeployment =
+      SHA_RE.test(drainedRevision ?? "") &&
+      app.git_commit_sha === candidate &&
+      entries.some(
+        (row) => row.commit === candidate && !terminal.includes(row.status)
+      );
+    running = retryingDrainedDeployment
+      ? await liveHealth(production).catch(() => undefined)
+      : await liveHealth(production);
+  }
   const decision = deploymentDecision(entries, candidate, running);
   if (decision.action === "deploy") {
     const compare = github(`/compare/${app.git_commit_sha}...${candidate}`);
@@ -233,6 +311,11 @@ async function main() {
       "The release is behind the pinned production revision"
     );
     readCurrentRelease(releaseId);
+    if (firstFixedSatRelease) {
+      await assertProductionBillingPause((body) =>
+        api(`${appPath}/envs`, body)
+      );
+    }
     // Coolify copies this commit into the queue from the same updated app model.
     // Send it once. A replay checks the queue and live health before writing.
     await api(appPath, { git_commit_sha: candidate, instant_deploy: true });

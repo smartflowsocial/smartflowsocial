@@ -62,7 +62,7 @@ function autoSubscription(
 ): PolicySubscription {
   return subscription({
     paymentMethod: "nwc_auto_renew",
-    renewalMode: "auto_renew",
+    renewalMode: "fixed_auto_renew",
     ...overrides,
   });
 }

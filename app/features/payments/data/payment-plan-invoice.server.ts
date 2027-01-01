@@ -1,17 +1,24 @@
+import { randomUUID } from "node:crypto";
+
 import { LN, SATS } from "@getalby/sdk/lnclient";
 
-import { getBitcoinRate } from "~/features/payments/btc.rate";
+import { FIXED_AUTO_RENEW_MODE } from "~/features/payments/checkout/hosted-offer";
+import { currentDeployment } from "~/features/payments/entitlements/deployment-mode.server";
 import type {
   CreateInvoiceParams,
   InvoiceResponse,
 } from "~/features/payments/types";
+import { assertBolt11MatchesAuthorizedAmount } from "~/features/referral/bolt11-invoice.server";
 import { env } from "~/lib/env.server";
 import { logError } from "~/lib/error-logger.server";
 import { ExternalServiceError } from "~/lib/errors";
 import { prisma } from "~/lib/prisma.server";
 
-import { createBtcpayFounderInvoice } from "./btcpay-plan-invoice.server";
+import { hostedBillingPaused } from "../services/hosted-billing-pause.server";
+
+import { createBtcpayPlanInvoice } from "./btcpay-plan-invoice.server";
 import { handleFreePlanInvoice } from "./payment-free-plan.server";
+import { manuallyVerifyPayment } from "./payment-manual-verify.server";
 import {
   OWNER_NWC_MISSING,
   withOwnerWalletInvoiceRequestTimeout,
@@ -23,44 +30,11 @@ import {
 import {
   extractInvoiceFromRequest,
   extractPaymentHashFromRequest,
-  extractAmountFromRequest,
 } from "./payment-utils.server";
 import {
-  handlePaymentCompleted,
-  handlePaymentTimeout,
-} from "./payment.handlers.server";
-
-const FALLBACK_SATS_PER_USD = 2500;
-
-async function getFallbackAmount(amountUsd: number): Promise<number> {
-  try {
-    return await getBitcoinRate(amountUsd);
-  } catch (error) {
-    logError(error instanceof Error ? error : new Error(String(error)), {
-      amountUsd,
-      message: "Failed to fetch Bitcoin rate, using fallback",
-    });
-    return Math.round(amountUsd * FALLBACK_SATS_PER_USD);
-  }
-}
-
-/**
- * `USD()` inside the Alby SDK fetches getalby.com with no timeout before it
- * even asks the wallet for an invoice. Price in sats here, then request a
- * sat amount, so a stuck rate lookup cannot hold the checkout request open.
- */
-async function quoteAmountSats(amountUsd: number): Promise<number> {
-  try {
-    const sats = await getBitcoinRate(amountUsd);
-    if (Number.isFinite(sats) && sats > 0) return Math.round(sats);
-  } catch (error) {
-    logError(error instanceof Error ? error : new Error(String(error)), {
-      amountUsd,
-      message: "Failed to quote invoice sats, using fallback",
-    });
-  }
-  return Math.round(amountUsd * FALLBACK_SATS_PER_USD);
-}
+  unresolvedSubscriptionPayments,
+  getPlanPriceSats,
+} from "./payment.queries.server";
 
 /**
  * Creates an invoice for a specific plan using owner's NWC
@@ -69,48 +43,231 @@ export async function createPlanInvoice({
   planId,
   userId,
   description,
-  amountUsdOverride,
-  billingCadence,
-  accessDurationMonths,
-  billingPaymentMethod,
+  expectedAmountSats,
+  renewal,
+  billingCadence = "monthly",
+  accessDurationMonths = billingCadence === "yearly" ? 12 : 1,
+  billingPaymentMethod = "lightning_one_time",
 }: CreateInvoiceParams): Promise<InvoiceResponse> {
-  const plan = await prisma.plan.findUnique({
-    where: { id: planId },
-  });
-
-  if (!plan) {
-    throw new Error(`Plan with ID ${planId} not found`);
+  if (currentDeployment().mode === "self-hosted") {
+    throw new ExternalServiceError("Hosted checkout is unavailable.", 403, {});
   }
-
-  if (!plan.isActive) {
-    throw new Error(`Plan ${plan.name} is not currently available`);
+  const plan = await prisma.plan.findUnique({ where: { id: planId } });
+  if (!plan?.isActive) {
+    throw new ExternalServiceError("This plan is unavailable.", 404, {});
   }
-
-  if (Number(plan.price) === 0) {
+  if (
+    planId === "free" &&
+    plan.planBillingModel === "free" &&
+    billingCadence === "monthly" &&
+    accessDurationMonths === 1 &&
+    billingPaymentMethod === "lightning_one_time" &&
+    !renewal
+  ) {
+    const current = await prisma.subscription.findUnique({
+      where: { userId },
+      include: { Plan: true },
+    });
+    if (
+      current?.Plan?.enableLifetimeAccess ||
+      (current?.planId !== "free" &&
+        current?.currentPeriodEnd &&
+        current.currentPeriodEnd > new Date())
+    ) {
+      throw new ExternalServiceError(
+        "Manage your current plan in billing settings.",
+        409,
+        {}
+      );
+    }
     return handleFreePlanInvoice(userId, planId, description);
   }
 
-  if (billingPaymentMethod === "btc_btcpay_onchain") {
-    return createBtcpayFounderInvoice({
-      planId,
-      userId,
-      description,
-      amountUsdOverride,
-      billingCadence,
-      accessDurationMonths,
-      billingPaymentMethod,
-    });
+  if (hostedBillingPaused()) {
+    throw new ExternalServiceError(
+      "New payments are temporarily paused. Existing invoices can still be checked.",
+      503,
+      {}
+    );
   }
 
+  const amountSats = await getPlanPriceSats({
+    planId,
+    billingCadence,
+    accessDurationMonths,
+    paymentMethod: billingPaymentMethod,
+  });
+  if (amountSats === null) {
+    throw new ExternalServiceError(
+      "This billing option is unavailable.",
+      400,
+      {}
+    );
+  }
+  if (amountSats !== expectedAmountSats) {
+    throw new ExternalServiceError(
+      "The price changed. Refresh the plans page and review the current total.",
+      409,
+      {}
+    );
+  }
+  if (renewal && billingPaymentMethod !== "nwc_auto_renew") {
+    throw new ExternalServiceError(
+      "This option does not renew automatically.",
+      400,
+      {}
+    );
+  }
+
+  return prisma.$transaction(
+    async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${userId}), 81120)`;
+      const current = await tx.subscription.findUnique({
+        where: { userId },
+        include: { Plan: true },
+      });
+      const unresolved = await tx.payment.findFirst({
+        where: unresolvedSubscriptionPayments(userId, current?.lastPaymentDate),
+        select: { id: true },
+      });
+      if (unresolved) {
+        throw new ExternalServiceError(
+          "An earlier checkout is awaiting payment or confirmation. Check billing history before starting another payment.",
+          409,
+          {}
+        );
+      }
+      if (current?.Plan?.enableLifetimeAccess && current.status === "ACTIVE") {
+        throw new ExternalServiceError(
+          "This account already has lifetime access.",
+          409,
+          {}
+        );
+      }
+      if (
+        renewal &&
+        (current?.id !== renewal.subscriptionId ||
+          current.currentPeriodEnd?.getTime() !== renewal.periodEnd.getTime() ||
+          current.renewalMode !== FIXED_AUTO_RENEW_MODE ||
+          current.renewalPriceSats !== amountSats ||
+          current.planId !== planId ||
+          current.billingCadence !== billingCadence ||
+          current.cancelAtPeriodEnd)
+      ) {
+        throw new ExternalServiceError(
+          "Renewal authorization changed.",
+          409,
+          {}
+        );
+      }
+      if (planId === "founder") {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(81120, 21)`;
+        const [claimed, reserved] = await Promise.all([
+          tx.subscription.count({ where: { planId, status: "ACTIVE" } }),
+          tx.payment.count({
+            where: {
+              id: { startsWith: "founder_" },
+              status: "PENDING",
+              OR: [
+                { fixedPrice: true },
+                { btcpayInvoiceId: { not: null } },
+                { expiresAt: { gt: new Date() } },
+              ],
+            },
+          }),
+        ]);
+        if (claimed + reserved >= Math.min(plan.founderSeatCap ?? 21, 21)) {
+          throw new ExternalServiceError(
+            "Founder seats are claimed or reserved.",
+            409,
+            {}
+          );
+        }
+      }
+      const paymentId = `${planId}_${randomUUID()}_${userId}`;
+      const terms = {
+        id: paymentId,
+        userId,
+        amount: amountSats,
+        fixedPrice: true,
+        billingCadence,
+        accessDurationMonths,
+        billingPaymentMethod,
+        description: description ?? `${plan.name} plan subscription`,
+        subscriptionId: renewal?.subscriptionId,
+        renewalPeriodEnd: renewal?.periodEnd,
+      };
+      if (billingPaymentMethod === "btc_btcpay_onchain") {
+        const result = await createBtcpayPlanInvoice({
+          planId,
+          planName: plan.name,
+          userId,
+          paymentId,
+          amountSats,
+        });
+        await tx.payment.create({
+          data: {
+            ...terms,
+            invoice: result.invoice,
+            paymentHash: result.paymentHash,
+            expiresAt: result.expiresAt,
+            btcpayInvoiceId: result.btcpayInvoiceId,
+          },
+        });
+        return result;
+      }
+
+      const result = await createLightningPlanInvoice({
+        plan,
+        paymentId,
+        amountSats,
+        description: terms.description,
+        userId,
+      });
+      const usedInvoice = await tx.payment.findFirst({
+        where: { paymentHash: result.paymentHash },
+        select: { id: true },
+      });
+      if (usedInvoice) {
+        throw new ExternalServiceError(
+          "The wallet returned an invoice already in use.",
+          502,
+          {}
+        );
+      }
+      await tx.payment.create({
+        data: {
+          ...terms,
+          invoice: result.invoice,
+          paymentHash: result.paymentHash,
+          expiresAt: result.expiresAt,
+        },
+      });
+      return result;
+    },
+    { timeout: 45_000, maxWait: 5_000 }
+  );
+}
+
+async function createLightningPlanInvoice({
+  plan,
+  paymentId,
+  amountSats,
+  description,
+  userId,
+}: {
+  plan: { id: string; name: string };
+  paymentId: string;
+  amountSats: number;
+  description: string;
+  userId: string;
+}): Promise<InvoiceResponse> {
+  const planId = plan.id;
   const credentials = env.OWNER_NWC;
   if (!credentials) {
     throw new Error(OWNER_NWC_MISSING);
   }
 
-  const amountUsd =
-    typeof amountUsdOverride === "number"
-      ? amountUsdOverride
-      : Number(plan.price);
   const { credentials: ownerNwcCredentials, relays: ownerRelays } =
     getOwnerNwcWithRelayOverrides(credentials);
   const ln = new LN(ownerNwcCredentials) as unknown as {
@@ -126,80 +283,41 @@ export async function createPlanInvoice({
     close?: () => void;
   };
   try {
-    const quotedSats = await quoteAmountSats(amountUsd);
     const request = await withOwnerWalletInvoiceRequestTimeout(
-      ln.requestPayment(SATS(quotedSats), {
-        description: description ?? `${plan.name} plan subscription`,
-        expiry: 30 * 60,
-      })
+      ln.requestPayment(SATS(amountSats), { description, expiry: 30 * 60 })
     );
-
-    const paymentId = `${planId}_${Date.now()}_${userId}`;
-    const expiresAt = new Date(Date.now() + 30 * 60 * 1000);
-
     const invoiceString = extractInvoiceFromRequest(request);
-    const paymentHashString = extractPaymentHashFromRequest(request);
-    const amountSats = await extractAmountFromRequest(
-      request,
-      invoiceString,
-      amountUsd,
-      getFallbackAmount
-    );
-
-    if (!invoiceString || !paymentHashString) {
-      logError(
-        new Error("Failed to extract invoice or paymentHash from request"),
-        {
-          invoiceString,
-          paymentHashString,
-          requestStructure: Object.keys(
-            typeof request === "object" && !Array.isArray(request)
-              ? request
-              : {}
-          ),
-        }
-      );
+    const decoded = assertBolt11MatchesAuthorizedAmount({
+      invoice: invoiceString,
+      authorizedSats: amountSats,
+    });
+    if (
+      !decoded.ok ||
+      decoded.paymentHash !==
+        extractPaymentHashFromRequest(request).toLowerCase()
+    ) {
       throw new Error(
-        "Invalid response from payment provider - missing invoice or paymentHash"
+        "Invoice amount or payment hash did not match the request"
       );
     }
+    const expiresAt = new Date(decoded.expiresAtMs);
 
-    await prisma.payment.create({
-      data: {
-        id: paymentId,
-        userId,
-        amount: amountSats,
-        amountUsd,
-        billingCadence,
-        accessDurationMonths,
-        billingPaymentMethod,
-        invoice: invoiceString,
-        paymentHash: paymentHashString,
-        status: "PENDING",
-        description: description ?? `${plan.name} plan subscription`,
-        expiresAt,
-      },
-    });
-
-    const giveAccess = () => {
-      void handlePaymentCompleted(paymentId, userId, planId);
-    };
-
-    const showTimeout = () => {
-      void handlePaymentTimeout(paymentId);
-    };
-
-    request.onPaid(giveAccess).onTimeout(1800, showTimeout);
+    request
+      .onPaid(() => {
+        void manuallyVerifyPayment(paymentId);
+      })
+      .onTimeout(1800, () => {
+        // Expiry alone cannot establish that an invoice was unpaid.
+      });
 
     return {
-      invoice: invoiceString,
-      paymentHash: paymentHashString,
+      invoice: decoded.invoice,
+      paymentHash: decoded.paymentHash,
       amount: amountSats,
-      amountUsd,
       expiresAt,
       paymentId,
       planName: plan.name,
-      planId: plan.id,
+      planId,
     };
   } catch (error) {
     try {

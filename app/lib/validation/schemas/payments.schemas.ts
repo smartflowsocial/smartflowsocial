@@ -38,6 +38,8 @@ export const selectPlanSchema = z
       .optional()
       .transform((v) => (v === undefined ? undefined : Number(v)))
       .pipe(z.number().int().positive().optional()),
+    expectedAmountSats: z.coerce.number().int().positive().optional(),
+    acceptRenewal: z.literal("yes").optional(),
     nwcString: z
       .string()
       .optional()

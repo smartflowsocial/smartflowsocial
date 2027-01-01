@@ -149,7 +149,7 @@ export function InvoiceModal({
     try {
       if (window.webln?.sendPayment) {
         try {
-          await window.webln.enable?.();
+          await window.webln.enable();
           await raceWithTimeout(
             window.webln.sendPayment(invoice),
             WEBLN_SEND_PAYMENT_TIMEOUT_MS,
@@ -200,25 +200,18 @@ export function InvoiceModal({
         <div className="mb-4">
           {invoiceData.amountUsd != null ? (
             <div className="dark:text-text-secondary text-text mb-2 flex justify-between text-sm">
-              <span>Amount:</span>
+              <span>Original invoice amount</span>
               <span className="font-medium">${invoiceData.amountUsd} USD</span>
             </div>
           ) : null}
-          {!isBtcpay ? (
+          {!isBtcpay || invoiceData.amountUsd == null ? (
             <div className="dark:text-text-secondary text-text mb-2 flex justify-between text-sm">
-              <span>Lightning amount:</span>
+              <span>Total due</span>
               <span className="font-medium">
-                {invoiceData.amount.toLocaleString()} sats
+                {invoiceData.amount.toLocaleString("en-US")} sats
               </span>
             </div>
-          ) : (
-            <div className="dark:text-text-secondary text-text mb-2 flex justify-between text-sm">
-              <span>Estimated:</span>
-              <span className="font-medium">
-                ~{invoiceData.amount.toLocaleString()} sats (reference)
-              </span>
-            </div>
-          )}
+          ) : null}
           <div className="text-text dark:text-text mb-4 flex justify-between text-sm">
             <span>{isBtcpay ? "Checkout valid until:" : "Expires:"}</span>
             <span className="font-medium">

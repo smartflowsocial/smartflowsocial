@@ -1,23 +1,23 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  computeCheckoutDueUsd,
+  computeCheckoutDueSats,
   renewalSummaryLine,
   type PlanCheckoutPricing,
 } from "~/features/payments/checkout/checkout-pricing";
 
 const samplePricing: PlanCheckoutPricing = {
-  nwcAutoRenewMonthlyUsd: 28,
-  nwcAutoRenewYearlyUsd: 280,
-  lightningOneTimeMonthlyUsd: { 1: 28, 3: 80, 6: 150 },
-  lightningOneTimeYearlyUsd: 280,
-  btcOnchainYearlyUsd: 280,
+  nwcAutoRenewMonthlySats: 28,
+  nwcAutoRenewYearlySats: 280,
+  lightningOneTimeMonthlySats: { 1: 28, 3: 80, 6: 150 },
+  lightningOneTimeYearlySats: 280,
+  btcOnchainYearlySats: 280,
 };
 
-describe("computeCheckoutDueUsd", () => {
+describe("computeCheckoutDueSats", () => {
   it("returns monthly auto-renew", () => {
     expect(
-      computeCheckoutDueUsd({
+      computeCheckoutDueSats({
         method: "auto_renew",
         billingCadence: "monthly",
         accessDurationMonths: 1,
@@ -28,7 +28,7 @@ describe("computeCheckoutDueUsd", () => {
 
   it("returns one-time Lightning for 3 months", () => {
     expect(
-      computeCheckoutDueUsd({
+      computeCheckoutDueSats({
         method: "lightning_one_time",
         billingCadence: "monthly",
         accessDurationMonths: 3,
@@ -39,7 +39,7 @@ describe("computeCheckoutDueUsd", () => {
 
   it("returns btc on-chain yearly when set", () => {
     expect(
-      computeCheckoutDueUsd({
+      computeCheckoutDueSats({
         method: "btc_onchain",
         billingCadence: "yearly",
         accessDurationMonths: 12,

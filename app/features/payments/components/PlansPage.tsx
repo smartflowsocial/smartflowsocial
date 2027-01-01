@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { useCallback, useEffect, useState } from "react";
 import {
   Link,
+  Form,
   useActionData,
   useLoaderData,
   useNavigate,
@@ -24,6 +25,12 @@ import {
 import { trackCheckoutEvent } from "~/features/payments/checkout/checkout-analytics.client";
 import type { CheckoutPaymentMethodId } from "~/features/payments/checkout/checkout-method-config";
 import { getAvailableCheckoutMethods } from "~/features/payments/checkout/checkout-method-config";
+import { computeCheckoutDueSats } from "~/features/payments/checkout/checkout-pricing";
+import { formatSats } from "~/features/payments/checkout/hosted-offer";
+import {
+  parsePlanSelection,
+  planReviewPath,
+} from "~/features/payments/checkout/plan-selection";
 import { FounderCheckoutModal } from "~/features/payments/components/checkout/FounderCheckoutModal";
 import { usePlansPageCheckoutAnalytics } from "~/features/payments/hooks/use-plans-page-checkout-analytics";
 import { pricingCardPlanState } from "~/features/payments/pricing-card-plan-state";
@@ -53,7 +60,6 @@ function parseActionData(typedActionData: Record<string, unknown> | null): {
   invoice?: string;
   paymentHash?: string;
   amount?: number;
-  amountUsd?: number;
   paymentId?: string;
   expiresAt?: string;
   planName?: string;
@@ -89,11 +95,6 @@ function parseActionData(typedActionData: Record<string, unknown> | null): {
       "amount" in typedActionData &&
       typeof typedActionData["amount"] === "number"
         ? typedActionData["amount"]
-        : undefined,
-    amountUsd:
-      "amountUsd" in typedActionData &&
-      typeof typedActionData["amountUsd"] === "number"
-        ? typedActionData["amountUsd"]
         : undefined,
     paymentId:
       "paymentId" in typedActionData &&
@@ -164,6 +165,8 @@ function clampCheckoutPaymentMethod(
 export function PlansPage(): ReactNode {
   const {
     mainGridPlans,
+    selection,
+    openPayment,
     comparisonTablePlans,
     founderOffering,
     user,
@@ -184,9 +187,18 @@ export function PlansPage(): ReactNode {
 
   const isLoading = navigation.state === "submitting";
   const [nwcString, setNwcString] = useState("");
-  const [billingCadence, setBillingCadence] =
-    useState<BillingCadence>("monthly");
-  const [manualDurationMonths, setManualDurationMonths] = useState(1);
+  const [billingCadence, setBillingCadence] = useState<BillingCadence>(
+    selection?.cadence === "yearly" || selection?.cadence === "once"
+      ? "yearly"
+      : "monthly"
+  );
+  const [manualDurationMonths, setManualDurationMonths] = useState(
+    selection?.cadence === "3-months"
+      ? 3
+      : selection?.cadence === "6-months"
+        ? 6
+        : 1
+  );
   const [checkoutPaymentMethod, setCheckoutPaymentMethod] =
     useState<CheckoutPaymentMethodId>(defaultCheckoutPaymentMethod());
 
@@ -217,8 +229,10 @@ export function PlansPage(): ReactNode {
     checkPaymentStatusNow,
     handleCloseModal,
     resetPaymentActionGuard,
+    resumeInvoice,
   } = usePlansState({
     user,
+    initialPlanId: selection?.planId,
     actionData: parseActionData(typedActionData),
   });
 
@@ -232,6 +246,16 @@ export function PlansPage(): ReactNode {
 
   const openCheckoutForPlan = useCallback(
     (planId: string) => {
+      if (!user) {
+        const picked = parsePlanSelection(
+          new URLSearchParams({
+            plan: planId,
+            cadence: planId === "founder" ? "once" : billingCadence,
+          })
+        );
+        if (picked) void navigate(planReviewPath(picked, "/"));
+        return;
+      }
       if (planId === "founder") {
         setCheckoutPaymentMethod(
           clampCheckoutPaymentMethod(
@@ -260,6 +284,8 @@ export function PlansPage(): ReactNode {
       btcpayYearlyOnChainEnabled,
       handleOpenCheckout,
       mainGridPlans,
+      navigate,
+      user,
     ]
   );
 
@@ -282,12 +308,15 @@ export function PlansPage(): ReactNode {
     }
     setNwcString("");
     handleCloseCheckout();
+    if (selection) void navigate("/plans", { replace: true });
   }, [
     billingCadence,
     checkoutPaymentMethod,
     checkoutPlanIdForAnalytics,
     handleCloseCheckout,
     showCheckout,
+    navigate,
+    selection,
   ]);
 
   useEffect(() => {
@@ -339,21 +368,13 @@ export function PlansPage(): ReactNode {
         <Header />
 
         <div className="relative container mx-auto px-4 py-8 lg:px-8 lg:py-12 xl:max-w-7xl">
-          {/* Hero copy alternatives considered:
-              (A) H1: "Nostr-native infrastructure for publishing operations" /
-                  Lead: "Plans for people running queues, campaigns, and relays - not dabbling."
-              (B) H1: "Operator pricing for Nostr publishing" /
-                  Lead: "Clear economics. Non-custodial Bitcoin and Lightning. Scale when you are ready." */}
           <div className="mx-auto mb-5 max-w-3xl text-center">
-            <div className="border-border bg-surface-hover/70 text-text-secondary mb-2 inline-flex rounded-full border px-3.5 py-1.5 text-xs font-medium tracking-wide">
-              Nostr-native publishing infrastructure
-            </div>
             <h1 className="text-text mb-2 text-4xl font-extrabold tracking-[-0.02em] sm:text-5xl sm:leading-[1.06]">
-              Simple pricing for serious Nostr publishing
+              Hosted plans
             </h1>
             <p className="text-text-secondary/90 mx-auto max-w-2xl text-base leading-relaxed font-medium sm:text-lg">
-              Start free, then upgrade when you need more accounts, more
-              workflow capacity, and hosted infrastructure.
+              Schedule up to 10 items on one queue for free. Paid hosting is
+              Bitcoin-only.
             </p>
             <p className="text-text-secondary mt-3 text-sm">
               Yearly billing is available for Starter, Creator, and Pro at the
@@ -378,6 +399,47 @@ export function PlansPage(): ReactNode {
             ) : null}
           </div>
 
+          {openPayment ? (
+            <section
+              className="border-border bg-surface mb-6 rounded-lg border p-4"
+              aria-label="Existing invoice"
+            >
+              <p className="font-semibold">Existing subscription invoice</p>
+              <p className="text-text-secondary mb-2 text-sm">
+                Check this invoice before starting a new payment.
+              </p>
+              <Form method="post" className="flex flex-wrap gap-3">
+                <input type="hidden" name="intent" value="check_payment" />
+                <input
+                  type="hidden"
+                  name="paymentId"
+                  value={openPayment.paymentId}
+                />
+                <button type="submit" className="text-link px-2 py-2 underline">
+                  Check payment
+                </button>
+                {!openPayment.awaitingSettlement &&
+                openPayment.expiresAt &&
+                new Date(openPayment.expiresAt).getTime() > Date.now() ? (
+                  <button
+                    type="button"
+                    className="text-link px-2 py-2 underline"
+                    onClick={() =>
+                      resumeInvoice({
+                        ...openPayment,
+                        expiresAt: openPayment.expiresAt ?? "",
+                        planId: openPayment.paymentId.split("_")[0] ?? "",
+                        planName: "Hosted subscription",
+                        contextLabel: "Existing subscription invoice",
+                      })
+                    }
+                  >
+                    Resume checkout
+                  </button>
+                ) : null}
+              </Form>
+            </section>
+          ) : null}
           <div className="mb-7 flex items-center justify-center">
             <div className="border-border bg-canvas/75 shadow-1 inline-flex rounded-xl border p-1 backdrop-blur">
               <button
@@ -481,9 +543,6 @@ export function PlansPage(): ReactNode {
 
           {founderOffering ? (
             <section className="border-border from-surface via-surface to-surface-hover/20 shadow-2 mb-7 rounded-xl border bg-gradient-to-r p-4 md:p-5">
-              <p className="text-link text-[11px] font-semibold tracking-[0.14em] uppercase">
-                LIMITED ALLOCATION - LIFETIME ACCESS
-              </p>
               <div className="mt-3 grid gap-4 md:grid-cols-2 lg:grid-cols-12 lg:items-start lg:gap-5">
                 <div className="md:col-span-1 lg:col-span-4">
                   <h2 className="text-text text-2xl font-bold tracking-tight md:text-[1.9rem]">
@@ -494,7 +553,9 @@ export function PlansPage(): ReactNode {
                     tier. Limited to 21 seats.
                   </p>
                   <p className="text-text mt-3 text-3xl font-bold tabular-nums">
-                    ${founderOffering.oneTimePriceUsd}{" "}
+                    {founderOffering.oneTimePriceSats == null
+                      ? "Unavailable"
+                      : formatSats(founderOffering.oneTimePriceSats)}{" "}
                     <span className="text-text-secondary text-base font-medium">
                       one-time
                     </span>
@@ -532,17 +593,13 @@ export function PlansPage(): ReactNode {
                         disabled={isLoading}
                         onClick={() => {
                           if (linkedChildAccount) return;
-                          if (!user) {
-                            void navigate("/login", { replace: true });
-                            return;
-                          }
                           openCheckoutForPlan(founderOffering.id);
                         }}
                         className="focus-ring-offset bg-action-primary text-action-primary-foreground hover:bg-action-primary/90 motion-fast rounded-lg px-4 py-3 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-55"
                       >
                         {isLoading && selectedPlan === founderOffering.id
                           ? "Processing…"
-                          : "Claim Founder access"}
+                          : "Review Founder"}
                       </button>
                     ) : (
                       <button
@@ -575,13 +632,11 @@ export function PlansPage(): ReactNode {
 
           <div className="mb-7">
             <h2 className="text-text mb-2 text-center text-2xl font-bold tracking-tight">
-              Compare plans
+              Compare features
             </h2>
             <p className="text-text-secondary mx-auto mb-4 max-w-3xl text-center text-sm leading-relaxed">
-              Compare strict-cap Free, Starter, Creator, and Pro, including
-              workflow limits vs infrastructure access (e.g. Blossom-compatible
-              hosted media and Blastr fanout). Founder is one-time, permanent
-              top individual tier.
+              Compare account, queue, and scheduling limits. Hosted campaign
+              commission is shown for each plan.
             </p>
             <FeatureComparisonTable plans={comparisonTablePlans} />
           </div>
@@ -590,10 +645,6 @@ export function PlansPage(): ReactNode {
             <h2 className="text-text mb-1.5 text-center text-2xl font-bold tracking-tight">
               FAQ
             </h2>
-            <p className="text-text-secondary mx-auto mb-4 max-w-xl text-center text-sm leading-relaxed">
-              Practical answers. This section does not replace the comparison
-              table or checkout terms.
-            </p>
             <dl className="space-y-4 text-sm">
               <div>
                 <dt className="text-text text-base font-semibold">
@@ -648,9 +699,10 @@ export function PlansPage(): ReactNode {
                   Do I need a wallet connection?
                 </dt>
                 <dd className="text-text-secondary mt-1.5 text-sm leading-relaxed">
-                  No. Lightning and on-chain checkout work without NWC. Add
-                  Nostr Wallet Connect later if you want smoother recurring
-                  wallet-driven flows.
+                  Lightning prepayment works without NWC. On-chain checkout is
+                  available for yearly prepayment and Founder when configured.
+                  NWC is optional and automatic payments require your approval
+                  of the total and cadence.
                 </dd>
               </div>
             </dl>
@@ -678,7 +730,6 @@ export function PlansPage(): ReactNode {
             ? {
                 id: founderOffering.id,
                 name: founderOffering.name,
-                oneTimePriceUsd: founderOffering.oneTimePriceUsd,
                 checkoutPricing: founderOffering.checkoutPricing,
               }
             : null
@@ -693,6 +744,10 @@ export function PlansPage(): ReactNode {
           formData.set("paymentMode", "manual");
           formData.set("billingCadence", "yearly");
           formData.set("accessDurationMonths", "12");
+          const due =
+            founderOffering.checkoutPricing.lightningOneTimeYearlySats;
+          if (due == null) return;
+          formData.set("expectedAmountSats", String(due));
           void submit(formData, { method: "post" });
         }}
         onSelectBtcOnchain={() => {
@@ -709,6 +764,9 @@ export function PlansPage(): ReactNode {
           formData.set("paymentMode", "btc_onchain");
           formData.set("billingCadence", "yearly");
           formData.set("accessDurationMonths", "12");
+          const due = founderOffering.checkoutPricing.btcOnchainYearlySats;
+          if (due == null) return;
+          formData.set("expectedAmountSats", String(due));
           void submit(formData, { method: "post" });
         }}
         onClose={closeCheckout}
@@ -728,6 +786,7 @@ export function PlansPage(): ReactNode {
       />
 
       <SubscriptionCheckoutModal
+        key={showCheckout ? selectedPlan : "closed"}
         isOpen={Boolean(
           subscriptionCheckoutV2Enabled &&
           showCheckout &&
@@ -739,11 +798,6 @@ export function PlansPage(): ReactNode {
             ? {
                 id: selectedRecurringPlan.id,
                 name: selectedRecurringPlan.name,
-                price:
-                  billingCadence === "yearly"
-                    ? selectedRecurringPlan.yearlyPriceUsd
-                    : selectedRecurringPlan.monthlyPriceUsd,
-                period: billingCadence === "yearly" ? "per year" : "per month",
                 checkoutPricing: selectedRecurringPlan.checkoutPricing,
               }
             : null
@@ -770,6 +824,14 @@ export function PlansPage(): ReactNode {
             "accessDurationMonths",
             String(billingCadence === "yearly" ? 12 : manualDurationMonths)
           );
+          const due = computeCheckoutDueSats({
+            pricing: selectedRecurringPlan.checkoutPricing,
+            billingCadence,
+            accessDurationMonths: Number(formData.get("accessDurationMonths")),
+            method: "lightning_one_time",
+          });
+          if (due == null) return;
+          formData.set("expectedAmountSats", String(due));
           void submit(formData, { method: "post" });
         }}
         onSelectAutoRenew={() => {
@@ -786,6 +848,15 @@ export function PlansPage(): ReactNode {
           if (nwcString.trim().length > 0) {
             formData.set("nwcString", nwcString.trim());
           }
+          const due = computeCheckoutDueSats({
+            pricing: selectedRecurringPlan.checkoutPricing,
+            billingCadence,
+            accessDurationMonths: Number(formData.get("accessDurationMonths")),
+            method: "auto_renew",
+          });
+          if (due == null) return;
+          formData.set("expectedAmountSats", String(due));
+          formData.set("acceptRenewal", "yes");
           void submit(formData, { method: "post" });
         }}
         onClose={closeCheckout}
@@ -805,6 +876,14 @@ export function PlansPage(): ReactNode {
           formData.set("paymentMode", "btc_onchain");
           formData.set("billingCadence", "yearly");
           formData.set("accessDurationMonths", "12");
+          const due = computeCheckoutDueSats({
+            pricing: selectedRecurringPlan.checkoutPricing,
+            billingCadence,
+            accessDurationMonths: Number(formData.get("accessDurationMonths")),
+            method: "btc_onchain",
+          });
+          if (due == null) return;
+          formData.set("expectedAmountSats", String(due));
           void submit(formData, { method: "post" });
         }}
         errorMessage={actionError}
@@ -819,7 +898,7 @@ export function PlansPage(): ReactNode {
           invoiceData={{
             invoice: invoiceData.invoice,
             amount: invoiceData.amount,
-            amountUsd: invoiceData.amountUsd,
+            amountUsd: invoiceData.amountUsd ?? null,
             expiresAt: invoiceData.expiresAt,
             paymentId: invoiceData.paymentId,
             contextLabel: invoiceData.contextLabel,

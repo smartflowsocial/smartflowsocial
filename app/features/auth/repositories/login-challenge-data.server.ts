@@ -99,7 +99,7 @@ export async function consumeChallengeAndCreateSession(input: {
           });
           const freePlan = await tx.plan.findUnique({
             where: { id: "free" },
-            select: { id: true, price: true },
+            select: { id: true },
           });
           if (freePlan) {
             const now = new Date();
@@ -117,7 +117,6 @@ export async function consumeChallengeAndCreateSession(input: {
                 lastPaymentDate: now,
                 plan: "free",
                 amountSats: BigInt(0),
-                amountUsd: freePlan.price,
               },
             });
             await tx.user.update({

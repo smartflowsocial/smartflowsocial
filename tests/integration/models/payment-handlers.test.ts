@@ -36,7 +36,10 @@ const { mockPrisma } = vi.hoisted(() => {
       findUnique: vi.fn(),
       findMany: vi.fn(),
       update: vi.fn(),
+      updateMany: vi.fn(),
     },
+    giveawayFinalizationPayment: { updateMany: vi.fn() },
+    contestFinalizationPayment: { updateMany: vi.fn() },
     subscription: {
       findUnique: vi.fn(),
       upsert: vi.fn(),
@@ -94,15 +97,17 @@ describe("Payment Handlers", () => {
         mockPlan as unknown as { enableLifetimeAccess: boolean }
       ).enableLifetimeAccess = false;
 
-      (mockPrisma.payment.update as ReturnType<typeof vi.fn>).mockResolvedValue(
-        createMockPayment({ status: "COMPLETED" })
-      );
+      mockPrisma.payment.updateMany.mockResolvedValue({ count: 1 });
       (
         mockPrisma.plan.findUnique as ReturnType<typeof vi.fn>
       ).mockResolvedValue(mockPlan);
-      (
-        mockPrisma.payment.findUnique as ReturnType<typeof vi.fn>
-      ).mockResolvedValue(createMockPayment({ amount: 1000 }));
+      mockPrisma.payment.findUnique
+        .mockResolvedValue(createMockPayment({ amount: 1000 }))
+        .mockResolvedValueOnce(createMockPayment({ amount: 1000 }))
+        .mockResolvedValueOnce(createMockPayment({ amount: 1000 }))
+        .mockResolvedValueOnce(
+          createMockPayment({ amount: 1000, status: "COMPLETED" })
+        );
       (
         mockPrisma.subscription.upsert as ReturnType<typeof vi.fn>
       ).mockResolvedValue({ id: "sub-123" });
@@ -110,14 +115,20 @@ describe("Payment Handlers", () => {
         id: TEST_USER_ID,
       });
 
-      await handlePaymentCompleted(TEST_PAYMENT_ID, TEST_USER_ID, TEST_PLAN_ID);
+      await expect(
+        handlePaymentCompleted(TEST_PAYMENT_ID, TEST_USER_ID, TEST_PLAN_ID)
+      ).resolves.toBe(true);
 
-      expect(
-        mockPrisma.payment.update as ReturnType<typeof vi.fn>
-      ).toHaveBeenCalledWith({
-        where: { id: TEST_PAYMENT_ID },
+      expect(mockPrisma.payment.updateMany).toHaveBeenCalledWith({
+        where: {
+          id: TEST_PAYMENT_ID,
+          userId: TEST_USER_ID,
+          status: { in: ["PENDING", "EXPIRED"] },
+        },
         data: {
           status: "COMPLETED",
+          failedAt: null,
+          failureReason: null,
           // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment -- Jest expect matchers have complex types
           paidAt: expect.any(Date),
         },
@@ -125,9 +136,7 @@ describe("Payment Handlers", () => {
     });
 
     it("should handle errors and rethrow", async () => {
-      (mockPrisma.payment.update as ReturnType<typeof vi.fn>).mockRejectedValue(
-        new Error("DB error")
-      );
+      mockPrisma.payment.updateMany.mockRejectedValue(new Error("DB error"));
 
       await expect(
         handlePaymentCompleted(TEST_PAYMENT_ID, TEST_USER_ID, TEST_PLAN_ID)
@@ -137,18 +146,15 @@ describe("Payment Handlers", () => {
 
   describe("handlePaymentTimeout", () => {
     it("should mark payment as expired", async () => {
-      (mockPrisma.payment.update as ReturnType<typeof vi.fn>).mockResolvedValue(
-        createMockPayment({ status: "TIMEOUT" })
-      );
+      mockPrisma.payment.updateMany.mockResolvedValue({ count: 1 });
 
       await handlePaymentTimeout(TEST_PAYMENT_ID);
 
-      expect(
-        mockPrisma.payment.update as ReturnType<typeof vi.fn>
-      ).toHaveBeenCalledWith({
-        where: { id: TEST_PAYMENT_ID },
+      expect(mockPrisma.payment.updateMany).toHaveBeenCalledWith({
+        where: { id: TEST_PAYMENT_ID, status: "PENDING" },
         data: {
           status: "EXPIRED",
+          walletChargeStartedAt: null,
           // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment -- Jest expect matchers have complex types
           failedAt: expect.any(Date),
           failureReason: "Payment timeout",
@@ -157,9 +163,7 @@ describe("Payment Handlers", () => {
     });
 
     it("should handle errors gracefully", async () => {
-      (mockPrisma.payment.update as ReturnType<typeof vi.fn>).mockRejectedValue(
-        new Error("DB error")
-      );
+      mockPrisma.payment.updateMany.mockRejectedValue(new Error("DB error"));
 
       // Should not throw
       await handlePaymentTimeout(TEST_PAYMENT_ID);

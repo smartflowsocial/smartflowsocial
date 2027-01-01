@@ -5,28 +5,23 @@
 import { data } from "react-router";
 
 import {
-  createPlanInvoice,
   getPlanById,
-  getPlanPriceUsd,
+  getPlanPriceSats,
   getUserSubscription,
   updateUserSubscription,
 } from "~/features/payments/data";
 import { currentDeployment } from "~/features/payments/entitlements/deployment-mode.server";
 import { LINKED_CHILD_BILLING_ERROR } from "~/features/payments/linked-account-subscription";
-import type { InvoiceResponse } from "~/features/payments/types";
 import { getUserBasicInfo } from "~/features/user";
-import { subscriptionTopUpDescription } from "~/lib/brand";
-import { logError } from "~/lib/error-logger.server";
-import { ExternalServiceError } from "~/lib/errors";
 import {
   cancelAtPeriodEndSchema,
   scheduleDowngradeSchema,
   switchToFreePlanSchema,
-  topUpSubscriptionSchema,
   validateFormDataOrRespond,
 } from "~/lib/validation";
 
 import {
+  updateFixedRenewalConsent,
   updateSubscriptionCancelAtPeriodEnd,
   updateSubscriptionCancelAtPeriodEndAndMetadata,
 } from "../repositories/subscription-actions-data.server";
@@ -40,42 +35,6 @@ async function rejectLinkedChildBilling(userId: string) {
 const ERROR_NO_ACTIVE_SUBSCRIPTION = "No active subscription found";
 const ERROR_SUBSCRIPTION_PLAN_NOT_FOUND = "Subscription plan not found";
 const ERROR_PLAN_NOT_FOUND = "Plan not found";
-
-function topUpInvoiceJsonPayload(params: {
-  invoice: InvoiceResponse;
-  cadence: "monthly" | "yearly";
-  durationMonths: number;
-  billingPaymentMethod: "nwc_auto_renew" | "lightning_one_time";
-  defaultPlanName: string;
-  defaultPlanId: string;
-}) {
-  const {
-    invoice,
-    cadence,
-    durationMonths,
-    billingPaymentMethod,
-    defaultPlanName,
-    defaultPlanId,
-  } = params;
-  const expiresAt =
-    invoice.expiresAt instanceof Date
-      ? invoice.expiresAt
-      : new Date(invoice.expiresAt);
-  return {
-    success: true as const,
-    invoice: invoice.invoice,
-    paymentHash: invoice.paymentHash,
-    amount: invoice.amount,
-    amountUsd: invoice.amountUsd,
-    paymentId: invoice.paymentId,
-    expiresAt: expiresAt.toISOString(),
-    planName: invoice.planName ?? defaultPlanName,
-    planId: invoice.planId ?? defaultPlanId,
-    billingCadence: cadence,
-    accessDurationMonths: durationMonths,
-    billingPaymentMethod,
-  };
-}
 
 async function handleCancelAtPeriodEnd(userId: string, formData: FormData) {
   const linkedChild = await rejectLinkedChildBilling(userId);
@@ -93,7 +52,7 @@ async function handleCancelAtPeriodEnd(userId: string, formData: FormData) {
   if (!subscription.Plan) {
     return data({ error: ERROR_SUBSCRIPTION_PLAN_NOT_FOUND }, { status: 400 });
   }
-  if (Number(subscription.Plan.price) === 0) {
+  if (subscription.planId === "free") {
     return data(
       { error: "Free plan cannot be canceled at period end" },
       { status: 400 }
@@ -142,7 +101,7 @@ async function handleScheduleDowngrade(userId: string, formData: FormData) {
   if (!subscription.Plan) {
     return data({ error: ERROR_SUBSCRIPTION_PLAN_NOT_FOUND }, { status: 400 });
   }
-  if (Number(subscription.Plan.price) === 0) {
+  if (subscription.planId === "free") {
     return data({ error: "You are already on the free plan" }, { status: 400 });
   }
   if (subscription.Plan.enableLifetimeAccess) {
@@ -184,10 +143,23 @@ async function handleSwitchToFreePlan(userId: string, formData: FormData) {
   if (!plan) {
     return data({ error: ERROR_PLAN_NOT_FOUND }, { status: 400 });
   }
-  if (Number(plan.price) > 0) {
+  if (plan.id !== "free") {
     return data(
       { error: "This action is only allowed for free plans" },
       { status: 400 }
+    );
+  }
+
+  const current = await getUserSubscription(userId);
+  if (
+    current?.Plan?.enableLifetimeAccess ||
+    (current?.planId !== "free" &&
+      current?.currentPeriodEnd &&
+      current.currentPeriodEnd > new Date())
+  ) {
+    return data(
+      { error: "Use the period-end controls to change your active plan." },
+      { status: 409 }
     );
   }
 
@@ -203,99 +175,66 @@ async function handleSwitchToFreePlan(userId: string, formData: FormData) {
   };
 }
 
-async function handleTopUpSubscription(userId: string, formData: FormData) {
-  try {
-    const linkedChild = await rejectLinkedChildBilling(userId);
-    if (linkedChild) return linkedChild;
-
-    const result = validateFormDataOrRespond(formData, topUpSubscriptionSchema);
-    if (!result.success) {
-      return result.response;
-    }
-
-    const subscription = await getUserSubscription(userId);
-    if (!subscription) {
-      return data({ error: ERROR_NO_ACTIVE_SUBSCRIPTION }, { status: 400 });
-    }
-    if (!subscription.Plan) {
-      return data(
-        { error: ERROR_SUBSCRIPTION_PLAN_NOT_FOUND },
-        { status: 400 }
-      );
-    }
-    if (subscription.Plan.enableLifetimeAccess) {
-      return data(
-        { error: "Lifetime plans cannot be topped up" },
-        { status: 400 }
-      );
-    }
-
-    const plan = await getPlanById(result.data.targetPlanId);
-    if (!plan) {
-      return data({ error: ERROR_PLAN_NOT_FOUND }, { status: 400 });
-    }
-    if (!plan.isActive) {
-      return data({ error: "Plan is not available" }, { status: 400 });
-    }
-
-    const cadence = result.data.billingCadence;
-    const durationMonths = result.data.accessDurationMonths;
-    const billingPaymentMethod = result.data.paymentLane;
-
-    const priceUsd = await getPlanPriceUsd({
-      planId: plan.id,
-      billingCadence: cadence,
-      accessDurationMonths: durationMonths,
-      paymentMethod: billingPaymentMethod,
-    });
-
-    if (priceUsd == null) {
-      return data(
-        {
-          error: "This top-up option is not available for the selected plan.",
-        },
-        { status: 400 }
-      );
-    }
-
-    const invoice = await createPlanInvoice({
-      planId: plan.id,
-      userId,
-      description: subscriptionTopUpDescription,
-      amountUsdOverride: priceUsd,
-      billingCadence: cadence,
-      accessDurationMonths: durationMonths,
-      billingPaymentMethod,
-    });
-
-    if (invoice.invoice === "free_plan") {
-      return data({ error: "Free plan cannot be topped up" }, { status: 400 });
-    }
-
-    return topUpInvoiceJsonPayload({
-      invoice,
-      cadence,
-      durationMonths,
-      billingPaymentMethod,
-      defaultPlanName: plan.name,
-      defaultPlanId: plan.id,
-    });
-  } catch (error) {
-    logError(error instanceof Error ? error : new Error(String(error)), {
-      userId,
-      message: "Top-up subscription failed",
-    });
-    if (error instanceof ExternalServiceError) {
-      return data({ error: error.message }, { status: error.statusCode });
-    }
+async function acceptFixedRenewal(userId: string, formData: FormData) {
+  const linkedChild = await rejectLinkedChildBilling(userId);
+  if (linkedChild) return linkedChild;
+  const subscription = await getUserSubscription(userId);
+  const expectedAmountSats = Number(formData.get("expectedAmountSats"));
+  const billingCadence = formData.get("billingCadence");
+  if (
+    formData.get("acceptRenewal") !== "yes" ||
+    !Number.isSafeInteger(expectedAmountSats) ||
+    expectedAmountSats <= 0 ||
+    (billingCadence !== "monthly" && billingCadence !== "yearly") ||
+    !subscription?.planId ||
+    !subscription.currentPeriodEnd ||
+    subscription.cancelAtPeriodEnd ||
+    subscription.status !== "ACTIVE" ||
+    subscription.currentPeriodEnd <= new Date() ||
+    subscription.billingCadence !== billingCadence ||
+    subscription.planId !== formData.get("planId")
+  ) {
     return data(
-      {
-        error:
-          "We could not start this top-up. Check that payments are configured, then try again or contact support.",
-      },
-      { status: 502 }
+      { error: "Review the current renewal terms for your active plan." },
+      { status: 409 }
     );
   }
+  const offer = {
+    planId: subscription.planId,
+    billingCadence,
+    accessDurationMonths: billingCadence === "yearly" ? 12 : 1,
+    paymentMethod: "nwc_auto_renew",
+  } as const;
+  const amount = await getPlanPriceSats(offer);
+  if (amount !== expectedAmountSats) {
+    return data(
+      {
+        error: "The price changed. Review the current amount before accepting.",
+      },
+      { status: 409 }
+    );
+  }
+  const count = await updateFixedRenewalConsent({
+    userId,
+    planId: offer.planId,
+    subscriptionId: subscription.id,
+    billingCadence,
+    periodStart: subscription.currentPeriodStart ?? subscription.startDate,
+    periodEnd: subscription.currentPeriodEnd,
+    amount,
+  });
+  return count === 1
+    ? {
+        success: true,
+        message: "Fixed sat auto-renewal is authorized. No payment was made.",
+      }
+    : data(
+        {
+          error:
+            "Connect a wallet and resolve any earlier wallet payments before enabling renewal.",
+        },
+        { status: 409 }
+      );
 }
 
 export async function handleSubscriptionAction(
@@ -313,8 +252,15 @@ export async function handleSubscriptionAction(
   if (action === "switch_to_free_plan") {
     return handleSwitchToFreePlan(userId, formData);
   }
+  if (action === "accept_fixed_renewal")
+    return acceptFixedRenewal(userId, formData);
   if (action === "top_up_subscription") {
-    return handleTopUpSubscription(userId, formData);
+    const linkedChild = await rejectLinkedChildBilling(userId);
+    if (linkedChild) return linkedChild;
+    return data(
+      { error: "Open the current plans page to review your fixed sat top-up." },
+      { status: 409 }
+    );
   }
   return null;
 }

@@ -1,9 +1,10 @@
 import type { CheckoutPaymentMethodId } from "~/features/payments/checkout/checkout-method-config";
 import {
-  computeCheckoutDueUsd,
+  computeCheckoutDueSats,
   renewalSummaryLine,
   type PlanCheckoutPricing,
 } from "~/features/payments/checkout/checkout-pricing";
+import { formatSats } from "~/features/payments/checkout/hosted-offer";
 
 interface CheckoutSummaryProps {
   planLabel: string;
@@ -28,16 +29,6 @@ function paymentMethodLabel(method: CheckoutPaymentMethodId): string {
   }
 }
 
-function planLineLabel(
-  planLabel: string,
-  billingCadence: "monthly" | "yearly"
-): string {
-  if (billingCadence === "yearly") {
-    return `${planLabel} - yearly`;
-  }
-  return `${planLabel} - monthly`;
-}
-
 function accessPeriodLabel(
   billingCadence: "monthly" | "yearly",
   months: number
@@ -55,7 +46,7 @@ export function CheckoutSummary({
   pricing,
   lifetimeOneTime = false,
 }: CheckoutSummaryProps): React.ReactElement {
-  const due = computeCheckoutDueUsd({
+  const due = computeCheckoutDueSats({
     method,
     billingCadence,
     accessDurationMonths,
@@ -69,10 +60,6 @@ export function CheckoutSummary({
         accessDurationMonths,
       });
 
-  const planLine = lifetimeOneTime
-    ? `${planLabel} - one-time (lifetime)`
-    : planLineLabel(planLabel, billingCadence);
-
   return (
     <div className="border-border bg-surface-hover/30 rounded-xl border px-5 py-5">
       <p className="text-text-secondary mb-4 text-xs font-semibold tracking-wide uppercase">
@@ -82,7 +69,7 @@ export function CheckoutSummary({
         <div className="flex justify-between gap-6">
           <dt className="text-text-secondary shrink-0">Plan</dt>
           <dd className="text-text text-right leading-snug font-medium">
-            {planLine}
+            {planLabel}
           </dd>
         </div>
         <div className="flex justify-between gap-6">
@@ -109,16 +96,15 @@ export function CheckoutSummary({
             </dd>
           </div>
         ) : null}
-        <div className="border-border flex justify-between gap-6 border-t pt-3">
-          <dt className="text-text-secondary shrink-0 pt-0.5">Due now</dt>
-          <dd className="text-text text-right text-lg font-semibold tabular-nums">
-            {due != null && due > 0 ? `$${due}` : due === 0 ? "Free" : "-"}
-          </dd>
-        </div>
         <div className="flex justify-between gap-6">
           <dt className="text-text-secondary shrink-0">Billing</dt>
           <dd className="text-text text-right leading-snug font-medium">
             {renewal}
+            {method === "auto_renew" && due != null ? (
+              <span className="block">
+                Next charge: {formatSats(due)} at the end of your paid period
+              </span>
+            ) : null}
           </dd>
         </div>
       </dl>

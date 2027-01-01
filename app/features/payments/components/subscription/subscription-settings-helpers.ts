@@ -1,5 +1,7 @@
 import { format } from "date-fns";
 
+import { FIXED_AUTO_RENEW_MODE } from "~/features/payments/checkout/hosted-offer";
+
 import type { Subscription } from "./subscription-settings-types";
 
 /**
@@ -54,7 +56,7 @@ export function formatSubscriptionDateTime(date: Date | null) {
 }
 
 export function formatRenewalMode(mode: string | undefined) {
-  if (mode === "auto_renew") return "Auto-renew";
+  if (mode === FIXED_AUTO_RENEW_MODE) return "Auto-renew";
   if (mode === "manual") return "Manual";
   return "Manual";
 }
