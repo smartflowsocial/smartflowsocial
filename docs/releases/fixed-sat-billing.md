@@ -11,10 +11,12 @@ roll forward or rollback.
 1. Rehearse on a copy or disposable equivalent. Apply all migrations to an empty database, seed only
    that disposable database, and run the checkout tests with stub wallets and BTCPay. Repeat from
    the previous release with paid-through, canceling, lifetime and pending payment fixtures.
-2. On production, take a database backup using the usual release process. Audit open subscription
-   payments and pending renewal attempts against the wallet and BTCPay. Record unresolved payment
-   IDs without exporting wallet credentials, invoices or preimages. Compare catalog overrides
-   against the previous commercial migration and release configuration.
+2. Take a fresh production database backup using the approved backup destination. Check the
+   execution timestamp, completion status and artifact availability. Check for settlements against
+   the wallet and BTCPay for every pending subscription payment, including rows past the local
+   expiry. An expired local timestamp alone cannot resolve a payment. Record unresolved payment IDs
+   without exporting wallet credentials, invoices or preimages. Compare catalog overrides against
+   the previous commercial migration and release configuration.
 3. Review the report below. Unknown/custom rows retain the legacy value and cannot be purchased
    unless an explicit supported sat offer is approved and shipped. A known SKU gets the product
    price in the release matrix, even if its legacy USD amount was overridden. Never seed the hosted
@@ -34,7 +36,11 @@ ORDER BY 1, 2, 3, 4;
 1. Pause billing traffic and scheduled renewal triggers. Drain and stop every old app and worker
    replica that can create a checkout or charge NWC, including independent cron callers and retry
    jobs. Keep a record of attempts already dispatched. An old binary can reach the provider before
-   its database insert, so the database guard alone cannot prevent an orphan provider invoice.
+   its database insert, so the database guard alone cannot prevent an orphan provider invoice. The
+   production container supervises the web server and worker together and migrates on startup. The
+   old worker clears its renewal timer on shutdown but can exit before a renewal finishes. Verify
+   the renewal sweep is idle and the provider outcomes are known before stopping it. Confirm no old
+   containers are running before starting the new image or applying the migration.
 2. Apply the migration once with the approved database job. It writes the explicitly mapped sats and
    changes legacy auto-renewal to manual without changing paid-through dates or cancellation. Old
    processes cannot persist a new USD subscription invoice or restore the legacy auto-renewal mode.
