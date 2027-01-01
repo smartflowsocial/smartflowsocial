@@ -24,13 +24,10 @@ import { formatSats } from "~/features/payments/checkout/hosted-offer";
 import { isLikelyNwcConnectionString } from "~/features/payments/checkout/nwc-string-guard";
 import { CheckoutSummary } from "~/features/payments/components/checkout/CheckoutSummary";
 import { PaymentMethodSelector } from "~/features/payments/components/checkout/PaymentMethodSelector";
-import { TrustStrip } from "~/features/payments/components/checkout/TrustStrip";
 
 export interface SubscriptionCheckoutPlan {
   id: string;
   name: string;
-  price: number | null;
-  period: string;
   checkoutPricing: PlanCheckoutPricing;
 }
 
@@ -82,21 +79,24 @@ export function SubscriptionCheckoutModal({
 
   if (!isOpen || !plan) return null;
 
+  const showManualDurationPicker = billingCadence === "monthly";
+  const accessMonths =
+    billingCadence === "yearly" ? 12 : selectedManualDurationMonths;
+
   const available = getAvailableCheckoutMethods({
     planId: plan.id,
     billingCadence,
     btcpayYearlyOnChainEnabled:
       Boolean(btcpayYearlyOnChainEnabled) &&
       plan.checkoutPricing.btcOnchainYearlySats != null,
-  });
+  }).filter(
+    (method) =>
+      method !== "auto_renew" || accessMonths === 1 || accessMonths === 12
+  );
 
   const effectiveMethod = available.includes(paymentMethod)
     ? paymentMethod
     : (available[0] ?? defaultCheckoutPaymentMethod());
-
-  const showManualDurationPicker = billingCadence === "monthly";
-  const accessMonths =
-    billingCadence === "yearly" ? 12 : selectedManualDurationMonths;
 
   const due = computeCheckoutDueSats({
     method: effectiveMethod,
@@ -157,12 +157,15 @@ export function SubscriptionCheckoutModal({
               </DialogTitle>
               <p className="text-text text-base font-semibold">
                 {plan.name} ·{" "}
-                {plan.price == null ? "Unavailable" : formatSats(plan.price)}{" "}
-                {plan.period ? plan.period : ""}
+                {accessMonths === 1 ? "1 month" : `${accessMonths} months`}
               </p>
-              <p className="text-text-secondary text-sm leading-relaxed">
-                Pick a payment path. Access activates after your payment
-                confirms.
+              <p className="text-text text-2xl font-bold tracking-tight tabular-nums">
+                {due == null ? "Unavailable" : formatSats(due)}
+                {due == null ? null : (
+                  <span className="text-text-secondary ml-2 text-sm font-medium">
+                    due now
+                  </span>
+                )}
               </p>
             </DialogHeader>
             <DialogClose asChild>
@@ -174,8 +177,6 @@ export function SubscriptionCheckoutModal({
               </button>
             </DialogClose>
           </div>
-
-          <TrustStrip />
         </div>
 
         <div className="space-y-4 px-6 py-4">
@@ -284,8 +285,8 @@ export function SubscriptionCheckoutModal({
                       ))}
                     </select>
                     <p className="text-text-secondary mt-2 text-xs">
-                      Prefer auto-renew later? Pay once now, connect NWC in
-                      Settings when you are ready.
+                      Automatic renewal is available for monthly and yearly
+                      terms.
                     </p>
                   </div>
                 ) : (

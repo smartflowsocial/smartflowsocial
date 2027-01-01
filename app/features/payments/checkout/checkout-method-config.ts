@@ -34,7 +34,3 @@ export function getAvailableCheckoutMethods(params: {
   }
   return base;
 }
-
-export function isRecommendedMethod(method: CheckoutPaymentMethodId): boolean {
-  return method === defaultCheckoutPaymentMethod();
-}

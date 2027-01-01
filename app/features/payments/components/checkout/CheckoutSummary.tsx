@@ -110,12 +110,6 @@ export function CheckoutSummary({
             </dd>
           </div>
         ) : null}
-        <div className="border-border flex justify-between gap-6 border-t pt-3">
-          <dt className="text-text-secondary shrink-0 pt-0.5">Due now</dt>
-          <dd className="text-text text-right text-lg font-semibold tabular-nums">
-            {due == null ? "Unavailable" : formatSats(due)}
-          </dd>
-        </div>
         <div className="flex justify-between gap-6">
           <dt className="text-text-secondary shrink-0">Billing</dt>
           <dd className="text-text text-right leading-snug font-medium">

@@ -730,7 +730,6 @@ export function PlansPage(): ReactNode {
             ? {
                 id: founderOffering.id,
                 name: founderOffering.name,
-                oneTimePriceSats: founderOffering.oneTimePriceSats,
                 checkoutPricing: founderOffering.checkoutPricing,
               }
             : null
@@ -799,11 +798,6 @@ export function PlansPage(): ReactNode {
             ? {
                 id: selectedRecurringPlan.id,
                 name: selectedRecurringPlan.name,
-                price:
-                  billingCadence === "yearly"
-                    ? selectedRecurringPlan.yearlyPriceSats
-                    : selectedRecurringPlan.monthlyPriceSats,
-                period: billingCadence === "yearly" ? "per year" : "per month",
                 checkoutPricing: selectedRecurringPlan.checkoutPricing,
               }
             : null
