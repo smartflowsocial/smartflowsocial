@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   deploymentDecision,
   requireCurrentRelease,
+  requireDrainedBillingRelease,
 } from "../../../scripts/deploy-published-release.mjs";
 
 const rc = {
@@ -68,5 +69,61 @@ describe("deployment replay and rollback protection", () => {
     expect(() => deploymentDecision([row], "new", "old")).toThrow(
       /already deployed/
     );
+  });
+});
+
+describe("first fixed-sat release drain", () => {
+  const prior = "a".repeat(40);
+  const drained = {
+    drainedRevision: prior,
+    pinnedRevision: prior,
+    status: "exited:unhealthy",
+    runningRevision: undefined,
+    runtimeVariables: [
+      {
+        key: "HOSTED_BILLING_PAUSED",
+        is_preview: false,
+        is_runtime: true,
+        value: "true",
+      },
+    ],
+  };
+
+  it("accepts the exact stopped revision with the billing pause set for production runtime", () => {
+    expect(() => requireDrainedBillingRelease(drained)).not.toThrow();
+  });
+
+  it("fails closed if the dispatch names a different or missing revision", () => {
+    for (const drainedRevision of [undefined, "b".repeat(40)]) {
+      expect(() =>
+        requireDrainedBillingRelease({ ...drained, drainedRevision })
+      ).toThrow(/exact drained production revision/);
+    }
+  });
+
+  it("fails closed if Coolify is running or the old app still serves traffic", () => {
+    for (const override of [
+      { status: "running:unhealthy" },
+      { runningRevision: prior },
+    ]) {
+      expect(() =>
+        requireDrainedBillingRelease({ ...drained, ...override })
+      ).toThrow(/Stop the old application/);
+    }
+  });
+
+  it("rejects a pause that is missing or applies only to builds or previews", () => {
+    for (const override of [
+      { value: "false" },
+      { is_runtime: false },
+      { is_preview: true },
+    ]) {
+      expect(() =>
+        requireDrainedBillingRelease({
+          ...drained,
+          runtimeVariables: [{ ...drained.runtimeVariables[0], ...override }],
+        })
+      ).toThrow(/HOSTED_BILLING_PAUSED=true/);
+    }
   });
 });

@@ -11,6 +11,10 @@ on:
         description: ID of the published GitHub release
         required: true
         type: string
+      drained_billing_revision:
+        description: Exact old production SHA after stopping the app and worker for the first fixed-sat release
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -52,6 +56,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_ID: ${{ inputs.release_id }}
+          DRAINED_BILLING_REVISION: ${{ inputs.drained_billing_revision }}
           PRODUCTION_RELEASES_ENABLED: ${{ vars.PRODUCTION_RELEASES_ENABLED }}
           COOLIFY_RELEASE_TOKEN: ${{ secrets.COOLIFY_RELEASE_TOKEN }}
         run: node scripts/deploy-published-release.mjs
