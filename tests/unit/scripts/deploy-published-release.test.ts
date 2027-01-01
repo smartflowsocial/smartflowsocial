@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  assertProductionBillingPause,
   deploymentDecision,
   requireCurrentRelease,
   requireDrainedBillingRelease,
@@ -79,17 +80,9 @@ describe("first fixed-sat release drain", () => {
     pinnedRevision: prior,
     status: "exited:unhealthy",
     runningRevision: undefined,
-    runtimeVariables: [
-      {
-        key: "HOSTED_BILLING_PAUSED",
-        is_preview: false,
-        is_runtime: true,
-        value: "true",
-      },
-    ],
   };
 
-  it("accepts the exact stopped revision with the billing pause set for production runtime", () => {
+  it("accepts the exact stopped revision", () => {
     expect(() => requireDrainedBillingRelease(drained)).not.toThrow();
   });
 
@@ -111,19 +104,34 @@ describe("first fixed-sat release drain", () => {
       ).toThrow(/Stop the old application/);
     }
   });
+});
 
-  it("rejects a pause that is missing or applies only to builds or previews", () => {
+describe("first fixed-sat release billing pause", () => {
+  const saved = {
+    key: "HOSTED_BILLING_PAUSED",
+    is_preview: false,
+    is_runtime: true,
+    is_buildtime: false,
+  };
+
+  it("writes the pause and accepts a Coolify response that hides values", async () => {
+    await assertProductionBillingPause(async (body) => {
+      expect(body).toEqual({ ...saved, value: "true" });
+      return saved;
+    });
+  });
+
+  it("rejects an incorrect response from Coolify", async () => {
     for (const override of [
       { value: "false" },
       { is_runtime: false },
       { is_preview: true },
+      { is_buildtime: true },
+      { key: undefined },
     ]) {
-      expect(() =>
-        requireDrainedBillingRelease({
-          ...drained,
-          runtimeVariables: [{ ...drained.runtimeVariables[0], ...override }],
-        })
-      ).toThrow(/HOSTED_BILLING_PAUSED=true/);
+      await expect(
+        assertProductionBillingPause(async () => ({ ...saved, ...override }))
+      ).rejects.toThrow(/HOSTED_BILLING_PAUSED=true/);
     }
   });
 });

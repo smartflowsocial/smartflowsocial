@@ -44,12 +44,14 @@ ORDER BY 1, 2, 3, 4;
    exit before a renewal finishes. Verify the renewal sweep is idle and the provider outcomes are
    known before stopping it.
 2. Confirm no old containers are running, then dispatch `release-deploy.yml` on `main` with the
-   published `release_id` and the exact `drained_billing_revision`. The image applies the migration
-   before starting web and worker. If the approved database job applies it first, the image sees it
-   already applied. The migration writes the explicitly mapped sats and changes legacy auto-renewal
-   to manual without changing paid-through dates or cancellation. Old processes cannot persist a new
-   USD subscription invoice or restore the legacy auto-renewal mode. The fixed consent mode is
-   deliberately distinct so an old worker does not select newly authorized subscriptions.
+   published `release_id` and the exact `drained_billing_revision`. After verifying the drain, the
+   workflow writes `HOSTED_BILLING_PAUSED=true` to the existing runtime variable and requires
+   Coolify to acknowledge the update before it queues the deployment. The image applies the
+   migration before starting web and worker. If the approved database job applies it first, the
+   image sees it already applied. The migration writes the explicitly mapped sats and changes legacy
+   auto-renewal to manual without changing paid-through dates or cancellation. Old processes cannot
+   persist a new USD subscription invoice or restore the legacy auto-renewal mode. The fixed consent
+   mode is deliberately distinct so an old worker does not select newly authorized subscriptions.
 3. Start the new app and worker with `HOSTED_BILLING_PAUSED=true`. Restore payment status access and
    the BTCPay webhook. Reconcile open and in-flight payments and validate new images, catalog rows,
    settlement checks, Founder capacity and renewal consent before enabling new charges. Do not retry

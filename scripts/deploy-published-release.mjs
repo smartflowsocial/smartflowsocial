@@ -209,7 +209,6 @@ export function requireDrainedBillingRelease({
   pinnedRevision,
   status,
   runningRevision,
-  runtimeVariables,
 }) {
   requireEvidence(
     SHA_RE.test(drainedRevision ?? "") && drainedRevision === pinnedRevision,
@@ -221,14 +220,24 @@ export function requireDrainedBillingRelease({
       !runningRevision,
     "Stop the old application and worker before the fixed-sat migration starts"
   );
-  const billingPause = runtimeVariables.filter(
-    (variable) =>
-      variable.key === "HOSTED_BILLING_PAUSED" && variable.is_preview === false
-  );
+}
+
+export async function assertProductionBillingPause(writeRuntimeVariable) {
+  const saved = await writeRuntimeVariable({
+    key: "HOSTED_BILLING_PAUSED",
+    value: "true",
+    is_preview: false,
+    is_runtime: true,
+    is_buildtime: false,
+  });
+  // Coolify acknowledges the saved variable even when the scoped token cannot read values.
+  const visibleValue = saved?.real_value ?? saved?.value;
   requireEvidence(
-    billingPause.length === 1 &&
-      billingPause[0].is_runtime === true &&
-      (billingPause[0].real_value ?? billingPause[0].value) === "true",
+    saved?.key === "HOSTED_BILLING_PAUSED" &&
+      saved.is_preview === false &&
+      saved.is_runtime === true &&
+      saved.is_buildtime === false &&
+      (visibleValue === undefined || visibleValue === "true"),
     "The first fixed-sat app and worker must start with HOSTED_BILLING_PAUSED=true"
   );
 }
@@ -274,20 +283,12 @@ async function main() {
       drainedRevision === app.git_commit_sha,
       "Follow the fixed-sat cutover runbook before dispatching this release"
     );
-    const [runningRevision, variables] = await Promise.all([
-      liveHealth(production).catch(() => undefined),
-      api(`${appPath}/envs`),
-    ]);
-    requireEvidence(
-      Array.isArray(variables),
-      "Coolify did not return runtime variables"
-    );
+    const runningRevision = await liveHealth(production).catch(() => undefined);
     requireDrainedBillingRelease({
       drainedRevision,
       pinnedRevision: app.git_commit_sha,
       status: app.status,
       runningRevision,
-      runtimeVariables: variables,
     });
     running = runningRevision;
   } else {
@@ -310,6 +311,11 @@ async function main() {
       "The release is behind the pinned production revision"
     );
     readCurrentRelease(releaseId);
+    if (firstFixedSatRelease) {
+      await assertProductionBillingPause((body) =>
+        api(`${appPath}/envs`, body)
+      );
+    }
     // Coolify copies this commit into the queue from the same updated app model.
     // Send it once. A replay checks the queue and live health before writing.
     await api(appPath, { git_commit_sha: candidate, instant_deploy: true });
