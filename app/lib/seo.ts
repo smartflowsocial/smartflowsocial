@@ -15,7 +15,7 @@ export const SEO_PLANS_DESCRIPTION =
 
 /** Public contest page when no summary is available. */
 export const SEO_PUBLIC_CONTEST_FALLBACK_DESCRIPTION =
-  "View this public contest powered by SmartFlowSocial, the Nostr-native publishing operating system.";
+  "View the rules and results for this public Nostr contest on SmartFlowSocial.";
 
 export type SeoRobots =
   "index, follow" | "noindex, follow" | "noindex, nofollow";

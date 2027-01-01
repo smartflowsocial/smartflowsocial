@@ -10,7 +10,7 @@ export const BRAND_MARKETING_URL = "https://smartflow.social";
 export const BRAND_SHORT_NAME = "SmartFlow";
 
 /** Primary positioning line (hero / SEO supporting copy). */
-export const BRAND_TAGLINE = "The Nostr-native publishing operating system";
+export const BRAND_TAGLINE = "Open-source Nostr publishing toolkit";
 
 /** Hosted media / Blossom product label. */
 export const BRAND_BLOSSOM_LABEL = `${BRAND_NAME} Blossom`;
@@ -21,10 +21,10 @@ export const brandLoginChallengeTitle = `${BRAND_NAME} login`;
 /** Default Nostr kind-5 delete `content` when the app initiates deletion. */
 export const BRAND_DELETE_REASON = `Deleted via ${BRAND_NAME}`;
 
-export const BRAND_APP_TITLE = `${BRAND_NAME} | Nostr-native publishing platform`;
+export const BRAND_APP_TITLE = `${BRAND_NAME} | Nostr publishing toolkit`;
 
 export const BRAND_DESCRIPTION =
-  "Schedule posts, manage content calendars, publish threads and articles, and run Bitcoin-native campaigns with SmartFlowSocial, the Nostr-native publishing operating system.";
+  "Open-source Nostr publishing toolkit for scheduling, analytics, and Lightning-powered giveaways and contests.";
 
 export const brandLineProofCaption = ` - ${BRAND_NAME}`;
 
