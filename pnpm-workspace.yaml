@@ -19,6 +19,10 @@ allowBuilds:
   unrs-resolver: false
 
 overrides:
+  # Keep transitive ws consumers on patched releases in their existing major.
+  "chrome-remote-interface>ws@>=7.0.0 <7.5.16": 7.5.16
+  "@nostrify/nostrify>ws@>=8.0.0 <8.23.4": 8.23.4
+  "happy-dom>ws@>=8.0.0 <8.23.4": 8.23.4
   # @prisma/config@7.10.1 pins effect@3.20.0. GHSA-7589-6fvf-x4pw is fixed in
   # 3.22.1. No Prisma 7 release depends on that release. Prisma 8 is a
   # release candidate, so this stays a scoped override inside effect 3.x.
