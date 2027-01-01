@@ -1,8 +1,10 @@
+import { addMonths } from "date-fns";
 /**
  * Subscription update logic shared by payment commands and handlers.
  * Isolated to avoid circular dependency between commands and handlers.
  */
 
+import { FIXED_AUTO_RENEW_MODE } from "~/features/payments/checkout/hosted-offer";
 import { afterSubscriptionUpdated } from "~/infra/blastr/entitlement-sync.server";
 import { prisma } from "~/lib/prisma.server";
 
@@ -40,15 +42,20 @@ async function assertFounderSeatAvailableInTx(
   }
 }
 
-function coerceUsdAmount(value: unknown): number | null {
-  if (value == null) return null;
-  if (typeof value === "number") return Number.isFinite(value) ? value : null;
-  if (typeof value === "string") {
-    const n = Number(value);
-    return Number.isFinite(n) ? n : null;
-  }
-  if (typeof value === "bigint") return Number(value);
-  return null;
+function readSubscriptionPayment(paymentId: string) {
+  return prisma.payment.findUnique({
+    where: { id: paymentId },
+    select: {
+      amount: true,
+      amountUsd: true,
+      fixedPrice: true,
+      renewalPeriodEnd: true,
+      nwcAuthorizationVersion: true,
+      billingCadence: true,
+      accessDurationMonths: true,
+      billingPaymentMethod: true,
+    },
+  });
 }
 
 /**
@@ -68,26 +75,10 @@ export async function updateUserSubscription(
   }
 
   let satsAmount = 0;
-  let payment: {
-    amount: number;
-    amountUsd: unknown;
-    billingCadence: "monthly" | "yearly" | null;
-    accessDurationMonths: number | null;
-    billingPaymentMethod:
-      "nwc_auto_renew" | "lightning_one_time" | "btc_btcpay_onchain" | null;
-  } | null = null;
+  let payment: Awaited<ReturnType<typeof readSubscriptionPayment>> = null;
 
   if (paymentId && !paymentId.startsWith("free_")) {
-    payment = await prisma.payment.findUnique({
-      where: { id: paymentId },
-      select: {
-        amount: true,
-        amountUsd: true,
-        billingCadence: true,
-        accessDurationMonths: true,
-        billingPaymentMethod: true,
-      },
-    });
+    payment = await readSubscriptionPayment(paymentId);
     satsAmount = payment?.amount ?? 0;
   }
 
@@ -103,10 +94,7 @@ export async function updateUserSubscription(
   let nextPaymentDue: Date | null = null;
 
   if (!isLifetime) {
-    // v1.5: treat durations as months for UX; use approximate month lengths via Date month math.
-    const end = new Date(now);
-    end.setMonth(end.getMonth() + accessDurationMonths);
-    currentPeriodEnd = end;
+    currentPeriodEnd = addMonths(now, accessDurationMonths);
     nextPaymentDue = currentPeriodEnd;
   }
 
@@ -114,16 +102,8 @@ export async function updateUserSubscription(
     await assertFounderSeatAvailableInTx(tx, plan, userId);
 
     const subscriptionId = `sub_${userId}_${planId}_${Date.now()}`;
-    const userRow = await tx.user.findUnique({
-      where: { id: userId },
-      select: { nwcEnabled: true, encryptedNwc: true },
-    });
-    const renewalMode =
-      payment?.billingPaymentMethod === "btc_btcpay_onchain"
-        ? "manual"
-        : userRow?.nwcEnabled && userRow.encryptedNwc
-          ? "auto_renew"
-          : "manual";
+    const renewalMode = "manual";
+    const renewalPriceSats = null;
 
     const subscription = await tx.subscription.upsert({
       where: { userId },
@@ -133,6 +113,7 @@ export async function updateUserSubscription(
         planId,
         status: "ACTIVE",
         renewalMode,
+        renewalPriceSats,
         billingCadence,
         accessDurationMonths,
         paymentMethod,
@@ -147,12 +128,13 @@ export async function updateUserSubscription(
         lastPaymentDate: now,
         plan: planId,
         amountSats: BigInt(satsAmount),
-        amountUsd: coerceUsdAmount(payment?.amountUsd) ?? Number(plan.price),
+        amountUsd: payment?.amountUsd ?? null,
       },
       update: {
         planId,
         status: "ACTIVE",
         renewalMode,
+        renewalPriceSats,
         billingCadence,
         accessDurationMonths,
         paymentMethod,
@@ -166,7 +148,7 @@ export async function updateUserSubscription(
         lastPaymentDate: now,
         plan: planId,
         amountSats: BigInt(satsAmount),
-        amountUsd: coerceUsdAmount(payment?.amountUsd) ?? Number(plan.price),
+        amountUsd: payment?.amountUsd ?? null,
         cancelAtPeriodEnd: false,
       },
       select: { id: true },
@@ -209,26 +191,10 @@ export async function extendUserSubscriptionFromPayment(
   }
 
   let satsAmount = 0;
-  let payment: {
-    amount: number;
-    amountUsd: unknown;
-    billingCadence: "monthly" | "yearly" | null;
-    accessDurationMonths: number | null;
-    billingPaymentMethod:
-      "nwc_auto_renew" | "lightning_one_time" | "btc_btcpay_onchain" | null;
-  } | null = null;
+  let payment: Awaited<ReturnType<typeof readSubscriptionPayment>> = null;
 
   if (paymentId && !paymentId.startsWith("free_")) {
-    payment = await prisma.payment.findUnique({
-      where: { id: paymentId },
-      select: {
-        amount: true,
-        amountUsd: true,
-        billingCadence: true,
-        accessDurationMonths: true,
-        billingPaymentMethod: true,
-      },
-    });
+    payment = await readSubscriptionPayment(paymentId);
     satsAmount = payment?.amount ?? 0;
   }
 
@@ -239,28 +205,61 @@ export async function extendUserSubscriptionFromPayment(
     payment?.accessDurationMonths ?? (billingCadence === "yearly" ? 12 : 1);
   const paymentMethod = payment?.billingPaymentMethod ?? "lightning_one_time";
 
-  await prisma.$transaction(async (tx) => {
+  const updated = await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${userId}), 81120)`;
+    if (plan.founderSeatCap != null) {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(81120, 21)`;
+    }
+    const completed = await tx.payment.updateMany({
+      where: { id: paymentId, userId, status: { in: ["PENDING", "EXPIRED"] } },
+      data: {
+        status: "COMPLETED",
+        paidAt: now,
+        failedAt: null,
+        failureReason: null,
+      },
+    });
+    if (completed.count !== 1) return false;
     await assertFounderSeatAvailableInTx(tx, plan, userId);
 
     const subscriptionId = `sub_${userId}_${planId}_${Date.now()}`;
+    const existingSub = await tx.subscription.findUnique({
+      where: { userId },
+      include: { Plan: true },
+    });
+    if (
+      existingSub?.Plan?.enableLifetimeAccess &&
+      existingSub.status === "ACTIVE"
+    ) {
+      await tx.payment.update({
+        where: { id: paymentId },
+        data: { subscriptionId: existingSub.id },
+      });
+      return false;
+    }
 
-    const [userRow, existingSub] = await Promise.all([
-      tx.user.findUnique({
-        where: { id: userId },
-        select: { nwcEnabled: true, encryptedNwc: true },
-      }),
-      tx.subscription.findUnique({
-        where: { userId },
-        select: { currentPeriodEnd: true, startDate: true },
-      }),
-    ]);
-
-    const renewalMode =
-      payment?.billingPaymentMethod === "btc_btcpay_onchain"
-        ? "manual"
-        : userRow?.nwcEnabled && userRow.encryptedNwc
-          ? "auto_renew"
-          : "manual";
+    const wallet =
+      payment?.billingPaymentMethod === "nwc_auto_renew"
+        ? await tx.user.findUnique({
+            where: { id: userId },
+            select: { nwcEnabled: true, nwcAuthorizationVersion: true },
+          })
+        : null;
+    const consent =
+      !isLifetime &&
+      payment?.fixedPrice &&
+      wallet?.nwcEnabled &&
+      (payment.renewalPeriodEnd
+        ? existingSub?.renewalMode === FIXED_AUTO_RENEW_MODE &&
+          existingSub.renewalPriceSats === satsAmount &&
+          existingSub.billingCadence === billingCadence
+        : payment.nwcAuthorizationVersion != null &&
+          wallet.nwcAuthorizationVersion === payment.nwcAuthorizationVersion);
+    const renewalMode = consent ? FIXED_AUTO_RENEW_MODE : "manual";
+    const renewalPriceSats = consent ? satsAmount : null;
+    const cancelAtPeriodEnd =
+      payment?.renewalPeriodEnd != null &&
+      (existingSub?.cancelAtPeriodEnd ?? false);
 
     const base =
       existingSub?.currentPeriodEnd && existingSub.currentPeriodEnd > now
@@ -272,9 +271,7 @@ export async function extendUserSubscriptionFromPayment(
     let nextPaymentDue: Date | null = null;
 
     if (!isLifetime) {
-      const end = new Date(base);
-      end.setMonth(end.getMonth() + accessDurationMonths);
-      currentPeriodEnd = end;
+      currentPeriodEnd = addMonths(base, accessDurationMonths);
       nextPaymentDue = currentPeriodEnd;
     }
 
@@ -286,6 +283,7 @@ export async function extendUserSubscriptionFromPayment(
         planId,
         status: "ACTIVE",
         renewalMode,
+        renewalPriceSats,
         billingCadence,
         accessDurationMonths,
         paymentMethod,
@@ -300,13 +298,14 @@ export async function extendUserSubscriptionFromPayment(
         lastPaymentDate: now,
         plan: planId,
         amountSats: BigInt(satsAmount),
-        amountUsd: coerceUsdAmount(payment?.amountUsd) ?? Number(plan.price),
-        cancelAtPeriodEnd: false,
+        amountUsd: payment?.amountUsd ?? null,
+        cancelAtPeriodEnd,
       },
       update: {
         planId,
         status: "ACTIVE",
         renewalMode,
+        renewalPriceSats,
         billingCadence,
         accessDurationMonths,
         paymentMethod,
@@ -320,8 +319,8 @@ export async function extendUserSubscriptionFromPayment(
         lastPaymentDate: now,
         plan: planId,
         amountSats: BigInt(satsAmount),
-        amountUsd: coerceUsdAmount(payment?.amountUsd) ?? Number(plan.price),
-        cancelAtPeriodEnd: false,
+        amountUsd: payment?.amountUsd ?? null,
+        cancelAtPeriodEnd,
       },
       select: { id: true },
     });
@@ -337,7 +336,8 @@ export async function extendUserSubscriptionFromPayment(
       where: { id: userId },
       data: { isEnabled: true },
     });
+    return true;
   });
 
-  await afterSubscriptionUpdated(userId);
+  if (updated) await afterSubscriptionUpdated(userId);
 }

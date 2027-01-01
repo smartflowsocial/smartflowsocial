@@ -37,9 +37,9 @@ export function nwcChargeFailureNotice(kind: NwcChargeFailureKind): string {
     case "connection_dead":
       return "We could not reach your wallet connection. Reconnect NWC in billing settings.";
     case "invoice_failed":
-      return "We could not create the renewal invoice. We will retry automatically.";
+      return "We could not create a renewal invoice. Review the current terms in billing settings.";
     case "unconfirmed":
-      return "Your wallet did not confirm the payment. We will retry automatically.";
+      return "Payment confirmation is pending. Check the existing invoice before making another payment.";
     default: {
       const _exhaustive: never = kind;
       return _exhaustive;

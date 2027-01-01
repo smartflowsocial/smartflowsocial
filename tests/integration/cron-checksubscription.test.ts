@@ -40,6 +40,8 @@ vi.mock(
       .mockResolvedValue(undefined),
     updateSubscriptionDunningState: vi.fn().mockResolvedValue(undefined),
     updateSubscriptionToCanceled: vi.fn().mockResolvedValue(undefined),
+    listSubscriptionPaymentsForReconciliation: vi.fn(async () => []),
+    markSubscriptionPaymentReconciled: vi.fn(),
     claimSubscriptionRenewalAttempt: vi.fn().mockResolvedValue(true),
   })
 );
@@ -47,6 +49,7 @@ vi.mock(
 vi.mock(
   "~/features/payments/services/subscription-renewal-charge.server",
   () => ({
+    reconcileRenewalPayment: vi.fn(async () => false),
     chargeAutoRenewSubscription: vi.fn(async () => {
       if (!process.env["OWNER_NWC"]) {
         throw new Error("Owner NWC credentials not configured");
@@ -91,7 +94,7 @@ vi.mock("~/features/payments/data/payment.queries.server", () => ({
     currentPeriodEnd: new Date(Date.now() - 60 * 60 * 1000),
     gracePeriodEndsAt: null,
     paymentMethod: "nwc_auto_renew",
-    renewalMode: "auto_renew",
+    renewalMode: "fixed_auto_renew",
     cancelAtPeriodEnd: false,
     Plan: { enableLifetimeAccess: false, name: "Test", id: "plan-123" },
   }),
@@ -123,10 +126,6 @@ vi.mock("@getalby/sdk/lnclient", () => ({
   }),
   USD: vi.fn((amount: unknown) => ({ amount: amount as number })),
   SATS: vi.fn((amount: number) => ({ satoshi: amount })),
-}));
-
-vi.mock("~/features/payments/btc.rate", () => ({
-  getBitcoinRate: vi.fn(),
 }));
 
 vi.mock("~/infra/blastr/entitlement-sync.server", () => ({
@@ -375,7 +374,7 @@ describe("Cron Subscription Checker", () => {
           encryptedNwc: "encrypted-nwc-string",
           Subscription: {
             id: "sub-123",
-            planId: TEST_PLAN_ID,
+            planId: "free",
             plan: TEST_PLAN_ID,
             currentPeriodEnd: expiredDate,
             Plan: {
@@ -433,7 +432,7 @@ describe("Cron Subscription Checker", () => {
       );
       expect(updateUserSubscription).toHaveBeenCalledWith(
         TEST_USER_ID,
-        TEST_PLAN_ID,
+        "free",
         expect.stringContaining("free_renewal_")
       );
       expect(chargeAutoRenewSubscription).not.toHaveBeenCalled();
@@ -453,7 +452,7 @@ describe("Cron Subscription Checker", () => {
             plan: TEST_PLAN_ID,
             currentPeriodEnd: expiredDate,
             paymentMethod: "nwc_auto_renew",
-            renewalMode: "auto_renew",
+            renewalMode: "fixed_auto_renew",
             Plan: {
               id: TEST_PLAN_ID,
               name: "Basic Plan",
@@ -559,7 +558,7 @@ describe("Cron Subscription Checker", () => {
             currentPeriodEnd: new Date(Date.now() - 24 * 60 * 60 * 1000),
             nextRenewalAttemptAt: new Date(Date.now() + 60 * 60 * 1000),
             paymentMethod: "nwc_auto_renew",
-            renewalMode: "auto_renew",
+            renewalMode: "fixed_auto_renew",
             Plan: {
               id: TEST_PLAN_ID,
               name: "Basic Plan",
@@ -600,7 +599,7 @@ describe("Cron Subscription Checker", () => {
             plan: TEST_PLAN_ID,
             currentPeriodEnd: expiredDate,
             paymentMethod: "nwc_auto_renew",
-            renewalMode: "auto_renew",
+            renewalMode: "fixed_auto_renew",
             Plan: {
               id: TEST_PLAN_ID,
               name: "Basic Plan",
@@ -667,7 +666,7 @@ describe("Cron Subscription Checker", () => {
             plan: TEST_PLAN_ID,
             currentPeriodEnd: expiredDate,
             paymentMethod: "nwc_auto_renew",
-            renewalMode: "auto_renew",
+            renewalMode: "fixed_auto_renew",
             Plan: {
               id: TEST_PLAN_ID,
               name: "Basic Plan",
@@ -723,7 +722,7 @@ describe("Cron Subscription Checker", () => {
             plan: TEST_PLAN_ID,
             currentPeriodEnd: expiredDate,
             paymentMethod: "nwc_auto_renew",
-            renewalMode: "auto_renew",
+            renewalMode: "fixed_auto_renew",
             Plan: {
               id: TEST_PLAN_ID,
               name: "Basic Plan",

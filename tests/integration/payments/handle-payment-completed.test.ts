@@ -31,6 +31,7 @@ const { mockPrisma } = vi.hoisted(() => {
       create: vi.fn(),
       findUnique: vi.fn(),
       findMany: vi.fn(),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
       update: vi.fn(),
     },
     subscription: {
@@ -117,16 +118,16 @@ describe("handlePaymentCompleted", () => {
       TEST_PLAN_ID
     );
 
-    // Verify payment was updated
-    expect(
-      mockPrisma.payment.update as ReturnType<typeof vi.fn>
-    ).toHaveBeenCalledWith({
-      where: { id: TEST_PAYMENT_ID },
-      data: {
-        status: "COMPLETED",
-        // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment -- Jest expect matchers have complex types
-        paidAt: expect.any(Date),
+    expect(mockPrisma.payment.updateMany).toHaveBeenCalledWith({
+      where: {
+        id: TEST_PAYMENT_ID,
+        userId: TEST_USER_ID,
+        status: { in: ["PENDING", "EXPIRED"] },
       },
+      data: expect.objectContaining({
+        status: "COMPLETED",
+        paidAt: expect.any(Date) as unknown,
+      }) as unknown,
     });
 
     // Verify updateUserSubscription was called by checking the database calls it makes
@@ -139,7 +140,7 @@ describe("handlePaymentCompleted", () => {
       mockPrisma.payment.findUnique as ReturnType<typeof vi.fn>
     ).toHaveBeenCalledWith({
       where: { id: TEST_PAYMENT_ID },
-      select: { amount: true },
+      select: { amount: true, status: true },
     });
     expect(mockPrisma.subscription.upsert).toHaveBeenCalled();
     expect(
@@ -152,9 +153,9 @@ describe("handlePaymentCompleted", () => {
 
   it("should handle errors during payment completion", async () => {
     const error = new Error("Database error");
-    (mockPrisma.payment.update as ReturnType<typeof vi.fn>).mockRejectedValue(
-      error
-    );
+    (
+      mockPrisma.payment.updateMany as ReturnType<typeof vi.fn>
+    ).mockRejectedValue(error);
 
     await expect(
       handlePaymentCompleted(TEST_PAYMENT_ID, TEST_USER_ID, TEST_PLAN_ID)

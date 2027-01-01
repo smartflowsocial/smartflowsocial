@@ -17,31 +17,23 @@ import {
   handlePaymentTimeout,
 } from "./payment.handlers.server";
 
-interface ManualVerifyPaymentRow {
-  status: string;
-  userId: string;
-  purpose: string;
-  billingPaymentMethod: string | null;
-  btcpayInvoiceId: string | null;
-  expiresAt: Date | null;
-  createdAt: Date;
-  paymentHash: string;
-  Subscription: { planId: string | null } | null;
-}
-
 function isBtcpayInvoiceTerminalFailure(status: string): boolean {
   const s = status.trim().toLowerCase();
   return s === "expired" || s === "invalid";
 }
 
 function resolvePlanIdForManualVerify(
-  payment: Pick<ManualVerifyPaymentRow, "purpose" | "Subscription">,
+  payment: {
+    purpose: string;
+    fixedPrice: boolean;
+    Subscription: { planId: string | null } | null;
+  },
   paymentId: string
 ): string | null {
   if (payment.purpose === "GIVEAWAY_FINALIZATION") {
     return "__giveaway_finalization__";
   }
-  if (payment.Subscription?.planId) {
+  if (!payment.fixedPrice && payment.Subscription?.planId) {
     return payment.Subscription.planId;
   }
   const parts = paymentId.split("_");
@@ -57,6 +49,7 @@ async function verifyBtcpayPaymentManually(params: {
   planId: string;
   btcpayInvoiceId: string;
   expiresAt: Date | null;
+  fixedAmountSats?: number;
 }): Promise<{
   success: boolean;
   paid: boolean;
@@ -67,7 +60,11 @@ async function verifyBtcpayPaymentManually(params: {
     params.expiresAt != null
       ? new Date(params.expiresAt.getTime() + 48 * 60 * 60 * 1000)
       : null;
-  if (graceEnd != null && graceEnd < new Date()) {
+  if (
+    params.fixedAmountSats == null &&
+    graceEnd != null &&
+    graceEnd < new Date()
+  ) {
     return {
       success: false,
       paid: false,
@@ -77,10 +74,25 @@ async function verifyBtcpayPaymentManually(params: {
   }
 
   try {
-    const snap = await btcpayGetInvoiceSnapshot(params.btcpayInvoiceId);
+    const snap = await btcpayGetInvoiceSnapshot(
+      params.btcpayInvoiceId,
+      params.fixedAmountSats != null
+        ? {
+            paymentId: params.paymentId,
+            userId: params.userId,
+            planId: params.planId,
+            amountSats: params.fixedAmountSats,
+          }
+        : undefined
+    );
     const { invoiceStatus: status } = snap;
 
-    if (isBtcpayInvoiceTerminalFailure(status)) {
+    if (
+      isBtcpayInvoiceTerminalFailure(status) &&
+      !snap.hasOnChainPaymentStarted &&
+      (params.fixedAmountSats == null ||
+        (snap.monitoringEndsAt != null && snap.monitoringEndsAt <= Date.now()))
+    ) {
       await handlePaymentTimeout(params.paymentId);
       return {
         success: true,
@@ -93,11 +105,18 @@ async function verifyBtcpayPaymentManually(params: {
       snap.maxOnChainConfirmations >= BTCPAY_MIN_ONCHAIN_CONFIRMS_FOR_ACCESS;
 
     if (snap.hasOnChainPaymentStarted && confOk) {
-      await handlePaymentCompleted(
+      const completed = await handlePaymentCompleted(
         params.paymentId,
         params.userId,
         params.planId
       );
+      if (!completed) {
+        return {
+          success: false,
+          paid: false,
+          message: "Settlement needs support to grant access",
+        };
+      }
       return {
         success: true,
         paid: true,
@@ -138,23 +157,13 @@ async function verifyNwcPaymentManually(params: {
   planId: string;
   paymentHash: string;
   amountSats: number;
-  createdAt: Date;
+  fixedPrice: boolean;
 }): Promise<{
   success: boolean;
   paid: boolean;
   message: string;
   outcome: "settled" | "unpaid" | "inconclusive";
 }> {
-  const thirtyMinutesAgo = new Date(Date.now() - 30 * 60 * 1000);
-  if (params.createdAt <= thirtyMinutesAgo) {
-    return {
-      success: false,
-      paid: false,
-      outcome: "inconclusive",
-      message: "Payment is too old to auto-verify. Please contact support.",
-    };
-  }
-
   const ownerNwc = env.OWNER_NWC;
   if (!ownerNwc) {
     return {
@@ -178,10 +187,25 @@ async function verifyNwcPaymentManually(params: {
         nwcClient.lookupInvoice({ payment_hash: paymentHash }),
       paymentHash: params.paymentHash,
       expectedAmountSats: params.amountSats,
+      requireExactTerms: params.fixedPrice,
       timeoutMs: nwcTimeouts().reconcileMs,
     });
 
     if (verdict.kind === "unpaid") {
+      await prisma.payment.updateMany({
+        where: {
+          id: params.paymentId,
+          purpose: "SUBSCRIPTION",
+          status: { in: ["PENDING", "EXPIRED"] },
+        },
+        data: {
+          status: "EXPIRED",
+          failedAt: new Date(),
+          failureReason: "Provider confirmed unpaid",
+          walletChargeStartedAt: null,
+          renewalPeriodEnd: null,
+        },
+      });
       return {
         success: true,
         paid: false,
@@ -205,11 +229,19 @@ async function verifyNwcPaymentManually(params: {
       };
     }
 
-    await handlePaymentCompleted(
+    const completed = await handlePaymentCompleted(
       params.paymentId,
       params.userId,
       params.planId
     );
+    if (!completed) {
+      return {
+        success: false,
+        paid: false,
+        outcome: "inconclusive",
+        message: "Settlement needs support to grant access",
+      };
+    }
 
     if (verdict.preimage) {
       await prisma.payment.updateMany({
@@ -273,6 +305,13 @@ export async function manuallyVerifyPayment(paymentId: string): Promise<{
     };
   }
 
+  if (
+    payment.status === "EXPIRED" &&
+    payment.failureReason === "Provider confirmed unpaid"
+  ) {
+    return { success: true, paid: false, message: "Invoice expired unpaid" };
+  }
+
   if (payment.status === "COMPLETED") {
     return {
       success: true,
@@ -291,7 +330,7 @@ export async function manuallyVerifyPayment(paymentId: string): Promise<{
     };
   }
 
-  if (payment.status !== "PENDING" || !payment.userId) {
+  if (!["PENDING", "EXPIRED"].includes(payment.status) || !payment.userId) {
     return {
       success: true,
       paid: false,
@@ -309,6 +348,7 @@ export async function manuallyVerifyPayment(paymentId: string): Promise<{
       planId,
       btcpayInvoiceId: payment.btcpayInvoiceId,
       expiresAt: payment.expiresAt,
+      fixedAmountSats: payment.fixedPrice ? payment.amount : undefined,
     });
   }
 
@@ -318,6 +358,6 @@ export async function manuallyVerifyPayment(paymentId: string): Promise<{
     planId,
     paymentHash: payment.paymentHash,
     amountSats: payment.amount,
-    createdAt: payment.createdAt,
+    fixedPrice: payment.fixedPrice,
   });
 }

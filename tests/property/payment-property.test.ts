@@ -6,133 +6,20 @@
  */
 
 import * as fc from "fast-check";
-import { describe, it, vi, beforeEach } from "vitest";
-// Mock dependencies
-vi.mock("~/features/payments/btc.rate", () => ({
-  getBitcoinRate: vi.fn(),
-}));
+import { describe, expect, it } from "vitest";
 
-import { getBitcoinRate } from "~/features/payments/btc.rate";
+import { satsToBtc } from "~/features/payments/btcpay.server";
 
 describe("Property-Based Tests: Payment Processing", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
-
-  describe("Currency Conversion Properties", () => {
-    it("should maintain monotonicity: larger USD amounts always convert to larger sat amounts", async () => {
-      (getBitcoinRate as ReturnType<typeof vi.fn>).mockResolvedValue(2500); // $25k per BTC
-
-      await fc.assert(
-        fc.property(
-          fc.float({ min: Math.fround(0.01), max: Math.fround(10000) }), // USD amounts
-          fc.float({ min: Math.fround(0.01), max: Math.fround(10000) }),
-          (usd1: number, usd2: number) => {
-            if (usd1 < usd2) {
-              const sats1 = Math.round((usd1 / 2500) * 100000000);
-              const sats2 = Math.round((usd2 / 2500) * 100000000);
-              return sats1 <= sats2;
-            }
-            return true;
-          }
-        ),
-        { numRuns: 100 }
-      );
-    });
-
-    it("should maintain idempotency: converting USD->sats->USD should round-trip (within rounding error)", async () => {
-      (getBitcoinRate as ReturnType<typeof vi.fn>).mockResolvedValue(2500);
-
-      await fc.assert(
-        fc.property(
-          fc
-            .float({ min: Math.fround(0.01), max: Math.fround(10000) })
-            .filter((amount: number) => Number.isFinite(amount) && amount > 0), // Filter out NaN, Infinity, and zero
-          (usdAmount: number) => {
-            const sats = Math.round((usdAmount / 2500) * 100000000);
-            const backToUsd = (sats / 100000000) * 2500;
-            // Allow 1% rounding error
-            const error = Math.abs(usdAmount - backToUsd) / usdAmount;
-            return Number.isFinite(error) && error < 0.01;
-          }
-        ),
-        { numRuns: 100 }
-      );
-    });
-
-    it("should handle zero amounts correctly", async () => {
-      (getBitcoinRate as ReturnType<typeof vi.fn>).mockResolvedValue(2500);
-
-      await fc.assert(
-        fc.property(fc.constant(0), (usdAmount: number) => {
-          const sats = Math.round((usdAmount / 2500) * 100000000);
-          return sats === 0;
-        })
-      );
-    });
-
-    it("should never produce negative sat amounts", async () => {
-      (getBitcoinRate as ReturnType<typeof vi.fn>).mockResolvedValue(2500);
-
-      await fc.assert(
-        fc.property(
-          fc
-            .float({ min: 0, max: Math.fround(10000) })
-            .filter((amount: number) => Number.isFinite(amount) && amount >= 0), // Filter out NaN and Infinity
-          (usdAmount: number) => {
-            const sats = Math.round((usdAmount / 2500) * 100000000);
-            return sats >= 0;
-          }
-        ),
-        { numRuns: 100 }
-      );
-    });
-  });
-
-  describe("Payment Amount Validation Properties", () => {
-    it("should always produce valid payment amounts (non-negative integers)", async () => {
-      await fc.assert(
-        fc.property(
-          fc.integer({ min: 0, max: 1000000000 }), // Sat amounts
-          (sats: number) => {
-            return Number.isInteger(sats) && sats >= 0;
-          }
-        ),
-        { numRuns: 100 }
-      );
-    });
-
-    it("should handle very small amounts correctly (minimum 1 sat)", async () => {
-      await fc.assert(
-        fc.property(
-          fc
-            .float({ min: Math.fround(0.00000001), max: Math.fround(0.01) }) // Very small USD amounts
-            .filter((amount: number) => Number.isFinite(amount) && amount > 0), // Filter out NaN, Infinity, and zero
-          (usdAmount: number) => {
-            const sats = Math.max(
-              1,
-              Math.round((usdAmount / 2500) * 100000000)
-            );
-            return sats >= 1;
-          }
-        ),
-        { numRuns: 50 }
-      );
-    });
-
-    it("should handle very large amounts without overflow", async () => {
-      await fc.assert(
-        fc.property(
-          fc.integer({ min: 0, max: Math.floor(Number.MAX_SAFE_INTEGER / 2) }),
-          (sats: number) => {
-            // Should not throw or produce invalid values
-            const isValid = Number.isFinite(sats) && sats >= 0;
-            return isValid;
-          }
-        ),
-        { numRuns: 50 }
-      );
-    });
+  it("preserves every whole sat at the BTCPay boundary", async () => {
+    await fc.assert(
+      fc.property(fc.integer({ min: 1, max: 2_100_000_000 }), (sats) => {
+        const decimal = satsToBtc(sats);
+        expect(decimal).toMatch(/^\d+\.\d{8}$/);
+        expect(BigInt(decimal.replace(".", ""))).toBe(BigInt(sats));
+      })
+    );
+    expect(satsToBtc(1_000_000)).toBe("0.01000000");
   });
 
   describe("Payment Status Transition Properties", () => {

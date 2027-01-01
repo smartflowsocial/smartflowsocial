@@ -1,354 +1,394 @@
-/**
- * Integration tests for createPlanInvoice
- *
- * Tests invoice creation for free plans, paid plans, and error scenarios
- */
-
-import { LN } from "@getalby/sdk/lnclient";
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
-  resetMockPaymentPrismaTransaction,
-  createMockPayment,
-  createMockLN,
-  setupPaymentTestEnvironment,
-  TEST_USER_ID,
-  TEST_PLAN_ID,
-  paymentScenarios,
-} from "../../utils/payment-test-helpers";
+  isSupportedHostedOffer,
+  type HostedOffer,
+} from "~/features/payments/checkout/hosted-offer";
+import catalog from "~/features/payments/checkout/hosted-prices.v1.json";
+import { manuallyVerifyPayment } from "~/features/payments/data/payment-manual-verify.server";
+import { createPlanInvoice } from "~/features/payments/data/payment-plan-invoice.server";
 
-// Mock Prisma - use vi.hoisted to allow top-level variables in mocks
-// Create mock inline to avoid circular dependency
-const { mockPrisma } = vi.hoisted(() => {
-  // Inline mock creation to avoid import issues
-  const mockPrisma = {
-    plan: {
-      findUnique: vi.fn(),
-      findMany: vi.fn(),
-    },
+const mocks = vi.hoisted(() => {
+  const request = vi.fn();
+  const validate = vi.fn();
+  const tx = {
+    $executeRaw: vi.fn(),
+    subscription: { findUnique: vi.fn(), count: vi.fn() },
     payment: {
-      create: vi.fn(),
-      findUnique: vi.fn(),
-      findMany: vi.fn(),
-      update: vi.fn(),
+      findFirst: vi.fn(),
+      count: vi.fn(),
+      create: vi.fn<(args: { data: Record<string, unknown> }) => unknown>(),
     },
-    subscription: {
-      findUnique: vi.fn(),
-      upsert: vi.fn(),
-    },
-    user: {
-      findUnique: vi.fn(),
-      update: vi.fn(),
-    },
-    $transaction: vi.fn(async (callback) => {
-      const tx = {
-        plan: mockPrisma.plan,
-        payment: mockPrisma.payment,
-        subscription: mockPrisma.subscription,
-        user: mockPrisma.user,
-      };
-      // eslint-disable-next-line @typescript-eslint/no-unsafe-call -- Test mock callback has complex types
-      return await callback(tx);
-    }),
   };
-  return { mockPrisma };
+  return {
+    tx,
+    request,
+    validate,
+    plan: vi.fn(),
+    price: vi.fn(),
+    free: vi.fn(),
+    btcpay: vi.fn(),
+    env: { OWNER_NWC: "nostr+walletconnect://disposable" },
+  };
 });
 
 vi.mock("~/lib/prisma.server", () => ({
-  prisma: mockPrisma,
+  prisma: {
+    plan: { findUnique: mocks.plan },
+    planPrice: { findFirst: mocks.price },
+    subscription: mocks.tx.subscription,
+    $transaction: (fn: (tx: typeof mocks.tx) => unknown) => fn(mocks.tx),
+  },
 }));
-
-vi.mock("~/infra/blastr/entitlement-sync.server", () => ({
-  afterSubscriptionUpdated: vi.fn().mockResolvedValue(undefined),
-}));
-
-// Mock external dependencies
-const { mockGetBitcoinRate } = vi.hoisted(() => {
-  const mockGetBitcoinRate = vi.fn();
-  return { mockGetBitcoinRate };
-});
-
-vi.mock("~/features/payments/btc.rate", () => ({
-  getBitcoinRate: mockGetBitcoinRate,
-}));
-
-// Mock LN as a constructor class
-const { MockLN } = vi.hoisted(() => {
-  class MockLN {
-    credentials: string;
-    requestPayment: ReturnType<typeof vi.fn>;
-    onPaid: ReturnType<typeof vi.fn>;
-    onTimeout: ReturnType<typeof vi.fn>;
-
-    constructor(credentials: string) {
-      this.credentials = credentials;
-      this.requestPayment = vi.fn();
-      this.onPaid = vi.fn().mockReturnValue(this);
-      this.onTimeout = vi.fn().mockReturnValue(this);
-    }
-  }
-
-  return { MockLN };
-});
-
+vi.mock("~/lib/env.server", () => ({ env: mocks.env }));
 vi.mock("@getalby/sdk/lnclient", () => ({
-  LN: vi.fn().mockImplementation(function (credentials: string) {
-    return new MockLN(credentials);
-  }),
-  USD: vi.fn((amount: unknown) => ({ amount: amount as number })),
-  SATS: vi.fn((amount: number) => ({ satoshi: amount })),
+  LN: class {
+    requestPayment = mocks.request;
+  },
+  SATS: (sats: number) => ({ sats }),
+}));
+vi.mock("~/features/referral/bolt11-invoice.server", () => ({
+  assertBolt11MatchesAuthorizedAmount: mocks.validate,
+}));
+vi.mock("~/features/payments/data/payment-free-plan.server", () => ({
+  handleFreePlanInvoice: mocks.free,
+}));
+vi.mock("~/features/payments/data/btcpay-plan-invoice.server", () => ({
+  createBtcpayPlanInvoice: mocks.btcpay,
+}));
+vi.mock("~/features/payments/data/payment-manual-verify.server", () => ({
+  manuallyVerifyPayment: vi.fn(),
 }));
 
-interface MockRequest {
-  invoice: string;
-  paymentHash: string;
-  amount: number;
-  onPaid: ReturnType<typeof vi.fn>;
-  onTimeout: ReturnType<typeof vi.fn>;
-}
+const methods = [
+  "lightning_one_time",
+  "nwc_auto_renew",
+  "btc_btcpay_onchain",
+] as const;
+const offers = Object.entries(catalog).flatMap(([planId, amounts]) =>
+  Object.entries(amounts).flatMap(([months, sats]) =>
+    methods
+      .map<HostedOffer & { sats: number }>((paymentMethod) => ({
+        planId,
+        accessDurationMonths: Number(months),
+        billingCadence: months === "12" ? "yearly" : "monthly",
+        paymentMethod,
+        sats,
+      }))
+      .filter(isSupportedHostedOffer)
+  )
+);
+const hash = "ab".repeat(32);
+const expiresAt = new Date(Date.now() + 1_800_000);
 
-describe("createPlanInvoice", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    setupPaymentTestEnvironment();
-    // Ensure mockPrisma is initialized before resetting transaction
-    resetMockPaymentPrismaTransaction(mockPrisma);
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.stubEnv("SFS_DEPLOYMENT_MODE", "hosted");
+  vi.stubEnv("HOSTED_BILLING_PAUSED", "false");
+  mocks.plan.mockResolvedValue({
+    id: "creator",
+    name: "Creator",
+    isActive: true,
+    planBillingModel: "recurring",
+    price: 99,
+  });
+  mocks.tx.subscription.findUnique.mockResolvedValue(null);
+  mocks.tx.subscription.count.mockResolvedValue(0);
+  mocks.tx.payment.count.mockResolvedValue(0);
+  mocks.tx.payment.findFirst.mockResolvedValue(null);
+  mocks.request.mockResolvedValue({
+    invoice: "test-invoice",
+    paymentHash: hash,
+    onPaid: () => ({ onTimeout: vi.fn() }),
+  });
+  mocks.validate.mockReturnValue({
+    ok: true,
+    paymentHash: hash,
+    invoice: "test-invoice",
+    expiresAtMs: +expiresAt,
+  });
+  mocks.btcpay.mockImplementation(
+    ({ amountSats, paymentId }: { amountSats: number; paymentId: string }) => ({
+      amount: amountSats,
+      invoice: "https://checkout.invalid/invoice",
+      paymentHash: "btcpay:fake",
+      paymentId,
+      expiresAt,
+      btcpayInvoiceId: "fake",
+    })
+  );
+});
 
-    // Reset LN to default implementation
-    const lnMock = LN as unknown as {
-      mockImplementation: (
-        fn: (credentials: string) => InstanceType<typeof MockLN>
-      ) => void;
+describe("fixed hosted subscription invoices", () => {
+  it.each(offers)(
+    "uses $sats sats for $planId $accessDurationMonths months $paymentMethod",
+    async (offer) => {
+      mocks.plan.mockResolvedValue({
+        id: offer.planId,
+        name: offer.planId,
+        isActive: true,
+      });
+      mocks.price.mockResolvedValue({ priceSats: offer.sats, priceUsd: 99 });
+      const invoice = await createPlanInvoice({
+        userId: "buyer",
+        planId: offer.planId,
+        billingCadence: offer.billingCadence,
+        billingPaymentMethod: offer.paymentMethod,
+        accessDurationMonths: offer.accessDurationMonths,
+        expectedAmountSats: offer.sats,
+      });
+      expect(invoice.amount).toBe(offer.sats);
+      expect(mocks.tx.payment.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          amount: offer.sats,
+          fixedPrice: true,
+          billingPaymentMethod: offer.paymentMethod,
+          expiresAt,
+        }) as unknown,
+      });
+      expect(
+        mocks.tx.payment.create.mock.calls[0]?.[0].data
+      ).not.toHaveProperty("amountUsd");
+      if (offer.paymentMethod === "btc_btcpay_onchain") {
+        expect(mocks.btcpay).toHaveBeenCalledWith(
+          expect.objectContaining({ amountSats: offer.sats })
+        );
+        expect(mocks.request).not.toHaveBeenCalled();
+      } else {
+        expect(mocks.request).toHaveBeenCalledWith(
+          { sats: offer.sats },
+          expect.anything()
+        );
+        expect(mocks.validate).toHaveBeenCalledWith({
+          invoice: "test-invoice",
+          authorizedSats: offer.sats,
+        });
+      }
+    }
+  );
+
+  it("activates Free without asking a payment provider", async () => {
+    mocks.plan.mockResolvedValue({
+      id: "free",
+      isActive: true,
+      planBillingModel: "free",
+    });
+    await createPlanInvoice({ userId: "buyer", planId: "free" });
+    expect(mocks.free).toHaveBeenCalledWith("buyer", "free", undefined);
+    expect(mocks.request).not.toHaveBeenCalled();
+  });
+
+  it("rejects inactive plans, paused paid checkout, and free activations that would replace paid access", async () => {
+    mocks.plan.mockResolvedValueOnce(null);
+    await expect(
+      createPlanInvoice({
+        userId: "buyer",
+        planId: "creator",
+        expectedAmountSats: 10000,
+      })
+    ).rejects.toThrow("plan is unavailable");
+    vi.stubEnv("HOSTED_BILLING_PAUSED", "true");
+    await expect(
+      createPlanInvoice({
+        userId: "buyer",
+        planId: "creator",
+        expectedAmountSats: 10000,
+      })
+    ).rejects.toThrow("temporarily paused");
+    mocks.plan.mockResolvedValueOnce({
+      id: "free",
+      isActive: true,
+      planBillingModel: "free",
+    });
+    mocks.tx.subscription.findUnique.mockResolvedValueOnce({
+      planId: "creator",
+      currentPeriodEnd: expiresAt,
+    });
+    await expect(
+      createPlanInvoice({ userId: "buyer", planId: "free" })
+    ).rejects.toThrow("billing settings");
+    expect(mocks.free).not.toHaveBeenCalled();
+    expect(mocks.request).not.toHaveBeenCalled();
+  });
+
+  it("blocks a manual renewal and revalidates automatic approval inside the checkout transaction", async () => {
+    mocks.price.mockResolvedValue({ priceSats: 10000 });
+    const terms = {
+      userId: "buyer",
+      planId: "creator",
+      expectedAmountSats: 10000,
+      renewal: { subscriptionId: "sub", periodEnd: expiresAt },
     };
-    lnMock.mockImplementation(function (_credentials: string) {
-      return new MockLN(_credentials);
+    await expect(createPlanInvoice(terms)).rejects.toThrow(
+      "does not renew automatically"
+    );
+    mocks.tx.subscription.findUnique.mockResolvedValueOnce({
+      id: "sub",
+      currentPeriodEnd: expiresAt,
+      renewalMode: "fixed_auto_renew",
+      renewalPriceSats: 9000,
     });
-
-    // Configure getBitcoinRate mock to return a default value if called
-    mockGetBitcoinRate.mockResolvedValue(25000);
+    await expect(
+      createPlanInvoice({ ...terms, billingPaymentMethod: "nwc_auto_renew" })
+    ).rejects.toThrow("authorization changed");
+    expect(mocks.request).not.toHaveBeenCalled();
   });
 
-  it("should create invoice for free plan", async () => {
-    paymentScenarios.freePlanInvoice(mockPrisma);
-
-    const { createPlanInvoice } = await import("~/features/payments/data");
-
-    const result = await createPlanInvoice({
-      planId: TEST_PLAN_ID,
-      userId: TEST_USER_ID,
-      description: "Free plan subscription",
-    });
-
-    expect(
-      mockPrisma.plan.findUnique as ReturnType<typeof vi.fn>
-    ).toHaveBeenCalledWith({
-      where: { id: TEST_PLAN_ID },
-    });
-    const createMock = mockPrisma.payment.create as ReturnType<typeof vi.fn>;
-    expect(createMock).toHaveBeenCalledWith({
-      // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment -- Jest expect matchers have complex types
-      data: expect.objectContaining({
-        userId: TEST_USER_ID,
-        amount: 0,
-        invoice: "free_plan",
-        status: "COMPLETED",
-      }),
-    });
-    expect(result.invoice).toBe("free_plan");
-    expect(result.amount).toBe(0);
-  });
-
-  it("should throw error for non-existent plan", async () => {
-    paymentScenarios.nonExistentPlan(mockPrisma);
-
-    const { createPlanInvoice } = await import("~/features/payments/data");
-
+  it("rejects a provider invoice hash that another payment already uses", async () => {
+    mocks.price.mockResolvedValue({ priceSats: 10000 });
+    mocks.tx.payment.findFirst
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ id: "other" });
     await expect(
       createPlanInvoice({
-        planId: "invalid-plan",
-        userId: TEST_USER_ID,
+        userId: "buyer",
+        planId: "creator",
+        expectedAmountSats: 10000,
       })
-    ).rejects.toThrow("Plan with ID invalid-plan not found");
+    ).rejects.toThrow("already in use");
+    expect(mocks.tx.payment.create).not.toHaveBeenCalled();
   });
 
-  it("should throw error for inactive plan", async () => {
-    paymentScenarios.inactivePlan(mockPrisma);
-
-    const { createPlanInvoice } = await import("~/features/payments/data");
-
-    await expect(
-      createPlanInvoice({
-        planId: TEST_PLAN_ID,
-        userId: TEST_USER_ID,
-      })
-    ).rejects.toThrow("is not currently available");
-  });
-
-  it("should throw error if OWNER_NWC not configured", async () => {
-    paymentScenarios.paidPlanInvoice(mockPrisma, 10);
-    delete process.env["OWNER_NWC"];
-
-    const { createPlanInvoice } = await import("~/features/payments/data");
-
-    await expect(
-      createPlanInvoice({
-        planId: TEST_PLAN_ID,
-        userId: TEST_USER_ID,
-      })
-    ).rejects.toThrow(
-      /Owner NWC credentials not configured|Failed to create payment invoice/
+  it("runs verification on the paid notification without granting access from the callback alone", async () => {
+    mocks.price.mockResolvedValue({ priceSats: 10000 });
+    const onPaid =
+      vi.fn<
+        (callback: () => void) => { onTimeout: ReturnType<typeof vi.fn> }
+      >();
+    onPaid.mockReturnValue({ onTimeout: vi.fn() });
+    mocks.request.mockResolvedValueOnce({
+      invoice: "test-invoice",
+      paymentHash: hash,
+      onPaid,
+    });
+    const created = await createPlanInvoice({
+      userId: "buyer",
+      planId: "creator",
+      expectedAmountSats: 10000,
+    });
+    expect(manuallyVerifyPayment).not.toHaveBeenCalled();
+    const paid = onPaid.mock.calls[0]?.[0];
+    expect(paid).toBeTypeOf("function");
+    paid?.();
+    expect(manuallyVerifyPayment).toHaveBeenCalledExactlyOnceWith(
+      created.paymentId
     );
   });
 
-  it("should create invoice for paid plan", async () => {
-    const mockInvoice = "lnbc100u1p3example";
-    const mockPaymentHash = "payment-hash-123";
-    const mockAmountSats = 25000; // ~$10 at $40k/BTC
-
-    // Create and configure mock instance
-    // The request object needs to have invoice and paymentHash at the top level
-    // for extractInvoiceFromRequest and extractPaymentHashFromRequest to work
-    const mockRequest: MockRequest = {
-      invoice: mockInvoice,
-      paymentHash: mockPaymentHash,
-      amount: mockAmountSats,
-      onPaid: vi.fn().mockReturnValue({
-        onTimeout: vi.fn().mockReturnValue({}),
-      }),
-      onTimeout: vi.fn().mockReturnValue({}),
-    };
-    const mockLNInstance = createMockLN({
-      requestPayment: vi.fn().mockResolvedValue(mockRequest),
-    }) as unknown as { requestPayment: ReturnType<typeof vi.fn> };
-
-    // Override the constructor to return our configured instance
-    const lnMock = LN as unknown as {
-      mockImplementation: (
-        fn: (credentials: string) => InstanceType<typeof LN>
-      ) => void;
-    };
-    lnMock.mockImplementation(function (
-      _credentials: string
-    ): InstanceType<typeof LN> {
-      return mockLNInstance;
-    });
-
-    paymentScenarios.paidPlanInvoice(mockPrisma, 10);
-    const createMock = mockPrisma.payment.create as ReturnType<typeof vi.fn>;
-    createMock.mockResolvedValue(
-      createMockPayment({
-        amount: mockAmountSats,
-        invoice: mockInvoice,
-        paymentHash: mockPaymentHash,
-        status: "PENDING",
-      })
-    );
-
-    const { createPlanInvoice } = await import("~/features/payments/data");
-
-    // Mock updateUserSubscription for free plan path
-    const paymentModule = await import("~/features/payments/data");
-    vi.spyOn(paymentModule, "updateUserSubscription").mockResolvedValue();
-
-    const result = await createPlanInvoice({
-      planId: TEST_PLAN_ID,
-      userId: TEST_USER_ID,
-      description: "Creator plan subscription",
-    });
-
-    expect(mockLNInstance.requestPayment).toHaveBeenCalledWith(
-      { satoshi: 25000 },
-      expect.objectContaining({
-        description: "Creator plan subscription",
-        expiry: 1800,
-      })
-    );
-    const createMockPaymentFn = mockPrisma.payment.create as ReturnType<
-      typeof vi.fn
-    >;
-    expect(createMockPaymentFn).toHaveBeenCalledWith({
-      // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment -- Jest expect matchers have complex types
-      data: expect.objectContaining({
-        userId: TEST_USER_ID,
-        amount: mockAmountSats,
-        amountUsd: 10,
-        invoice: mockInvoice,
-        paymentHash: mockPaymentHash,
-        status: "PENDING",
-        description: "Creator plan subscription",
-      }),
-    });
-    expect(result.invoice).toBe(mockInvoice);
-    expect(result.invoice).toMatch(/^lnbc/); // Lightning invoice format
-    expect(result.amount).toBe(mockAmountSats);
-    expect(result.amount).toBeGreaterThan(0);
-    expect(result.amountUsd).toBe(10);
-    expect(result.paymentId).toBeDefined();
-    expect(typeof result.paymentId).toBe("string");
-    expect(result.paymentId.length).toBeGreaterThan(0);
-  });
-
-  it("should handle Lightning invoice creation errors", async () => {
-    const mockLNInstance = createMockLN({
-      requestPayment: vi.fn().mockRejectedValue(new Error("Network error")),
-    }) as unknown as { requestPayment: ReturnType<typeof vi.fn> };
-
-    const lnMock = LN as unknown as {
-      mockImplementation: (
-        fn: (credentials: string) => InstanceType<typeof LN>
-      ) => void;
-    };
-    lnMock.mockImplementation(function (
-      _credentials: string
-    ): InstanceType<typeof LN> {
-      return mockLNInstance;
-    });
-
-    paymentScenarios.paidPlanInvoice(mockPrisma, 10);
-
-    const { createPlanInvoice } = await import("~/features/payments/data");
-
+  it.each([
+    { planId: "teams" },
+    { planId: "founder", billingPaymentMethod: "nwc_auto_renew" },
+    { accessDurationMonths: 3, billingPaymentMethod: "nwc_auto_renew" },
+    { billingPaymentMethod: "btc_btcpay_onchain" },
+    { billingCadence: "yearly", accessDurationMonths: 6 },
+  ] as const)("rejects an unsupported offer %s", async (offer) => {
     await expect(
       createPlanInvoice({
-        planId: TEST_PLAN_ID,
-        userId: TEST_USER_ID,
+        userId: "buyer",
+        planId: "creator",
+        expectedAmountSats: 10000,
+        ...offer,
       })
-    ).rejects.toThrow("Payments are temporarily unavailable");
+    ).rejects.toThrow("unavailable");
+    expect(mocks.price).not.toHaveBeenCalled();
+    expect(mocks.request).not.toHaveBeenCalled();
   });
 
-  it("should handle missing invoice or paymentHash in response", async () => {
-    const mockRequest: Partial<MockRequest> = {
-      // Missing invoice and paymentHash
-      amount: 25000,
-      onPaid: vi.fn().mockReturnValue({}),
-      onTimeout: vi.fn().mockReturnValue({}),
+  it("requires a fresh review when price is changed, and rejects absent prices", async () => {
+    mocks.price
+      .mockResolvedValueOnce({ priceSats: 10000 })
+      .mockResolvedValueOnce(null);
+    const selection = {
+      userId: "buyer",
+      planId: "creator",
+      expectedAmountSats: 8000,
     };
-    const mockLNInstance = createMockLN({
-      requestPayment: vi.fn().mockResolvedValue(mockRequest),
-    }) as unknown as { requestPayment: ReturnType<typeof vi.fn> };
+    await expect(createPlanInvoice(selection)).rejects.toThrow("price changed");
+    await expect(createPlanInvoice(selection)).rejects.toThrow("unavailable");
+    expect(mocks.request).not.toHaveBeenCalled();
+  });
 
-    const lnMock = LN as unknown as {
-      mockImplementation: (
-        fn: (credentials: string) => InstanceType<typeof LN>
-      ) => void;
+  it("rejects provider amount or identity mismatches", async () => {
+    mocks.price.mockResolvedValue({ priceSats: 10000 });
+    mocks.validate.mockReturnValueOnce({ ok: false });
+    const terms = {
+      userId: "buyer",
+      planId: "creator",
+      expectedAmountSats: 10000,
     };
-    lnMock.mockImplementation(function (
-      _credentials: string
-    ): InstanceType<typeof LN> {
-      return mockLNInstance;
-    });
+    await expect(createPlanInvoice(terms)).rejects.toThrow("Failed to create");
+    mocks.validate.mockReturnValue({ ok: true, paymentHash: "ca".repeat(32) });
+    await expect(createPlanInvoice(terms)).rejects.toThrow("Failed to create");
+    expect(mocks.tx.payment.create).not.toHaveBeenCalled();
+  });
 
-    paymentScenarios.paidPlanInvoice(mockPrisma, 10);
+  it("does not return an invoice if the provider or payment write fails", async () => {
+    mocks.price.mockResolvedValue({ priceSats: 10000 });
+    mocks.request.mockRejectedValueOnce(new Error("network error"));
+    mocks.tx.payment.create.mockRejectedValueOnce(new Error("write failed"));
+    const terms = {
+      userId: "buyer",
+      planId: "creator",
+      expectedAmountSats: 10000,
+    };
+    await expect(createPlanInvoice(terms)).rejects.toThrow(
+      "temporarily unavailable"
+    );
+    await expect(createPlanInvoice(terms)).rejects.toThrow("write failed");
+  });
 
-    const { createPlanInvoice } = await import("~/features/payments/data");
-
+  it("blocks duplicates while an invoice is unresolved", async () => {
+    mocks.price.mockResolvedValue({ priceSats: 10000 });
+    mocks.tx.payment.findFirst.mockResolvedValue({ id: "earlier" });
     await expect(
       createPlanInvoice({
-        planId: TEST_PLAN_ID,
-        userId: TEST_USER_ID,
+        userId: "buyer",
+        planId: "creator",
+        expectedAmountSats: 10000,
       })
-    ).rejects.toThrow(
-      "Failed to create payment invoice. Please try again later."
+    ).rejects.toThrow("earlier checkout");
+    expect(mocks.request).not.toHaveBeenCalled();
+  });
+
+  it("counts reserved Founder seats and blocks a second lifetime purchase", async () => {
+    mocks.plan.mockResolvedValue({
+      id: "founder",
+      isActive: true,
+      founderSeatCap: 21,
+    });
+    mocks.price.mockResolvedValue({ priceSats: 1000000 });
+    mocks.tx.subscription.count.mockResolvedValue(20);
+    mocks.tx.payment.count.mockResolvedValue(1);
+    const terms = {
+      userId: "buyer",
+      planId: "founder",
+      billingCadence: "yearly",
+      expectedAmountSats: 1000000,
+    } as const;
+    await expect(createPlanInvoice(terms)).rejects.toThrow(
+      "claimed or reserved"
     );
+    mocks.tx.subscription.findUnique.mockResolvedValue({
+      status: "ACTIVE",
+      Plan: { enableLifetimeAccess: true },
+    });
+    await expect(createPlanInvoice(terms)).rejects.toThrow(
+      "already has lifetime"
+    );
+    expect(mocks.request).not.toHaveBeenCalled();
+  });
+
+  it("does not require or contact billing providers when self-hosted", async () => {
+    vi.stubEnv("SFS_DEPLOYMENT_MODE", "self_hosted");
+    await expect(
+      createPlanInvoice({
+        userId: "buyer",
+        planId: "pro",
+        expectedAmountSats: 25000,
+      })
+    ).rejects.toThrow("Hosted checkout is unavailable");
+    expect(mocks.plan).not.toHaveBeenCalled();
+    expect(mocks.btcpay).not.toHaveBeenCalled();
+    expect(mocks.request).not.toHaveBeenCalled();
   });
 });

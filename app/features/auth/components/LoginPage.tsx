@@ -1,7 +1,10 @@
 import { useSyncExternalStore } from "react";
+import { useSearchParams } from "react-router";
 
 import Footer from "~/components/layout/FrontendFooter";
 import Header from "~/components/layout/FrontendHeader";
+import { parsePlanSelection } from "~/features/payments/checkout/plan-selection";
+import { useDeployment } from "~/features/payments/types";
 
 import { LoginAuthCard } from "./LoginAuthCard";
 import { LoginAuthShellProvider } from "./LoginAuthShellContext";
@@ -21,6 +24,22 @@ export default function LoginPage() {
   // NostrLoginPanel pulls .client hooks; render only on client (avoid SSR 500).
   // useSyncExternalStore flips as soon as React hydrates - no useEffect delay (important on slow mobile).
   const isClient = useIsClient();
+  const deployment = useDeployment();
+  const [query] = useSearchParams();
+  const selection =
+    deployment.mode === "hosted" ? parsePlanSelection(query) : null;
+  const planName = selection
+    ? selection.planId.charAt(0).toUpperCase() + selection.planId.slice(1)
+    : null;
+  const term =
+    selection &&
+    {
+      monthly: "monthly",
+      yearly: "yearly",
+      "3-months": "3 months prepaid",
+      "6-months": "6 months prepaid",
+      once: "lifetime",
+    }[selection.cadence];
 
   return (
     <div
@@ -43,6 +62,11 @@ export default function LoginPage() {
           <LoginAuthShellProvider>
             <LoginAuthCard>
               <LoginWelcomeHeader />
+              {selection ? (
+                <p className="text-text-secondary mb-4 text-sm">
+                  Sign in to review {planName} · {term}
+                </p>
+              ) : null}
 
               <div className="space-y-6">
                 {isClient ? (

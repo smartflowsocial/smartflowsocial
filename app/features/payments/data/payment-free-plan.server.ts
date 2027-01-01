@@ -70,7 +70,6 @@ export async function handleFreePlanInvoice(
       id: paymentId,
       userId,
       amount: 0,
-      amountUsd: 0,
       invoice: "free_plan",
       paymentHash: "free_plan",
       status: "COMPLETED",
@@ -85,7 +84,6 @@ export async function handleFreePlanInvoice(
     invoice: "free_plan",
     paymentHash: "free_plan",
     amount: 0,
-    amountUsd: 0,
     expiresAt: new Date(Date.now() + 30 * 60 * 1000),
     paymentId,
   };
@@ -105,7 +103,7 @@ export async function ensureUserHasFreePlan(userId: string): Promise<void> {
     getOwnUserSubscription(userId),
     prisma.plan.findUnique({
       where: { id: FREE_PLAN_ID },
-      select: { id: true, price: true },
+      select: { id: true },
     }),
   ]);
 
@@ -154,7 +152,6 @@ export async function ensureUserHasFreePlan(userId: string): Promise<void> {
         lastPaymentDate: now,
         plan: FREE_PLAN_ID,
         amountSats: BigInt(0),
-        amountUsd: freePlan.price,
       },
     });
     await tx.user.update({

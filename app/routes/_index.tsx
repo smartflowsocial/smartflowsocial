@@ -4,6 +4,11 @@ import type { LoaderFunctionArgs, MetaFunction } from "react-router";
 import { LoginPage } from "~/features/auth";
 import { getUser } from "~/features/auth/auth.server";
 import {
+  parsePlanSelection,
+  planReviewPath,
+} from "~/features/payments/checkout/plan-selection";
+import { currentDeployment } from "~/features/payments/entitlements/deployment-mode.server";
+import {
   referralContextCookie,
   serializeReferralContext,
 } from "~/features/referral/referral-context.server";
@@ -22,7 +27,11 @@ export const loader = async ({ request, url }: LoaderFunctionArgs) => {
   try {
     const user = await getUser(request);
     if (user) {
-      return redirect("/dashboard", {
+      const selection =
+        currentDeployment().mode === "self-hosted"
+          ? null
+          : parsePlanSelection(url.searchParams);
+      return redirect(selection ? planReviewPath(selection) : "/dashboard", {
         headers: { "Cache-Control": CACHE_CONTROL },
       });
     }

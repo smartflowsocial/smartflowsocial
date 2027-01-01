@@ -45,6 +45,10 @@ describe("BTCPay webhook settlement", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     prismaMock.payment.updateMany.mockResolvedValue({ count: 1 });
+    prismaMock.payment.findFirst.mockResolvedValue({
+      id: "creator_payment",
+      userId: "user-1",
+    });
   });
 
   it("ignores payloads without an invoice id", async () => {
@@ -61,7 +65,10 @@ describe("BTCPay webhook settlement", () => {
       type: "InvoiceSettled",
       data: { id: "inv-nested" },
     });
-    expect(btcpay.btcpayGetInvoiceSnapshot).toHaveBeenCalledWith("inv-nested");
+    expect(btcpay.btcpayGetInvoiceSnapshot).toHaveBeenCalledWith(
+      "inv-nested",
+      undefined
+    );
   });
 
   it("returns before settlement when the snapshot is unconfirmed or missing", async () => {
@@ -79,7 +86,7 @@ describe("BTCPay webhook settlement", () => {
       hasOnChainPaymentStarted: false,
     });
     await settleSubscriptionFromBtcpayInvoiceId("inv-1");
-    expect(prismaMock.payment.findFirst).not.toHaveBeenCalled();
+    expect(payments.handlePaymentCompleted).not.toHaveBeenCalled();
     expect(logger.logError).toHaveBeenCalledTimes(2);
   });
 

@@ -11,6 +11,10 @@ import {
   handlePlansAction,
   loadPlansData,
 } from "~/features/payments";
+import {
+  parsePlanSelection,
+  planReviewPath,
+} from "~/features/payments/checkout/plan-selection";
 import { currentDeployment } from "~/features/payments/entitlements/deployment-mode.server";
 import { withCSRFProtection } from "~/lib/csrf.server";
 import {
@@ -85,7 +89,44 @@ export const loader = async ({ request }: { request: Request }) => {
   if (currentDeployment().mode === "self-hosted") {
     return redirect("/");
   }
-  return await loadPlansData(request);
+  const pricing = await loadPlansData(request);
+  const requested = parsePlanSelection(new URL(request.url).searchParams);
+  const selectedPlan = pricing.mainGridPlans.find(
+    (plan) => plan.id === requested?.planId
+  );
+  const available =
+    requested?.planId === "founder"
+      ? pricing.founderOffering?.canPurchase
+      : selectedPlan?.purchasable &&
+        (() => {
+          switch (requested?.cadence) {
+            case "monthly":
+              return selectedPlan.monthlyPriceSats != null;
+            case "yearly":
+              return selectedPlan.yearlyPriceSats != null;
+            case "3-months":
+              return (
+                selectedPlan.checkoutPricing.lightningOneTimeMonthlySats[3] !=
+                null
+              );
+            case "6-months":
+              return (
+                selectedPlan.checkoutPricing.lightningOneTimeMonthlySats[6] !=
+                null
+              );
+            default:
+              return false;
+          }
+        })();
+  const selection =
+    available &&
+    pricing.subscriptionCheckoutV2Enabled &&
+    !pricing.linkedChildAccount
+      ? requested
+      : null;
+  if (selection && !pricing.user)
+    return redirect(planReviewPath(selection, "/"));
+  return { ...pricing, selection };
 };
 
 export function ErrorBoundary() {

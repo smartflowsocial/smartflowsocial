@@ -15,19 +15,18 @@ import type { PricingPagePlan } from "~/features/payments/types/plan-loader.type
 const creatorPlan: PricingPagePlan = {
   id: "creator",
   name: "Creator",
-  monthlyPriceUsd: 20,
-  yearlyPriceUsd: 200,
+  monthlyPriceSats: 20,
+  yearlyPriceSats: 200,
   yearlySavingsNote: null,
   checkoutPricing: {
-    nwcAutoRenewMonthlyUsd: 20,
-    nwcAutoRenewYearlyUsd: 200,
-    lightningOneTimeMonthlyUsd: { 1: 20, 3: 60, 6: 120 },
-    lightningOneTimeYearlyUsd: 200,
-    btcOnchainYearlyUsd: null,
+    nwcAutoRenewMonthlySats: 20,
+    nwcAutoRenewYearlySats: 200,
+    lightningOneTimeMonthlySats: { 1: 20, 3: 60, 6: 120 },
+    lightningOneTimeYearlySats: 200,
+    btcOnchainYearlySats: null,
   },
   description: "Best solo plan",
   features: {},
-  isPopular: true,
   planBillingModel: "recurring",
   purchasable: true,
   isComingSoon: false,
@@ -87,8 +86,8 @@ describe("PricingCard current-plan CTA", () => {
             name: "Free",
             planBillingModel: "free",
             purchasable: false,
-            monthlyPriceUsd: 0,
-            yearlyPriceUsd: 0,
+            monthlyPriceSats: 0,
+            yearlyPriceSats: 0,
           }}
           isCurrentPlan
           isCurrentPlanExpired

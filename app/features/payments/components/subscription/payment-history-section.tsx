@@ -123,11 +123,14 @@ export function PaymentHistorySection({
                 </div>
                 <div className="text-left sm:text-right">
                   <p className="text-success font-semibold">
-                    {formatSubscriptionCurrency(payment.amountUsd)}
+                    {payment.amount > 0
+                      ? formatSubscriptionCurrency(payment.amount, "SATS")
+                      : "Free"}
                   </p>
-                  {payment.amount > 0 ? (
+                  {payment.amountUsd != null && payment.amountUsd > 0 ? (
                     <p className="text-text-secondary text-xs">
-                      {formatSubscriptionCurrency(payment.amount, "SATS")}
+                      Original terms:{" "}
+                      {formatSubscriptionCurrency(payment.amountUsd)} USD
                     </p>
                   ) : null}
                 </div>

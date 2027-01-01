@@ -33,9 +33,7 @@ describe("manual subscription notification copy", () => {
     ).toBe(
       [
         `Your ${BRAND_NAME} paid period ends in 7 days.`,
-        "Auto-renew is not enabled on this account. Top up your subscription now if you want uninterrupted access.",
-        "",
-        "This account uses manual top-ups, not auto-renew. If you want uninterrupted access, extend your subscription before it ends.",
+        "Review the current sat price in billing settings and extend your paid period. You can also authorize eligible wallet renewals there.",
       ].join("\n")
     );
   });

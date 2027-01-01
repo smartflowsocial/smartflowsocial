@@ -18,6 +18,8 @@ interface SubscriptionShape {
   planId: string | null;
   status: string;
   renewalMode?: string;
+  renewalPriceSats?: number | null;
+  currentRenewalOfferSats?: number | null;
   billingCadence?: string;
   accessDurationMonths?: number;
   billingPaymentMethod?: string;
@@ -32,7 +34,7 @@ interface SubscriptionShape {
   plan: {
     id: string;
     name: string;
-    price: number;
+
     enableLifetimeAccess: boolean;
   } | null;
 }
@@ -42,7 +44,7 @@ interface BillingSettingsProps {
   availablePlans: Array<{
     id: string;
     name: string;
-    price: number;
+
     enableLifetimeAccess: boolean;
   }>;
   paymentHistory: Array<{

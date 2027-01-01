@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  assertProductionBillingPause,
   deploymentDecision,
   requireCurrentRelease,
+  requireDrainedBillingRelease,
 } from "../../../scripts/deploy-published-release.mjs";
 
 const rc = {
@@ -68,5 +70,68 @@ describe("deployment replay and rollback protection", () => {
     expect(() => deploymentDecision([row], "new", "old")).toThrow(
       /already deployed/
     );
+  });
+});
+
+describe("first fixed-sat release drain", () => {
+  const prior = "a".repeat(40);
+  const drained = {
+    drainedRevision: prior,
+    pinnedRevision: prior,
+    status: "exited:unhealthy",
+    runningRevision: undefined,
+  };
+
+  it("accepts the exact stopped revision", () => {
+    expect(() => requireDrainedBillingRelease(drained)).not.toThrow();
+  });
+
+  it("fails closed if the dispatch names a different or missing revision", () => {
+    for (const drainedRevision of [undefined, "b".repeat(40)]) {
+      expect(() =>
+        requireDrainedBillingRelease({ ...drained, drainedRevision })
+      ).toThrow(/exact drained production revision/);
+    }
+  });
+
+  it("fails closed if Coolify is running or the old app still serves traffic", () => {
+    for (const override of [
+      { status: "running:unhealthy" },
+      { runningRevision: prior },
+    ]) {
+      expect(() =>
+        requireDrainedBillingRelease({ ...drained, ...override })
+      ).toThrow(/Stop the old application/);
+    }
+  });
+});
+
+describe("first fixed-sat release billing pause", () => {
+  const saved = {
+    key: "HOSTED_BILLING_PAUSED",
+    is_preview: false,
+    is_runtime: true,
+    is_buildtime: false,
+  };
+
+  it("writes the pause and accepts a Coolify response that hides values", async () => {
+    await assertProductionBillingPause(async (body: unknown) => {
+      expect(body).toEqual({ ...saved, value: "true" });
+      return saved;
+    });
+  });
+
+  it("rejects an incorrect response from Coolify", async () => {
+    for (const override of [
+      { value: "false" },
+      { is_runtime: false },
+      { is_preview: true },
+      { is_buildtime: true },
+      { key: undefined },
+    ]) {
+      await expect(
+        assertProductionBillingPause(async () => ({ ...saved, ...override }))
+      ).rejects.toThrow(/HOSTED_BILLING_PAUSED=true/);
+    }
   });
 });

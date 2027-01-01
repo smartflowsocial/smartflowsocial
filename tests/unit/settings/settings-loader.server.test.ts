@@ -43,6 +43,7 @@ const payments = vi.hoisted(() => {
       getUserSubscription(userId)
     ),
     getUserPaymentHistory: vi.fn(),
+    getPlanPriceSats: vi.fn(),
     getUserSubscription,
   };
 });
@@ -195,6 +196,7 @@ function primeSettings(): void {
   userApi.getUserBasicInfo.mockResolvedValue(null);
   payments.getAllPlans.mockResolvedValue([]);
   payments.getUserPaymentHistory.mockResolvedValue([]);
+  payments.getPlanPriceSats.mockResolvedValue(null);
   referral.getReferralSettingsData.mockResolvedValue(EMPTY_REFERRAL);
   subscriptions.getSubscriptionData.mockResolvedValue({});
   userApi.getConfirmedChildrenForParent.mockResolvedValue([]);
@@ -504,7 +506,7 @@ describe("settings loader", () => {
     ]);
     payments.getUserPaymentHistory.mockResolvedValue([
       {
-        id: "pay-1",
+        id: "creator_old_pay1",
         amount: 2100,
         amountUsd: 19,
         description: "Creator month",
@@ -624,6 +626,8 @@ describe("settings loader", () => {
       planId: "Creator",
       status: "ACTIVE",
       renewalMode: "auto",
+      renewalPriceSats: null,
+      currentRenewalOfferSats: null,
       billingCadence: "monthly",
       accessDurationMonths: 1,
       billingPaymentMethod: "nwc_auto_renew",
@@ -638,7 +642,6 @@ describe("settings loader", () => {
       plan: {
         id: "creator",
         name: "Creator",
-        price: 19,
         enableLifetimeAccess: false,
       },
     });
@@ -646,14 +649,13 @@ describe("settings loader", () => {
       {
         id: "starter",
         name: "Starter",
-        price: 9,
         enableLifetimeAccess: false,
       },
-      { id: "pro", name: "Pro", price: 29.5, enableLifetimeAccess: true },
+      { id: "pro", name: "Pro", enableLifetimeAccess: true },
     ]);
     expect(data.paymentHistory).toEqual([
       {
-        id: "pay-1",
+        id: "creator_old_pay1",
         amount: 2100,
         amountUsd: 19,
         description: "Creator month",
@@ -661,7 +663,6 @@ describe("settings loader", () => {
         paymentMethod: "nwc_auto_renew",
         paymentHash: "hash-1",
         planName: "Creator",
-        planPrice: 19,
       },
     ]);
     expect(data.isChild).toBe(false);
@@ -769,7 +770,6 @@ describe("settings loader", () => {
     expect(data.subscription?.plan).toEqual({
       id: "pro",
       name: "Pro",
-      price: 29,
       enableLifetimeAccess: false,
     });
     expect(data.subscription?.renewalMode).toBeUndefined();
@@ -916,7 +916,7 @@ describe("settings loader", () => {
     });
     payments.getUserPaymentHistory.mockResolvedValue([
       {
-        id: "pay-zero",
+        id: "free_old_pay0",
         amount: 0,
         amountUsd: 0,
         description: null,
@@ -991,6 +991,8 @@ describe("settings loader", () => {
       planId: "Legacy",
       status: "PAST_DUE",
       renewalMode: undefined,
+      renewalPriceSats: null,
+      currentRenewalOfferSats: null,
       billingCadence: undefined,
       accessDurationMonths: 1.5,
       billingPaymentMethod: "lightning_one_time",
@@ -1005,13 +1007,12 @@ describe("settings loader", () => {
       plan: {
         id: "legacy",
         name: "Legacy",
-        price: 5.5,
         enableLifetimeAccess: true,
       },
     });
     expect(data.paymentHistory).toEqual([
       {
-        id: "pay-zero",
+        id: "free_old_pay0",
         amount: 0,
         amountUsd: null,
         description: null,
@@ -1019,7 +1020,6 @@ describe("settings loader", () => {
         paymentMethod: null,
         paymentHash: "",
         planName: "Free",
-        planPrice: undefined,
       },
       {
         id: "pay-null",
@@ -1030,7 +1030,6 @@ describe("settings loader", () => {
         paymentMethod: "lightning",
         paymentHash: "",
         planName: undefined,
-        planPrice: undefined,
       },
       {
         id: "pay-text",
@@ -1040,8 +1039,7 @@ describe("settings loader", () => {
         paidAt: PAID_AT,
         paymentMethod: "lightning",
         paymentHash: "hash-edge",
-        planName: "Legacy",
-        planPrice: 5.5,
+        planName: undefined,
       },
     ]);
     expect(logger.logWarning).toHaveBeenCalledWith(

@@ -95,15 +95,6 @@ export function LoginSignerSelection({
                   nos2x
                   <ExternalLink className={SMALL_ICON_SIZE_CLASS} />
                 </a>
-                <a
-                  href="https://amber.app"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-link hover:text-link-hover inline-cluster-tight hover:underline"
-                >
-                  Amber
-                  <ExternalLink className={SMALL_ICON_SIZE_CLASS} />
-                </a>
               </div>
             </div>
           ) : null}
@@ -131,8 +122,15 @@ export function LoginSignerSelection({
       </p>
 
       <div className="text-text-secondary/90 border-border/60 space-y-0.5 border-t pt-3 text-center text-[11px] leading-relaxed sm:text-left">
-        <p>No private key upload</p>
-        <p>Signer-based authentication only</p>
+        <a
+          href="https://smartflow.social/faq/#no-signer"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-link hover:text-link-hover inline-flex min-h-9 items-center underline underline-offset-4"
+        >
+          Signer setup for desktop, Android and iPhone
+        </a>
+        <p>Keep your private key in your signer.</p>
       </div>
 
       {isMobile() && onPrimal ? (

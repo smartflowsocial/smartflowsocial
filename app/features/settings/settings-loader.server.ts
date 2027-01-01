@@ -7,6 +7,7 @@ import { listReplyTemplates } from "~/features/engagement/engagement-reply-templ
 import type { ProfileData } from "~/features/nostr/types";
 import {
   getAllPlans,
+  getPlanPriceSats,
   getRelayFanoutSubscription,
   getUserPaymentHistory,
   getUserSubscription,
@@ -69,6 +70,18 @@ import { findLatestPublishRelayAcksByUserAndUrls } from "./repositories/settings
 /**
  * User account info for parent/child relationships
  */
+const receiptPlanNames: Record<string, string> = {
+  free: "Free",
+  starter: "Starter",
+  creator: "Creator",
+  pro: "Pro",
+  founder: "Founder",
+  basic: "Basic",
+  premium: "Premium",
+  enterprise: "Enterprise",
+  teams: "Teams",
+};
+
 export interface UserAccountInfo {
   id: string;
   npub: string;
@@ -123,6 +136,8 @@ export interface SettingsLoaderData {
     planId: string | null;
     status: string;
     renewalMode?: string;
+    renewalPriceSats?: number | null;
+    currentRenewalOfferSats?: number | null;
     billingCadence?: string;
     accessDurationMonths?: number;
     billingPaymentMethod?: string;
@@ -137,14 +152,14 @@ export interface SettingsLoaderData {
     plan: {
       id: string;
       name: string;
-      price: number;
+
       enableLifetimeAccess: boolean;
     } | null;
   } | null;
   availablePlans: Array<{
     id: string;
     name: string;
-    price: number;
+
     enableLifetimeAccess: boolean;
   }>;
   paymentHistory: Array<{
@@ -676,6 +691,16 @@ export async function loadSettingsData(
               .renewalMode === "string"
               ? (subscription as unknown as { renewalMode: string }).renewalMode
               : undefined,
+          renewalPriceSats: subscription.renewalPriceSats ?? null,
+          currentRenewalOfferSats: subscription.planId
+            ? await getPlanPriceSats({
+                planId: subscription.planId,
+                billingCadence: subscription.billingCadence,
+                accessDurationMonths:
+                  subscription.billingCadence === "yearly" ? 12 : 1,
+                paymentMethod: "nwc_auto_renew",
+              })
+            : null,
           billingCadence:
             typeof (subscription as unknown as { billingCadence?: unknown })
               .billingCadence === "string"
@@ -719,7 +744,6 @@ export async function loadSettingsData(
             ? {
                 id: subscription.Plan.id,
                 name: subscription.Plan.name,
-                price: Number(subscription.Plan.price),
                 enableLifetimeAccess: subscription.Plan.enableLifetimeAccess,
               }
             : null,
@@ -730,7 +754,6 @@ export async function loadSettingsData(
       .map((plan) => ({
         id: plan.id,
         name: plan.name,
-        price: Number(plan.price),
         enableLifetimeAccess: plan.enableLifetimeAccess,
       })),
     paymentHistory: paymentHistory.map((payment) => ({
@@ -741,10 +764,7 @@ export async function loadSettingsData(
       paidAt: payment.paidAt,
       paymentMethod: payment.paymentMethod,
       paymentHash: payment.paymentHash || "",
-      planName: payment.Subscription?.Plan?.name,
-      planPrice: payment.Subscription?.Plan?.price
-        ? Number(payment.Subscription.Plan.price)
-        : undefined,
+      planName: receiptPlanNames[payment.id.split("_")[0] ?? ""],
     })),
     isChild,
     hasAccountsAccess,
