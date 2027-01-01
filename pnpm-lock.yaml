@@ -172,6 +172,9 @@ settings:
   excludeLinksFromLockfile: false
 
 overrides:
+  chrome-remote-interface>ws@>=7.0.0 <7.5.16: 7.5.16
+  '@nostrify/nostrify>ws@>=8.0.0 <8.23.4': 8.23.4
+  happy-dom>ws@>=8.0.0 <8.23.4: 8.23.4
   '@prisma/config>effect': 3.22.1
   prisma@7.10.1>mysql2: 3.25.0
   esbuild@<=0.24.2: 0.25.12
@@ -381,7 +384,7 @@ importers:
         version: 0.17.0
       nostr-relaypool:
         specifier: ^0.6.30
-        version: 0.6.30(@typescript/typescript6@6.0.2)(ws@8.23.0(bufferutil@4.1.0)(utf-8-validate@5.0.10))
+        version: 0.6.30(@typescript/typescript6@6.0.2)(ws@8.23.4(bufferutil@4.1.0)(utf-8-validate@5.0.10))
       nostr-tools:
         specifier: ^2.26.1
         version: 2.26.1(patch_hash=21fa3ab5339c745f0845c9acbc1c85f61e9e0023beca07848a0149f70eb9ce89)(@typescript/typescript6@6.0.2)(nostr-wasm@0.1.0)
@@ -455,8 +458,8 @@ importers:
         specifier: 6.2.3
         version: 6.2.3
       ws:
-        specifier: ^8.23.0
-        version: 8.23.0(bufferutil@4.1.0)(utf-8-validate@5.0.10)
+        specifier: ^8.23.4
+        version: 8.23.4(bufferutil@4.1.0)(utf-8-validate@5.0.10)
       zod:
         specifier: ^4.6.6
         version: 4.6.7
@@ -7475,8 +7478,8 @@ packages:
   wrappy@1.0.2:
     resolution: {integrity: sha512-l4Sp/DRseor9wL6EvV2+TuQn63dMkPjZ/sp9XkghTEbV9KlPS1xUsZ3u7/IQO4wxtcFB4bgpQPRcR3QCvezPcQ==}
 
-  ws@7.5.14:
-    resolution: {integrity: sha512-u9Oi2nQ8SZnTUAf6spLLKF5TyqoG3Nbbrd4ai6Sjo4P24bycDewhQqtNMIg4bFpnpH/TD4qk4IuAVhT0HIIqug==}
+  ws@7.5.16:
+    resolution: {integrity: sha512-8CbXTtQSYrAg8TnuSFQ6ZDRN/hNd5hgzFIaB5M+qintUkMQdDJZ0tfKFUP7J4ZMpv4QKhSohzr+DJvxOJx75PQ==}
     engines: {node: '>=8.3.0'}
     peerDependencies:
       bufferutil: ^4.0.1
@@ -7487,8 +7490,8 @@ packages:
       utf-8-validate:
         optional: true
 
-  ws@8.23.0:
-    resolution: {integrity: sha512-wCkmX8QMOrKjgO8HW2WyDbTSGeqkocxgDzS9iR79rEAexty6/2qzilx3Ag8Tqf9ykop3irLKle0MtVn5qjVnoQ==}
+  ws@8.23.4:
+    resolution: {integrity: sha512-fCvBW950sCPQdxt9hnxMvBNfEuoVX+yoX47AfFV1lrNkH2UVa51ek9M44MbNYqJ8yL6akB3JNdzSYGjeDv3DMw==}
     engines: {node: '>=10.0.0'}
     peerDependencies:
       bufferutil: ^4.0.1
@@ -8370,7 +8373,7 @@ snapshots:
       lru-cache: 10.4.3
       nostr-tools: 2.26.1(patch_hash=21fa3ab5339c745f0845c9acbc1c85f61e9e0023beca07848a0149f70eb9ce89)(@typescript/typescript6@6.0.2)(nostr-wasm@0.1.0)
       websocket-ts: 2.3.0
-      ws: 8.23.0(bufferutil@4.1.0)(utf-8-validate@5.0.10)
+      ws: 8.23.4(bufferutil@4.1.0)(utf-8-validate@5.0.10)
       zod: 4.6.7
     transitivePeerDependencies:
       - bufferutil
@@ -10929,7 +10932,7 @@ snapshots:
   chrome-remote-interface@0.33.3(bufferutil@4.1.0)(utf-8-validate@5.0.10):
     dependencies:
       commander: 2.11.0
-      ws: 7.5.14(bufferutil@4.1.0)(utf-8-validate@5.0.10)
+      ws: 7.5.16(bufferutil@4.1.0)(utf-8-validate@5.0.10)
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
@@ -12133,7 +12136,7 @@ snapshots:
       buffer-image-size: 0.6.4
       entities: 7.0.1
       whatwg-mimetype: 3.0.0
-      ws: 8.23.0(bufferutil@4.1.0)(utf-8-validate@5.0.10)
+      ws: 8.23.4(bufferutil@4.1.0)(utf-8-validate@5.0.10)
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
@@ -12471,9 +12474,9 @@ snapshots:
 
   isexe@4.0.0: {}
 
-  isomorphic-ws@5.0.0(ws@8.23.0(bufferutil@4.1.0)(utf-8-validate@5.0.10)):
+  isomorphic-ws@5.0.0(ws@8.23.4(bufferutil@4.1.0)(utf-8-validate@5.0.10)):
     dependencies:
-      ws: 8.23.0(bufferutil@4.1.0)(utf-8-validate@5.0.10)
+      ws: 8.23.4(bufferutil@4.1.0)(utf-8-validate@5.0.10)
 
   isstream@0.1.2: {}
 
@@ -12906,9 +12909,9 @@ snapshots:
     dependencies:
       '@nostr-fetch/kernel': 0.17.0
 
-  nostr-relaypool@0.6.30(@typescript/typescript6@6.0.2)(ws@8.23.0(bufferutil@4.1.0)(utf-8-validate@5.0.10)):
+  nostr-relaypool@0.6.30(@typescript/typescript6@6.0.2)(ws@8.23.4(bufferutil@4.1.0)(utf-8-validate@5.0.10)):
     dependencies:
-      isomorphic-ws: 5.0.0(ws@8.23.0(bufferutil@4.1.0)(utf-8-validate@5.0.10))
+      isomorphic-ws: 5.0.0(ws@8.23.4(bufferutil@4.1.0)(utf-8-validate@5.0.10))
       nostr-tools: 1.17.0(@typescript/typescript6@6.0.2)
       safe-stable-stringify: 2.5.0
     transitivePeerDependencies:
@@ -14591,12 +14594,12 @@ snapshots:
 
   wrappy@1.0.2: {}
 
-  ws@7.5.14(bufferutil@4.1.0)(utf-8-validate@5.0.10):
+  ws@7.5.16(bufferutil@4.1.0)(utf-8-validate@5.0.10):
     optionalDependencies:
       bufferutil: 4.1.0
       utf-8-validate: 5.0.10
 
-  ws@8.23.0(bufferutil@4.1.0)(utf-8-validate@5.0.10):
+  ws@8.23.4(bufferutil@4.1.0)(utf-8-validate@5.0.10):
     optionalDependencies:
       bufferutil: 4.1.0
       utf-8-validate: 5.0.10
