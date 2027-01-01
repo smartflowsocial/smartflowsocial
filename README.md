@@ -3,18 +3,24 @@
 **Open-source Nostr publishing toolkit for scheduling, analytics, and Lightning-powered giveaways
 and contests.**
 
+[![SmartFlowSocial banner with the scheduled publishing flow from your Nostr signer through the app and worker to your relays](./docs/readme-hero.svg)](./docs/readme-hero.svg)
+
+[![CI](https://github.com/smartflowsocial/smartflowsocial/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/smartflowsocial/smartflowsocial/actions/workflows/ci.yml)
+[![Latest stable release](https://img.shields.io/github/v/release/smartflowsocial/smartflowsocial?label=release)](https://github.com/smartflowsocial/smartflowsocial/releases/latest)
+[![Node.js 26.13.1 or later](https://img.shields.io/badge/node-26.13.1%2B-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
+[![pnpm 12.21.0](https://img.shields.io/badge/pnpm-12.21.0-f69220?logo=pnpm&logoColor=white)](https://pnpm.io/)
+[![React Router 8.5](https://img.shields.io/badge/React_Router-8.5-CA4245?logo=reactrouter&logoColor=white)](https://reactrouter.com/)
+[![PostgreSQL 17](https://img.shields.io/badge/PostgreSQL-17-4169E1?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
+[![License: Unlicense](https://img.shields.io/badge/license-Unlicense-blue)](LICENSE)
+
 Plan and publish Nostr content, see how it performs, and run campaigns from the same app. Approve
 scheduled posts in your own Nostr signer in advance so they can go out while you’re offline.
 
 Self-host with Docker Compose, Umbrel or StartOS, or use the hosted service. Both use the same
 open-source application codebase, dedicated to the public domain under the [Unlicense](LICENSE).
 
-[![CI](https://github.com/smartflowsocial/smartflowsocial/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/smartflowsocial/smartflowsocial/actions/workflows/ci.yml)
-[![License: Unlicense](https://img.shields.io/badge/license-Unlicense-blue)](LICENSE)
-
 [Use the hosted service](https://app.smartflow.social) · [Self-host](#run-it-yourself) ·
-[Documentation](./docs/README.md) ·
-[Latest stable release](https://github.com/smartflowsocial/smartflowsocial/releases/latest)
+[Documentation](./docs/README.md)
 
 ## Publishing and scheduling
 
@@ -22,9 +28,24 @@ Write notes, threads, polls and long-form articles. Add images and video, save d
 templates. Publish now, choose a time on the calendar, or fill a recurring queue in batches. Attach
 replies, quotes and reposts as follow-ups, or catch up on interactions in the engagement feed.
 
-[![Publishing dashboard showing the next scheduled post, the week ahead and active queues](https://smartflow.social/screenshots/hero-light-1280.webp)](https://smartflow.social/screenshots/hero-light-1280.webp)
+<a href="https://smartflow.social/screenshots/hero-light-1280.webp">
+  <picture>
+    <source media="(max-width: 600px)" srcset="https://smartflow.social/screenshots/hero-light-mobile.webp">
+    <img alt="Publishing dashboard showing the next scheduled post and upcoming schedule" src="https://smartflow.social/screenshots/hero-light-1280.webp">
+  </picture>
+</a>
 
-[![Weekly publishing calendar with scheduled posts and queue filters](https://smartflow.social/screenshots/showcase-light-1280.webp)](https://smartflow.social/screenshots/showcase-light-1280.webp)
+<details>
+<summary>See the weekly publishing calendar</summary>
+
+<a href="https://smartflow.social/screenshots/showcase-light-1280.webp">
+  <picture>
+    <source media="(max-width: 600px)" srcset="https://smartflow.social/screenshots/showcase-light-mobile.webp">
+    <img alt="Weekly publishing calendar with scheduled posts and queue filters" src="https://smartflow.social/screenshots/showcase-light-1280.webp">
+  </picture>
+</a>
+
+</details>
 
 [Posting](./docs/guides/user-guides/posting.md) · [Calendar](./docs/guides/user-guides/calendar.md)
 · [Engagement](./docs/guides/user-guides/engagement.md)
