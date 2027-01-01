@@ -107,12 +107,15 @@ describe.skipIf(!TEST_DATABASE_URL || SHOULD_SKIP_DB_TESTS)(
             throw error;
           }
         );
+        const uploadResult = Promise.allSettled([upload]);
         await delay(200);
         expect(settled).toBe(false);
         release.resolve();
         await deletion;
-        await expect(upload).rejects.toBeInstanceOf(
-          AccountDeletionInProgressError
+        const [outcome] = await uploadResult;
+        expect(outcome).toHaveProperty(
+          "reason",
+          expect.any(AccountDeletionInProgressError)
         );
       } finally {
         release.resolve();
@@ -192,11 +195,14 @@ describe.skipIf(!TEST_DATABASE_URL || SHOULD_SKIP_DB_TESTS)(
           sha256: null,
           sourceProvider: "S3",
         });
+        const assetResult = Promise.allSettled([asset]);
         await delay(200);
         release.resolve();
         await deletion;
-        await expect(asset).rejects.toBeInstanceOf(
-          AccountDeletionInProgressError
+        const [outcome] = await assetResult;
+        expect(outcome).toHaveProperty(
+          "reason",
+          expect.any(AccountDeletionInProgressError)
         );
       } finally {
         release.resolve();
