@@ -12,6 +12,12 @@ comparison lists changed screenshots for review and fails on new serious or crit
 Both images must be available for a comparison. Existing findings stay visible in the evidence.
 Cypress continues to cover product workflows and release qualification.
 
+For the mobile settings select, Firefox captures the expanded listbox and checks that Escape
+restores focus before running axe on the closed document. The Linux Firefox renderer crashes during
+axe scans of that expanded listbox. Chromium and WebKit audit the expanded listbox and check hidden
+focus across the document. The artifact records the audit scope, which must match for both
+revisions.
+
 ## Run locally
 
 Use the isolated PostgreSQL and Redis settings in the workflow. Apply migrations and create the

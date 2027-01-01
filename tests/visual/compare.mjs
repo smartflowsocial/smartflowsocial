@@ -26,6 +26,8 @@ console.log("| --- | --- | --- | --- | --- | --- | --- |");
 for (const [view, now] of after) {
   const previous = before.get(view);
   if (!previous) throw new Error(`Missing baseline for ${view}`);
+  if (previous.accessibilityScope !== now.accessibilityScope)
+    throw new Error(`Accessibility audit scope differs for ${view}`);
   const existing = new Set(
     previous.violations.flatMap(({ id, targets, locations }) =>
       (locations ?? targets).map((target) => JSON.stringify([id, target]))

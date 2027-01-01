@@ -201,6 +201,18 @@ async function capture(page, testInfo, fixture, theme, device, readFocus) {
   }).toPass({ timeout: 12_000 });
   await writeFile(join(directory, "screen.png"), stable);
 
+  const settingsSelect = fixture.id === "settings-select";
+  const auditClosedSelect = settingsSelect && browser === "firefox";
+  if (auditClosedSelect) {
+    // Firefox CI crashes while axe inspects the expanded listbox in either frame mode.
+    // Preserve the expanded screenshot and keyboard evidence, then audit the closed document.
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("listbox")).toBeHidden();
+    await expect(
+      page.getByRole("combobox", { name: "Settings section" })
+    ).toBeFocused();
+  }
+  const auditExpandedSelect = settingsSelect && !auditClosedSelect;
   const dialog = page.getByRole("dialog").or(page.getByRole("alertdialog"));
   const dialogOpen = (await dialog.count()) > 0;
   let audit = new AxeBuilder({ page })
@@ -210,21 +222,14 @@ async function capture(page, testInfo, fixture, theme, device, readFocus) {
     audit = audit.include('[role="dialog"], [role="alertdialog"]');
   if (fixture.id === "mobile-navigation")
     audit = audit.include("#page-sidebar");
-  const settingsSelect = fixture.id === "settings-select";
-  if (settingsSelect) {
-    audit = audit.include('[role="listbox"]');
-    // Firefox repeatedly crashed in axe's partial-frame scan of this open control.
-    // The qualification fixture blocks cross-origin requests, so audit its same document directly.
-    if (browser === "firefox") audit = audit.setLegacyMode();
-  }
+  if (auditExpandedSelect) audit = audit.include('[role="listbox"]');
   const results = await audit.analyze();
   // Dimmed or covered content has its own page capture. Keep hidden-focus
   // checks document-wide even while the open dialog or sidebar is audited.
   const background =
-    dialogOpen || fixture.id === "mobile-navigation" || settingsSelect
+    dialogOpen || fixture.id === "mobile-navigation" || auditExpandedSelect
       ? (
           await new AxeBuilder({ page })
-            .setLegacyMode(settingsSelect && browser === "firefox")
             .options({ xpath: true })
             .withRules(["aria-hidden-focus"])
             .analyze()
@@ -262,7 +267,11 @@ async function capture(page, testInfo, fixture, theme, device, readFocus) {
           ? "active dialog and document hidden-focus"
           : fixture.id === "mobile-navigation"
             ? "mobile navigation and document hidden-focus"
-            : "document",
+            : auditExpandedSelect
+              ? "expanded settings listbox and document hidden-focus"
+              : auditClosedSelect
+                ? "document after closing the settings listbox with Escape"
+                : "document",
         focusRestored,
         csp,
       },
@@ -504,7 +513,8 @@ for (const theme of ["light", "dark"]) {
       await expect(listbox).toBeVisible({ timeout: 700 });
     }).toPass({ timeout: 5_000 });
     await capture(page, testInfo, fixture, theme, "mobile");
-    await page.keyboard.press("Escape");
+    if (await listbox.isVisible()) await page.keyboard.press("Escape");
+    await expect(listbox).toBeHidden();
     await expect(trigger).toBeFocused();
   });
 
