@@ -29,16 +29,6 @@ function paymentMethodLabel(method: CheckoutPaymentMethodId): string {
   }
 }
 
-function planLineLabel(
-  planLabel: string,
-  billingCadence: "monthly" | "yearly"
-): string {
-  if (billingCadence === "yearly") {
-    return `${planLabel} - yearly`;
-  }
-  return `${planLabel} - monthly`;
-}
-
 function accessPeriodLabel(
   billingCadence: "monthly" | "yearly",
   months: number
@@ -70,10 +60,6 @@ export function CheckoutSummary({
         accessDurationMonths,
       });
 
-  const planLine = lifetimeOneTime
-    ? `${planLabel} - one-time (lifetime)`
-    : planLineLabel(planLabel, billingCadence);
-
   return (
     <div className="border-border bg-surface-hover/30 rounded-xl border px-5 py-5">
       <p className="text-text-secondary mb-4 text-xs font-semibold tracking-wide uppercase">
@@ -83,7 +69,7 @@ export function CheckoutSummary({
         <div className="flex justify-between gap-6">
           <dt className="text-text-secondary shrink-0">Plan</dt>
           <dd className="text-text text-right leading-snug font-medium">
-            {planLine}
+            {planLabel}
           </dd>
         </div>
         <div className="flex justify-between gap-6">
