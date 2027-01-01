@@ -315,6 +315,70 @@ describe("loadPlansData", () => {
     expect(userApi.getUserNWC).toHaveBeenCalledWith("user-1");
   });
 
+  it.each([
+    {
+      fixedPrice: false,
+      walletChargeStartedAt: null,
+      billingPaymentMethod: "nwc_auto_renew",
+      btcpayInvoiceId: null,
+      amountUsd: { toNumber: () => 39 },
+      checkoutKind: "lightning",
+      awaitingSettlement: true,
+    },
+    {
+      fixedPrice: true,
+      walletChargeStartedAt: new Date("2027-01-01"),
+      billingPaymentMethod: "lightning_one_time",
+      btcpayInvoiceId: null,
+      amountUsd: null,
+      checkoutKind: "lightning",
+      awaitingSettlement: true,
+    },
+    {
+      fixedPrice: true,
+      walletChargeStartedAt: null,
+      billingPaymentMethod: "btc_btcpay_onchain",
+      btcpayInvoiceId: "provider-invoice",
+      amountUsd: null,
+      checkoutKind: "btcpay",
+      awaitingSettlement: false,
+    },
+  ])(
+    "presents the original amount and recovery state for an open $checkoutKind invoice",
+    async (fixture) => {
+      const lastPaymentDate = new Date("2026-11-01");
+      const expiresAt = new Date("2027-01-02");
+      session.requireUser.mockResolvedValue({ id: "buyer", isChild: false });
+      paymentsData.getUserSubscription.mockResolvedValue({
+        planId: "starter",
+        status: "ACTIVE",
+        lastPaymentDate,
+      });
+      paymentsData.getOpenSubscriptionPayment.mockResolvedValue({
+        id: "payment",
+        invoice: "provider checkout",
+        paymentHash: "test-hash",
+        amount: 50000,
+        expiresAt,
+        ...fixture,
+      });
+      const data = await loadPlansData(plansRequest());
+      expect(
+        paymentsData.getOpenSubscriptionPayment
+      ).toHaveBeenCalledExactlyOnceWith("buyer", lastPaymentDate);
+      expect(data.openPayment).toEqual({
+        paymentId: "payment",
+        invoice: "provider checkout",
+        paymentHash: "test-hash",
+        amount: 50000,
+        amountUsd: fixture.amountUsd?.toNumber() ?? null,
+        expiresAt: expiresAt.toISOString(),
+        checkoutKind: fixture.checkoutKind,
+        awaitingSettlement: fixture.awaitingSettlement,
+      });
+    }
+  );
+
   it("returns a linked child with an active subscription", async () => {
     const periodEnd = new Date("2099-06-01T00:00:00.000Z");
     session.requireUser.mockResolvedValue({

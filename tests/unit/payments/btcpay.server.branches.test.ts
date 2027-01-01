@@ -37,6 +37,7 @@ import {
   parseBtcpayInvoiceOnChainSnapshot,
   verifyBtcpayWebhookSignature,
 } from "~/features/payments/btcpay.server";
+import { createBtcpayPlanInvoice } from "~/features/payments/data/btcpay-plan-invoice.server";
 import { ExternalServiceError } from "~/lib/errors";
 
 const fetchMock = vi.fn(
@@ -261,6 +262,108 @@ describe("BTCPay configuration and invoices", () => {
     });
     expect(requestBody()).not.toContain("redirectURL");
   });
+
+  it("records the issued sat total and a bounded local expiry when BTCPay omits its expiry", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2027-01-01T10:00:00Z"));
+      fetchMock
+        .mockResolvedValueOnce(
+          response(
+            200,
+            JSON.stringify({
+              id: "new-invoice",
+              checkoutLink: "https://btcpay.example/i/new-invoice",
+              amount: "0.01",
+              currency: "BTC",
+              metadata: {
+                smartflowPaymentId: "payment",
+                smartflowPlanId: "founder",
+                smartflowUserId: "buyer",
+              },
+            })
+          )
+        )
+        .mockResolvedValueOnce(
+          response(
+            200,
+            JSON.stringify([
+              { paymentMethodId: "BTC-CHAIN", currency: "BTC", due: "0.01" },
+            ])
+          )
+        );
+      await expect(
+        createBtcpayPlanInvoice({
+          planId: "founder",
+          userId: "buyer",
+          paymentId: "payment",
+          planName: "Founder",
+          amountSats: 1000000,
+        })
+      ).resolves.toMatchObject({
+        amount: 1000000,
+        checkoutKind: "btcpay",
+        btcpayInvoiceId: "new-invoice",
+        expiresAt: new Date("2027-01-01T11:00:00Z"),
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    [response(503, "{}"), "payment lookup failed"],
+    [
+      response(
+        200,
+        JSON.stringify([{ paymentMethodId: "BTC-LN", currency: "BTC" }])
+      ),
+      "payment details unavailable",
+    ],
+    [
+      response(
+        200,
+        JSON.stringify([
+          {
+            paymentMethodId: "BTC-CHAIN",
+            currency: "BTC",
+            paymentMethodPaid: "0.000000001",
+          },
+        ])
+      ),
+      "invalid paid amount",
+    ],
+  ] as const)(
+    "keeps a fixed on-chain invoice unsettled when verification is incomplete",
+    async (provider, error) => {
+      fetchMock
+        .mockResolvedValueOnce(
+          response(
+            200,
+            JSON.stringify({
+              id: "new-invoice",
+              amount: "0.01",
+              currency: "BTC",
+              status: "Settled",
+              metadata: {
+                smartflowPaymentId: "payment",
+                smartflowPlanId: "founder",
+                smartflowUserId: "buyer",
+              },
+            })
+          )
+        )
+        .mockResolvedValueOnce(provider);
+      await expect(
+        btcpayGetInvoiceSnapshot("new-invoice", {
+          planId: "founder",
+          userId: "buyer",
+          paymentId: "payment",
+          amountSats: 1000000,
+        })
+      ).rejects.toThrow(error);
+    }
+  );
 
   it("maps provider failures to 502 or 400 and logs the provider message", async () => {
     fetchMock.mockResolvedValueOnce(
