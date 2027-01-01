@@ -2,7 +2,11 @@
 
 SmartFlowSocial runs as a web application and a background worker, backed by PostgreSQL and Redis.
 The [production Compose file](../../docker-compose.self-host.yml) runs all four services and a
-one-shot database migration. It uses the same application source as managed hosting.
+one-shot database migration. It uses the same application source as the hosted service.
+
+For packaged installs, see the
+[Umbrel Community App Store](https://github.com/smartflowsocial/smartflowsocial-umbrel) or
+[StartOS sideloading instructions](https://github.com/smartflowsocial/smartflowsocial-startos#install-from-github-releases).
 
 ## Before you install
 

@@ -2,7 +2,8 @@
 
 <div align="center">
 
-**Professional documentation for a professional platform**
+Open-source Nostr publishing toolkit for scheduling, analytics, and Lightning-powered giveaways and
+contests.
 
 [Quick Start](#-quick-start) • [Guides](#guides) • [Reference](#reference) • [Examples](#examples) •
 [Troubleshooting](#troubleshooting)
@@ -15,18 +16,18 @@
 
 **New to SmartFlowSocial?** Choose your path:
 
-### For Hosted Customers (recommended)
+### Use the hosted service
 
 1. **[Hosted Quick Start](./getting-started/hosted.md)** - Log in and schedule your first post
 2. **[Posting Guide](./guides/user-guides/posting.md)** - Create and schedule posts
 3. **[Calendar Guide](./guides/user-guides/calendar.md)** - Visual scheduling
 
-### For Self-Hosters
+### Self-host SmartFlowSocial
 
-1. **[Production self-hosting](./getting-started/installation.md)** - Run a published release with
-   Docker Compose
-2. **[First Steps Guide](./getting-started/first-steps.md)** - Your first 30 minutes
-3. **[Core Concepts](./getting-started/concepts.md)** - Understand how it works
+- [Docker Compose production installation](./getting-started/installation.md)
+- [Umbrel Community App Store](https://github.com/smartflowsocial/smartflowsocial-umbrel)
+- [StartOS signed packages and sideloading](https://github.com/smartflowsocial/smartflowsocial-startos#install-from-github-releases)
+- [Core concepts](./getting-started/concepts.md)
 
 ### For Developers
 

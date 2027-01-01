@@ -131,7 +131,7 @@ describe("getPlanContext", () => {
     const currentSubscription = {
       planId: "pro",
       status: "ACTIVE",
-      currentPeriodEnd: new Date("2027-01-01T00:00:00.000Z"),
+      currentPeriodEnd: new Date(Date.now() + 24 * 60 * 60 * 1000),
       Plan: { name: "Pro", id: "pro" },
     };
     const limits = {

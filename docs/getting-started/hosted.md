@@ -4,22 +4,22 @@
 **Difficulty:** Beginner  
 **Last updated:** 2026-03-12
 
-This guide is for **hosted customers** using SmartFlowSocial at
-[smartflow.social](https://smartflow.social).
+Use the hosted SmartFlowSocial app at [app.smartflow.social](https://app.smartflow.social) to
+publish and schedule on Nostr with your own signer.
 
 ---
 
 ## Prerequisites
 
-- A NIP-07 compatible Nostr extension (Alby / nos2x / Amber)
+- A NIP-07 browser extension (such as Alby or nos2x) or a NIP-46 remote signer (such as Amber)
 
 ---
 
 ## Step 1: Log in
 
-1. Open [smartflow.social](https://smartflow.social)
+1. Open [app.smartflow.social](https://app.smartflow.social)
 2. Click **Log in with Nostr**
-3. Approve the login request in your Nostr extension
+3. Approve the login request in your Nostr signer
 
 ---
 
