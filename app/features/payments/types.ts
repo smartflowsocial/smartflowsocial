@@ -434,8 +434,9 @@ export interface CreateInvoiceParams {
   planId: string;
   userId: string;
   description?: string;
-  /** Override amount (USD) for priced SKUs (yearly/prepay). Defaults to Plan.price. */
-  amountUsdOverride?: number;
+  /** The reviewed total, compared with the current catalog before invoicing. */
+  expectedAmountSats?: number;
+  renewal?: { subscriptionId: string; periodEnd: Date };
   billingCadence?: "monthly" | "yearly";
   accessDurationMonths?: number;
   billingPaymentMethod?:
@@ -452,7 +453,6 @@ export interface InvoiceResponse {
   invoice: string;
   paymentHash: string;
   amount: number;
-  amountUsd: number;
   expiresAt: Date;
   paymentId: string;
   planName?: string;

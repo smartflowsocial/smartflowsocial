@@ -1,16 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  isAutoRenewChargeEligible,
-  isFreePlanPrice,
-} from "~/features/payments/services/subscription-auto-renew.server";
+import { isAutoRenewChargeEligible } from "~/features/payments/services/subscription-auto-renew.server";
 
 describe("auto-renew charge eligibility", () => {
   const connected = {
     nwcEnabled: true,
     encryptedNwc: "encrypted",
     paymentMethod: "nwc_auto_renew",
-    renewalMode: "auto_renew",
+    renewalMode: "fixed_auto_renew",
   };
 
   it("charges only an auto-renew subscription with a connected wallet", () => {
@@ -37,11 +34,14 @@ describe("auto-renew charge eligibility", () => {
     ).toBe(false);
   });
 
-  it("treats a zero price as free and ignores empty prices", () => {
-    expect(isFreePlanPrice(0)).toBe(true);
-    expect(isFreePlanPrice("0")).toBe(true);
-    expect(isFreePlanPrice(null)).toBe(false);
-    expect(isFreePlanPrice(undefined)).toBe(false);
-    expect(isFreePlanPrice(10)).toBe(false);
+  it("rejects the legacy recurring mode even while the wallet is connected", () => {
+    expect(
+      isAutoRenewChargeEligible({
+        nwcEnabled: true,
+        encryptedNwc: "connected",
+        paymentMethod: "nwc_auto_renew",
+        renewalMode: "auto_renew",
+      })
+    ).toBe(false);
   });
 });

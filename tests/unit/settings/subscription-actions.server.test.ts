@@ -8,7 +8,7 @@ const nwc = vi.hoisted(() => ({
 const payments = vi.hoisted(() => ({
   createPlanInvoice: vi.fn(),
   getPlanById: vi.fn(),
-  getPlanPriceUsd: vi.fn(),
+  getPlanPriceSats: vi.fn(),
   getUserSubscription: vi.fn(),
   manuallyVerifyPayment: vi.fn(),
   updateUserSubscription: vi.fn(
@@ -51,7 +51,6 @@ vi.mock("~/features/user", () => users);
 vi.mock("~/lib/error-logger.server", () => logs);
 
 import { handleSubscriptionAction } from "~/features/settings/actions/subscription-actions.server";
-import { ExternalServiceError } from "~/lib/errors";
 
 interface ActionBody {
   status: number;
@@ -150,7 +149,7 @@ describe("handleSubscriptionAction", () => {
       price: "0",
       isActive: true,
     });
-    payments.getPlanPriceUsd.mockResolvedValue(12);
+    payments.getPlanPriceSats.mockResolvedValue(12);
     payments.createPlanInvoice.mockResolvedValue({
       invoice: "lnbc1",
       paymentHash: "hash",
@@ -216,7 +215,10 @@ describe("handleSubscriptionAction", () => {
     expect(noPlan.error).toBe("Subscription plan not found");
 
     payments.getUserSubscription.mockResolvedValueOnce(
-      paidSubscription({ Plan: { price: "0", enableLifetimeAccess: false } })
+      paidSubscription({
+        planId: "free",
+        Plan: { price: "0", enableLifetimeAccess: false },
+      })
     );
     const free = await readAction(
       await handleSubscriptionAction("user-1", "cancel_at_period_end", form())
@@ -294,7 +296,10 @@ describe("handleSubscriptionAction", () => {
     expect(noPlan.error).toBe("Subscription plan not found");
 
     payments.getUserSubscription.mockResolvedValueOnce(
-      paidSubscription({ Plan: { price: "0", enableLifetimeAccess: false } })
+      paidSubscription({
+        planId: "free",
+        Plan: { price: "0", enableLifetimeAccess: false },
+      })
     );
     const free = await readAction(
       await handleSubscriptionAction(
@@ -407,6 +412,10 @@ describe("handleSubscriptionAction", () => {
     );
     expect(paid.error).toContain("only allowed for free plans");
 
+    payments.getPlanById.mockResolvedValueOnce({ id: "free", price: 0 });
+    payments.getUserSubscription.mockResolvedValueOnce(
+      paidSubscription({ currentPeriodEnd: null })
+    );
     const ok = await readAction(
       await handleSubscriptionAction(
         "user-1",
@@ -421,233 +430,53 @@ describe("handleSubscriptionAction", () => {
     expect(saved?.[2].startsWith("free_")).toBe(true);
   });
 
-  it("rejects top-ups that are invalid, unavailable, or free", async () => {
-    const invalid = await readAction(
-      await handleSubscriptionAction(
-        "user-1",
-        "top_up_subscription",
-        form({
-          targetPlanId: "starter",
-          paymentLane: "lightning_one_time",
-          billingCadence: "yearly",
-          accessDurationMonths: "1",
-        })
-      )
-    );
-    expect(invalid.status).toBe(400);
-
-    payments.getUserSubscription.mockResolvedValueOnce(null);
-    const missingSub = await readAction(
-      await handleSubscriptionAction(
-        "user-1",
-        "top_up_subscription",
-        form({
-          targetPlanId: "starter",
-          paymentLane: "lightning_one_time",
-          accessDurationMonths: "1",
-        })
-      )
-    );
-    expect(missingSub.error).toBe("No active subscription found");
-
-    payments.getUserSubscription.mockResolvedValueOnce(
-      paidSubscription({ Plan: null })
-    );
-    const noPlan = await readAction(
-      await handleSubscriptionAction(
-        "user-1",
-        "top_up_subscription",
-        form({
-          targetPlanId: "starter",
-          paymentLane: "lightning_one_time",
-          accessDurationMonths: "1",
-        })
-      )
-    );
-    expect(noPlan.error).toBe("Subscription plan not found");
-
-    payments.getUserSubscription.mockResolvedValueOnce(
-      paidSubscription({
-        Plan: { price: "9", enableLifetimeAccess: true },
-      })
-    );
-    const lifetime = await readAction(
-      await handleSubscriptionAction(
-        "user-1",
-        "top_up_subscription",
-        form({
-          targetPlanId: "starter",
-          paymentLane: "lightning_one_time",
-          accessDurationMonths: "1",
-        })
-      )
-    );
-    expect(lifetime.error).toContain("cannot be topped up");
-
-    payments.getPlanById.mockResolvedValueOnce(null);
-    const missingPlan = await readAction(
-      await handleSubscriptionAction(
-        "user-1",
-        "top_up_subscription",
-        form({
-          targetPlanId: "starter",
-          paymentLane: "lightning_one_time",
-          accessDurationMonths: "1",
-        })
-      )
-    );
-    expect(missingPlan.error).toBe("Plan not found");
-
-    payments.getPlanById.mockResolvedValueOnce({
-      id: "starter",
-      name: "Starter",
-      price: "5",
-      isActive: false,
+  it("requires the current reviewed amount and explicit approval", async () => {
+    const subscription = paidSubscription({
+      id: "sub-1",
+      status: "ACTIVE",
+      billingCadence: "yearly",
+      currentPeriodEnd: new Date("2099-12-01T00:00:00Z"),
     });
-    const inactive = await readAction(
-      await handleSubscriptionAction(
-        "user-1",
-        "top_up_subscription",
-        form({
-          targetPlanId: "starter",
-          paymentLane: "lightning_one_time",
-          accessDurationMonths: "1",
-        })
-      )
-    );
-    expect(inactive.error).toBe("Plan is not available");
-
-    payments.getPlanPriceUsd.mockResolvedValueOnce(null);
-    const unpriced = await readAction(
-      await handleSubscriptionAction(
-        "user-1",
-        "top_up_subscription",
-        form({
-          targetPlanId: "starter",
-          paymentLane: "lightning_one_time",
-          accessDurationMonths: "3",
-        })
-      )
-    );
-    expect(unpriced.error).toContain("not available");
-
-    payments.createPlanInvoice.mockResolvedValueOnce({
-      invoice: "free_plan",
-      paymentHash: "hash",
-      amount: 0,
-      amountUsd: 0,
-      paymentId: "pay-free",
-      expiresAt: "2026-12-02T00:00:00.000Z",
+    payments.getUserSubscription.mockResolvedValue(subscription);
+    payments.getPlanPriceSats.mockResolvedValue(100000);
+    const stale = form({
+      planId: "creator",
+      acceptRenewal: "yes",
+      billingCadence: "yearly",
+      expectedAmountSats: "90000",
     });
-    const freeInvoice = await readAction(
-      await handleSubscriptionAction(
-        "user-1",
-        "top_up_subscription",
-        form({
-          targetPlanId: "starter",
-          paymentLane: "lightning_one_time",
-          accessDurationMonths: "6",
-        })
-      )
-    );
-    expect(freeInvoice.error).toContain("Free plan cannot be topped up");
-  });
-
-  it("returns a lightning invoice and fills missing plan labels", async () => {
-    payments.createPlanInvoice.mockResolvedValueOnce({
-      invoice: "lnbc1",
-      paymentHash: "hash",
-      amount: 1000,
-      amountUsd: 12,
-      paymentId: "pay-1",
-      expiresAt: "2026-12-02T00:00:00.000Z",
-      planName: null,
-      planId: null,
+    expect(
+      (
+        await readAction(
+          await handleSubscriptionAction("user", "accept_fixed_renewal", stale)
+        )
+      ).status
+    ).toBe(409);
+    const missingConsent = form({
+      planId: "creator",
+      billingCadence: "yearly",
+      expectedAmountSats: "100000",
     });
-    const result = await readAction(
-      await handleSubscriptionAction(
-        "user-1",
-        "top_up_subscription",
-        form({
-          targetPlanId: "starter",
-          paymentLane: "lightning_one_time",
-          accessDurationMonths: "1",
-        })
-      )
-    );
-    expect(result.success).toBe(true);
-    expect(result.invoice).toBe("lnbc1");
-    expect(result.planName).toBe("Starter");
-    expect(result.planId).toBe("starter");
-    expect(result.expiresAt).toBe("2026-12-02T00:00:00.000Z");
-    expect(result.billingPaymentMethod).toBe("lightning_one_time");
-  });
-
-  it("returns an invoice without spending from the saved wallet", async () => {
-    const invoice = await readAction(
-      await handleSubscriptionAction(
-        "user-1",
-        "top_up_subscription",
-        form({
-          targetPlanId: "starter",
-          paymentLane: "nwc_auto_renew",
-          accessDurationMonths: "1",
-        })
-      )
-    );
-    expect(invoice).toMatchObject({
-      invoice: "lnbc1",
-      billingPaymentMethod: "nwc_auto_renew",
-    });
-    expect(users.getDecryptedUserNWC).not.toHaveBeenCalled();
+    expect(
+      (
+        await readAction(
+          await handleSubscriptionAction(
+            "user",
+            "accept_fixed_renewal",
+            missingConsent
+          )
+        )
+      ).status
+    ).toBe(409);
     expect(nwc.payInvoice).not.toHaveBeenCalled();
-    expect(payments.manuallyVerifyPayment).not.toHaveBeenCalled();
   });
 
-  it("returns the configured upstream and generic error responses", async () => {
-    payments.getPlanPriceUsd.mockRejectedValueOnce(
-      new ExternalServiceError("btc down", 503)
+  it("routes stale settings top-ups to the live review without making a charge", async () => {
+    const result = await readAction(
+      await handleSubscriptionAction("user", "top_up_subscription", form())
     );
-    const upstream = await readAction(
-      await handleSubscriptionAction(
-        "user-1",
-        "top_up_subscription",
-        form({
-          targetPlanId: "starter",
-          paymentLane: "lightning_one_time",
-          accessDurationMonths: "1",
-        })
-      )
-    );
-    expect(upstream.status).toBe(503);
-    expect(upstream.error).toBe("btc down");
-
-    payments.createPlanInvoice.mockRejectedValueOnce(new Error("invoice"));
-    const failed = await readAction(
-      await handleSubscriptionAction(
-        "user-1",
-        "top_up_subscription",
-        form({
-          targetPlanId: "starter",
-          paymentLane: "lightning_one_time",
-          accessDurationMonths: "1",
-        })
-      )
-    );
-    expect(failed.status).toBe(502);
-
-    payments.createPlanInvoice.mockRejectedValueOnce("boom");
-    const text = await readAction(
-      await handleSubscriptionAction(
-        "user-1",
-        "top_up_subscription",
-        form({
-          targetPlanId: "starter",
-          paymentLane: "lightning_one_time",
-          accessDurationMonths: "1",
-        })
-      )
-    );
-    expect(text.status).toBe(502);
+    expect(result.status).toBe(409);
+    expect(result.error).toContain("review");
+    expect(nwc.payInvoice).not.toHaveBeenCalled();
   });
 });

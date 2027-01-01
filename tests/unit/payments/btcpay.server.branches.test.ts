@@ -7,6 +7,7 @@ interface FetchResponse {
   status: number;
   statusText: string;
   text: () => Promise<string>;
+  json: () => Promise<unknown>;
 }
 
 const envState = vi.hoisted(() => {
@@ -44,6 +45,7 @@ const fetchMock = vi.fn(
     status: 200,
     statusText: "OK",
     text: () => Promise.resolve("{}"),
+    json: () => Promise.resolve({}),
   })
 );
 
@@ -57,6 +59,7 @@ function response(
     status,
     statusText,
     text: () => Promise.resolve(body),
+    json: async (): Promise<unknown> => JSON.parse(body) as unknown,
   };
 }
 
@@ -118,11 +121,10 @@ describe("BTCPay configuration and invoices", () => {
     configure({ BTCPAY_API_KEY: undefined });
     await expect(
       btcpayCreateInvoice({
-        amountUsd: 10,
+        amountSats: 1000000,
         paymentId: "pay-1",
         userId: "user-1",
         planId: "pro",
-        planLabel: "Pro",
       })
     ).rejects.toThrow("BTCPay is not configured");
     await expect(btcpayGetInvoiceSnapshot("inv-1")).rejects.toThrow(
@@ -133,24 +135,43 @@ describe("BTCPay configuration and invoices", () => {
 
   it("posts a yearly checkout and keeps a numeric expiration", async () => {
     configure({ BTCPAY_STORE_ID: "store/id", APP_URL: "https://app.example" });
-    fetchMock.mockResolvedValueOnce(
-      response(
-        200,
-        JSON.stringify({
-          id: "inv-1",
-          checkoutLink: "https://btcpay.example/i/inv-1",
-          expirationTime: 1_700_000_000,
-        })
+    fetchMock
+      .mockResolvedValueOnce(
+        response(
+          200,
+          JSON.stringify({
+            id: "inv-1",
+            checkoutLink: "https://btcpay.example/i/inv-1",
+            amount: "0.01000000",
+            currency: "BTC",
+            metadata: {
+              smartflowPaymentId: "pay-1",
+              smartflowUserId: "user-1",
+              smartflowPlanId: "founder",
+            },
+            expirationTime: 1_700_000_000,
+          })
+        )
       )
-    );
+      .mockResolvedValueOnce(
+        response(
+          200,
+          JSON.stringify([
+            {
+              paymentMethodId: "BTC-CHAIN",
+              currency: "BTC",
+              due: "0.01000000",
+            },
+          ])
+        )
+      );
 
     await expect(
       btcpayCreateInvoice({
-        amountUsd: 10.5,
+        amountSats: 1000000,
         paymentId: "pay-1",
         userId: "user-1",
         planId: "founder",
-        planLabel: "Founder",
       })
     ).resolves.toEqual({
       id: "inv-1",
@@ -162,13 +183,14 @@ describe("BTCPay configuration and invoices", () => {
       "https://btcpay.example/api/v1/stores/store%2Fid/invoices",
       {
         method: "POST",
+        signal: expect.any(AbortSignal) as unknown,
         headers: {
           "Content-Type": "application/json",
           Authorization: "token key",
         },
         body: JSON.stringify({
-          amount: "10.50",
-          currency: "USD",
+          amount: "0.01000000",
+          currency: "BTC",
           metadata: {
             smartflowPaymentId: "pay-1",
             smartflowUserId: "user-1",
@@ -176,6 +198,10 @@ describe("BTCPay configuration and invoices", () => {
           },
           checkout: {
             expirationMinutes: BTCPAY_ONCHAIN_CHECKOUT_EXPIRATION_MINUTES,
+            paymentMethods: ["BTC-CHAIN"],
+            lazyPaymentMethods: false,
+            paymentTolerance: 0,
+            speedPolicy: "MediumSpeed",
             redirectURL: "https://app.example/dashboard?btcpayPaid=1",
           },
         }),
@@ -185,24 +211,43 @@ describe("BTCPay configuration and invoices", () => {
 
   it("omits checkout redirect and a non-numeric expiration", async () => {
     configure({ APP_URL: "   " });
-    fetchMock.mockResolvedValueOnce(
-      response(
-        200,
-        JSON.stringify({
-          id: "inv-2",
-          checkoutLink: "https://btcpay.example/i/inv-2",
-          expirationTime: "1700",
-        })
+    fetchMock
+      .mockResolvedValueOnce(
+        response(
+          200,
+          JSON.stringify({
+            id: "inv-2",
+            checkoutLink: "https://btcpay.example/i/inv-2",
+            amount: "0.01",
+            currency: "BTC",
+            metadata: {
+              smartflowPaymentId: "pay-2",
+              smartflowUserId: "user-1",
+              smartflowPlanId: "pro",
+            },
+            expirationTime: "1700",
+          })
+        )
       )
-    );
+      .mockResolvedValueOnce(
+        response(
+          200,
+          JSON.stringify([
+            {
+              paymentMethodId: "BTC-CHAIN",
+              currency: "BTC",
+              due: "0.01000000",
+            },
+          ])
+        )
+      );
 
     await expect(
       btcpayCreateInvoice({
-        amountUsd: 10,
+        amountSats: 1000000,
         paymentId: "pay-2",
         userId: "user-1",
         planId: "pro",
-        planLabel: "Pro",
       })
     ).resolves.toEqual({
       id: "inv-2",
@@ -223,11 +268,10 @@ describe("BTCPay configuration and invoices", () => {
     );
     const server = await serviceError(() =>
       btcpayCreateInvoice({
-        amountUsd: 10,
+        amountSats: 1000000,
         paymentId: "pay-3",
         userId: "user-1",
         planId: "pro",
-        planLabel: "Pro",
       })
     );
     expect(server.message).toBe(
@@ -241,11 +285,10 @@ describe("BTCPay configuration and invoices", () => {
     );
     const client = await serviceError(() =>
       btcpayCreateInvoice({
-        amountUsd: 10,
+        amountSats: 1000000,
         paymentId: "pay-4",
         userId: "user-1",
         planId: "pro",
-        planLabel: "Pro",
       })
     );
     expect(client.statusCode).toBe(400);
@@ -254,11 +297,10 @@ describe("BTCPay configuration and invoices", () => {
     fetchMock.mockResolvedValueOnce(response(400, "", "Bad Request"));
     await serviceError(() =>
       btcpayCreateInvoice({
-        amountUsd: 10,
+        amountSats: 1000000,
         paymentId: "pay-5",
         userId: "user-1",
         planId: "pro",
-        planLabel: "Pro",
       })
     );
     const messages = logger.logError.mock.calls.map((call) => {
@@ -276,11 +318,10 @@ describe("BTCPay configuration and invoices", () => {
     fetchMock.mockResolvedValueOnce(response(200, "not-json"));
     const invalid = await serviceError(() =>
       btcpayCreateInvoice({
-        amountUsd: 10,
+        amountSats: 1000000,
         paymentId: "pay-6",
         userId: "user-1",
         planId: "pro",
-        planLabel: "Pro",
       })
     );
     expect(invalid.message).toBe("Invalid response from payment provider.");
@@ -296,41 +337,126 @@ describe("BTCPay configuration and invoices", () => {
     );
     await serviceError(() =>
       btcpayCreateInvoice({
-        amountUsd: 1,
+        amountSats: 1000000,
         paymentId: "pay-7",
         userId: "user-1",
         planId: "pro",
-        planLabel: "Pro",
       })
     );
     await serviceError(() =>
       btcpayCreateInvoice({
-        amountUsd: 1,
+        amountSats: 1000000,
         paymentId: "pay-8",
         userId: "user-1",
         planId: "pro",
-        planLabel: "Pro",
       })
     );
     await serviceError(() =>
       btcpayCreateInvoice({
-        amountUsd: 1,
+        amountSats: 1000000,
         paymentId: "pay-9",
         userId: "user-1",
         planId: "pro",
-        planLabel: "Pro",
       })
     );
     await serviceError(() =>
       btcpayCreateInvoice({
-        amountUsd: 1,
+        amountSats: 1000000,
         paymentId: "pay-10",
         userId: "user-1",
         planId: "pro",
-        planLabel: "Pro",
       })
     );
     expect(logger.logError).toHaveBeenCalled();
+  });
+
+  it("rejects mismatched BTCPay totals before returning a checkout link", async () => {
+    const terms = {
+      paymentId: "pay",
+      userId: "buyer",
+      planId: "founder",
+      amountSats: 1000000,
+    };
+    const metadata = {
+      smartflowPaymentId: "pay",
+      smartflowUserId: "buyer",
+      smartflowPlanId: "founder",
+    };
+    const invoice = {
+      id: "inv",
+      checkoutLink: "https://btcpay.example/i/inv",
+      currency: "BTC",
+      amount: "0.01000000",
+      metadata,
+    };
+    fetchMock.mockResolvedValueOnce(
+      response(200, JSON.stringify({ ...invoice, amount: "0.1" }))
+    );
+    await expect(btcpayCreateInvoice(terms)).rejects.toThrow(
+      "Invalid response"
+    );
+    fetchMock.mockResolvedValueOnce(response(200, JSON.stringify(invoice)));
+    fetchMock.mockResolvedValueOnce(
+      response(
+        200,
+        JSON.stringify([
+          { paymentMethodId: "BTC-CHAIN", currency: "BTC", due: "0.01000001" },
+        ])
+      )
+    );
+    await expect(btcpayCreateInvoice(terms)).rejects.toThrow(
+      "differs from the reviewed price"
+    );
+  });
+
+  it("requires the matching BTC invoice and full accounted on-chain settlement", async () => {
+    const terms = {
+      paymentId: "pay",
+      userId: "buyer",
+      planId: "founder",
+      amountSats: 1000000,
+    };
+    const metadata = {
+      smartflowPaymentId: "pay",
+      smartflowUserId: "buyer",
+      smartflowPlanId: "founder",
+    };
+    const invoice = {
+      id: "inv",
+      currency: "BTC",
+      amount: "0.01000000",
+      metadata,
+      status: "Settled",
+    };
+    fetchMock.mockResolvedValueOnce(
+      response(200, JSON.stringify({ ...invoice, id: "wrong" }))
+    );
+    await expect(btcpayGetInvoiceSnapshot("inv", terms)).rejects.toThrow(
+      "different invoice terms"
+    );
+    for (const [value, status, expected] of [
+      ["0.00999999", "Settled", 0],
+      ["0.01", "Processing", 0],
+      ["0.01", "Settled", 1],
+    ]) {
+      fetchMock.mockResolvedValueOnce(response(200, JSON.stringify(invoice)));
+      fetchMock.mockResolvedValueOnce(
+        response(
+          200,
+          JSON.stringify([
+            {
+              paymentMethodId: "BTC-CHAIN",
+              currency: "BTC",
+              paymentMethodPaid: value,
+              payments: [{ value, status }],
+            },
+          ])
+        )
+      );
+      expect(
+        (await btcpayGetInvoiceSnapshot("inv", terms)).maxOnChainConfirmations
+      ).toBe(expected);
+    }
   });
 
   it("loads an invoice snapshot and preserves the provider status on failure", async () => {
@@ -351,6 +477,7 @@ describe("BTCPay configuration and invoices", () => {
     expect(fetchMock).toHaveBeenCalledWith(
       "https://btcpay.example/api/v1/stores/store/invoices/inv%2F1",
       {
+        signal: expect.any(AbortSignal) as unknown,
         headers: {
           "Content-Type": "application/json",
           Authorization: "token key",

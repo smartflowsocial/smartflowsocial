@@ -17,6 +17,7 @@ import {
   getAvailableCheckoutMethods,
 } from "~/features/payments/checkout/checkout-method-config";
 import type { PlanCheckoutPricing } from "~/features/payments/checkout/checkout-pricing";
+import { formatSats } from "~/features/payments/checkout/hosted-offer";
 import { CheckoutSummary } from "~/features/payments/components/checkout/CheckoutSummary";
 import { PaymentMethodSelector } from "~/features/payments/components/checkout/PaymentMethodSelector";
 import { TrustStrip } from "~/features/payments/components/checkout/TrustStrip";
@@ -24,7 +25,7 @@ import { TrustStrip } from "~/features/payments/components/checkout/TrustStrip";
 export interface FounderCheckoutPlan {
   id: string;
   name: string;
-  oneTimePriceUsd: number;
+  oneTimePriceSats: number | null;
   checkoutPricing: PlanCheckoutPricing;
 }
 
@@ -82,7 +83,10 @@ export function FounderCheckoutModal({
                 One-time lifetime access
               </p>
               <p className="text-text text-lg font-semibold tabular-nums">
-                {plan.name} · ${plan.oneTimePriceUsd}{" "}
+                {plan.name} ·{" "}
+                {plan.oneTimePriceSats == null
+                  ? "Unavailable"
+                  : formatSats(plan.oneTimePriceSats)}{" "}
                 <span className="text-text-secondary text-base font-normal">
                   one-time
                 </span>
@@ -166,7 +170,7 @@ export function FounderCheckoutModal({
                 type="button"
                 className="focus-ring border-border bg-canvas text-text-secondary hover:bg-surface-hover/60 order-2 rounded-lg border px-4 py-2.5 text-sm font-medium sm:order-1"
               >
-                Cancel
+                Change plan
               </button>
             </DialogClose>
             <div className="order-1 flex w-full flex-col gap-2 sm:order-2 sm:max-w-md sm:flex-1">

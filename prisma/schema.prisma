@@ -25,6 +25,7 @@ model User {
   enableMirrorBlossom        Boolean        @default(false)
   mirrorUploadUrls           String[]       @default([])
   encryptedNwc               String?
+  nwcAuthorizationVersion    Int            @default(0)
   nwcEnabled                 Boolean        @default(false)
   nwcLastUsed                DateTime?
   mutedList                  Json?
@@ -1246,6 +1247,10 @@ model Payment {
   userId         String
   amount         Int
   amountUsd      Decimal?
+  fixedPrice     Boolean       @default(false)
+  renewalPeriodEnd DateTime?
+  walletChargeStartedAt DateTime?
+  nwcAuthorizationVersion Int?
   billingCadence BillingCadence?
   accessDurationMonths Int?
   billingPaymentMethod BillingPaymentMethod?
@@ -1271,6 +1276,8 @@ model Payment {
   contestPayoutFor Contest? @relation("ContestPayoutPayment", fields: [contestPayoutForId], references: [id], onDelete: SetNull)
   /** BTCPay Greenfield invoice id (Founder on-chain checkout). */
   btcpayInvoiceId String? @unique
+
+  @@unique([userId, renewalPeriodEnd])
 }
 
 enum PlanBillingModel {
@@ -1283,7 +1290,7 @@ enum PlanBillingModel {
 model Plan {
   id                           String             @id
   name                         String
-  price                        Decimal
+  price                        Decimal?
   description                  String?
   features                     Json
   maxPostsPerMonth             Int?
@@ -1343,7 +1350,8 @@ model PlanPrice {
   billingCadence      BillingCadence
   accessDurationMonths Int
   paymentMethod       BillingPaymentMethod
-  priceUsd            Decimal
+  priceUsd            Decimal?
+  priceSats           Int?
   isActive            Boolean             @default(true)
   createdAt           DateTime            @default(now())
   updatedAt           DateTime            @updatedAt
@@ -1361,6 +1369,7 @@ model Subscription {
   status             SubscriptionStatus @default(INACTIVE)
   /** How this subscription is expected to renew: manual invoices or NWC auto-renew. */
   renewalMode        String             @default("manual")
+  renewalPriceSats   Int?
   billingCadence     BillingCadence     @default(monthly)
   accessDurationMonths Int              @default(1)
   paymentMethod      BillingPaymentMethod @default(lightning_one_time)

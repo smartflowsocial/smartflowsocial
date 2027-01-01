@@ -1,8 +1,9 @@
+import { prisma } from "~/lib/prisma.server";
+
+import { FIXED_AUTO_RENEW_MODE } from "../checkout/hosted-offer";
 /**
  * Subscription renewal data access. Prisma usage for renewal cron confined here.
  */
-
-import { prisma } from "~/lib/prisma.server";
 
 export async function findPlanById(planId: string) {
   return prisma.plan.findUnique({
@@ -117,8 +118,20 @@ export async function findOpenRenewalPaymentForPeriod(params: {
       userId: params.userId,
       purpose: "SUBSCRIPTION",
       billingPaymentMethod: "nwc_auto_renew",
-      createdAt: { gte: params.periodEnd },
-      status: { in: ["PENDING", "COMPLETED"] },
+      OR: [
+        { renewalPeriodEnd: params.periodEnd },
+        {
+          fixedPrice: false,
+          createdAt: { gte: params.periodEnd },
+          OR: [
+            { status: { in: ["PENDING", "COMPLETED"] } },
+            {
+              status: "EXPIRED",
+              NOT: { failureReason: "Provider confirmed unpaid" },
+            },
+          ],
+        },
+      ],
     },
     orderBy: { createdAt: "desc" },
     select: {
@@ -127,16 +140,96 @@ export async function findOpenRenewalPaymentForPeriod(params: {
       invoice: true,
       expiresAt: true,
       subscriptionId: true,
+      walletChargeStartedAt: true,
+      fixedPrice: true,
+      amount: true,
+      billingCadence: true,
     },
   });
 }
 
-export async function attachPaymentSubscription(
+/** Sample outstanding invoices for recovery without submitting a wallet charge. */
+export async function listSubscriptionPaymentsForReconciliation(now: Date) {
+  return prisma.payment.findMany({
+    where: {
+      purpose: "SUBSCRIPTION",
+      status: "PENDING",
+      amount: { gt: 0 },
+      OR: [
+        { expiresAt: { lte: now } },
+        { walletChargeStartedAt: { not: null } },
+        { btcpayInvoiceId: { not: null } },
+      ],
+    },
+    orderBy: { updatedAt: "asc" },
+    take: 8,
+    select: { id: true },
+  });
+}
+
+export async function markSubscriptionPaymentReconciled(id: string, now: Date) {
+  await prisma.payment.updateMany({
+    where: { id, status: "PENDING" },
+    data: { updatedAt: now },
+  });
+}
+
+export async function claimCheckoutWalletCharge(
   paymentId: string,
-  subscriptionId: string
-): Promise<void> {
-  await prisma.payment.update({
-    where: { id: paymentId },
-    data: { subscriptionId },
+  walletVersion: number
+) {
+  const claimed = await prisma.payment.updateMany({
+    where: {
+      id: paymentId,
+      status: "PENDING",
+      walletChargeStartedAt: null,
+      User: {
+        nwcEnabled: true,
+        isChild: false,
+        nwcAuthorizationVersion: walletVersion,
+      },
+    },
+    data: {
+      walletChargeStartedAt: new Date(),
+      nwcAuthorizationVersion: walletVersion,
+    },
+  });
+  return claimed.count === 1;
+}
+
+export async function claimRenewalWalletCharge(params: {
+  paymentId: string;
+  subscriptionId: string;
+  planId: string;
+  periodEnd: Date;
+  billingCadence: "monthly" | "yearly";
+  amountSats: number;
+}) {
+  const claimed = await prisma.payment.updateMany({
+    where: {
+      id: params.paymentId,
+      status: "PENDING",
+      walletChargeStartedAt: null,
+      Subscription: {
+        id: params.subscriptionId,
+        planId: params.planId,
+        currentPeriodEnd: params.periodEnd,
+        billingCadence: params.billingCadence,
+        paymentMethod: "nwc_auto_renew",
+        renewalMode: FIXED_AUTO_RENEW_MODE,
+        renewalPriceSats: params.amountSats,
+        cancelAtPeriodEnd: false,
+        User: { nwcEnabled: true, isChild: false },
+      },
+    },
+    data: { walletChargeStartedAt: new Date() },
+  });
+  return claimed.count === 1;
+}
+
+export async function clearSubscriptionWalletCharge(paymentId: string) {
+  await prisma.payment.updateMany({
+    where: { id: paymentId, status: "PENDING" },
+    data: { walletChargeStartedAt: null, nwcAuthorizationVersion: null },
   });
 }

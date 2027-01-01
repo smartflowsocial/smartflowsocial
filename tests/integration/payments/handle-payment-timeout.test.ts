@@ -27,6 +27,7 @@ const { mockPrisma } = vi.hoisted(() => {
       create: vi.fn(),
       findUnique: vi.fn(),
       findMany: vi.fn(),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
       update: vi.fn(),
     },
     subscription: {
@@ -77,11 +78,12 @@ describe("handlePaymentTimeout", () => {
     await handlePaymentTimeout(TEST_PAYMENT_ID);
 
     expect(
-      mockPrisma.payment.update as ReturnType<typeof vi.fn>
+      mockPrisma.payment.updateMany as ReturnType<typeof vi.fn>
     ).toHaveBeenCalledWith({
-      where: { id: TEST_PAYMENT_ID },
+      where: { id: TEST_PAYMENT_ID, status: "PENDING" },
       data: {
         status: "EXPIRED",
+        walletChargeStartedAt: null,
         // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment -- Jest expect matchers have complex types
         failedAt: expect.any(Date),
         failureReason: "Payment timeout",
@@ -91,9 +93,9 @@ describe("handlePaymentTimeout", () => {
 
   it("should handle errors gracefully (not throw)", async () => {
     const error = new Error("Database error");
-    (mockPrisma.payment.update as ReturnType<typeof vi.fn>).mockRejectedValue(
-      error
-    );
+    (
+      mockPrisma.payment.updateMany as ReturnType<typeof vi.fn>
+    ).mockRejectedValue(error);
 
     // Should not throw - timeout handler should be resilient
     await expect(handlePaymentTimeout(TEST_PAYMENT_ID)).resolves.not.toThrow();

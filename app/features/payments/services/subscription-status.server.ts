@@ -1,3 +1,4 @@
+import { FIXED_AUTO_RENEW_MODE } from "~/features/payments/checkout/hosted-offer";
 import {
   getUserPlanType,
   type UserSubscription,
@@ -59,7 +60,7 @@ export function deriveBillingCommMode(
   }
   if (
     subscription.paymentMethod === "nwc_auto_renew" &&
-    subscription.renewalMode === "auto_renew" &&
+    subscription.renewalMode === FIXED_AUTO_RENEW_MODE &&
     user.nwcEnabled &&
     Boolean(user.encryptedNwc)
   ) {
@@ -288,6 +289,6 @@ export function needsNwcActionRequired(params: {
   const { subscription, user } = params;
   if (subscription.Plan?.enableLifetimeAccess) return false;
   if (subscription.paymentMethod !== "nwc_auto_renew") return false;
-  if (subscription.renewalMode !== "auto_renew") return false;
+  if (subscription.renewalMode !== FIXED_AUTO_RENEW_MODE) return false;
   return !user.nwcEnabled || !user.encryptedNwc;
 }

@@ -29,6 +29,7 @@ export function interpretIncomingInvoiceLookup(args: {
   raw: unknown;
   expectedPaymentHash: string;
   expectedAmountSats: number;
+  requireExactTerms?: boolean;
 }): IncomingLookupVerdict {
   const expectedHash = normalizePaymentHex(args.expectedPaymentHash);
   if (!expectedHash) {
@@ -62,11 +63,15 @@ export function interpretIncomingInvoiceLookup(args: {
   }
 
   const amountProvided = obj["amount"] !== undefined && obj["amount"] !== null;
-  let amountMatches = true;
+  if (
+    args.requireExactTerms &&
+    (!amountProvided || (!returnedHash && !preimage))
+  ) {
+    return { kind: "inconclusive", reason: "invoice_terms_missing" };
+  }
   if (amountProvided) {
     const amount = amountSatsFromMillisatoshis(obj["amount"]);
-    amountMatches = amount.ok && amount.amountSats === args.expectedAmountSats;
-    if (!amountMatches) {
+    if (!amount.ok || amount.amountSats !== args.expectedAmountSats) {
       return { kind: "inconclusive", reason: "amount_mismatch" };
     }
   }
@@ -114,6 +119,7 @@ export async function lookupIncomingInvoice(args: {
   lookup: (paymentHash: string) => Promise<unknown>;
   paymentHash: string;
   expectedAmountSats: number;
+  requireExactTerms?: boolean;
   timeoutMs: number;
 }): Promise<IncomingLookupVerdict> {
   const timeoutMs = Number.isFinite(args.timeoutMs)
@@ -148,6 +154,7 @@ export async function lookupIncomingInvoice(args: {
       raw,
       expectedPaymentHash: args.paymentHash,
       expectedAmountSats: args.expectedAmountSats,
+      requireExactTerms: args.requireExactTerms,
     });
   } catch {
     return { kind: "inconclusive", reason: "lookup_failed" };

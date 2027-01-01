@@ -8,14 +8,13 @@ export interface LoaderPlanCheckoutPricing extends PlanCheckoutPricing {}
 export interface PricingPagePlan {
   id: string;
   name: string;
-  monthlyPriceUsd: number;
-  yearlyPriceUsd: number;
+  monthlyPriceSats: number | null;
+  yearlyPriceSats: number | null;
   /** Shown under yearly price for Creator/Pro when yearly < 12× monthly. */
   yearlySavingsNote: string | null;
   checkoutPricing: LoaderPlanCheckoutPricing;
   description: string;
   features: Record<string, boolean | string>;
-  isPopular: boolean;
   planBillingModel: "free" | "recurring" | "lifetime" | "disabled";
   purchasable: boolean;
   isComingSoon: boolean;
@@ -29,7 +28,7 @@ export interface FounderOfferingPayload {
   id: string;
   name: string;
   description: string;
-  oneTimePriceUsd: number;
+  oneTimePriceSats: number | null;
   seatCap: number;
   seatsClaimed: number;
   seatsRemaining: number;
@@ -41,19 +40,10 @@ export interface FounderOfferingPayload {
 }
 
 export function yearlySavingsLabel(
-  monthlyUsd: number,
-  yearlyUsd: number
+  monthlySats: number | null,
+  yearlySats: number | null
 ): string | null {
-  if (monthlyUsd <= 0 || yearlyUsd <= 0) return null;
-  const fullYear = monthlyUsd * 12;
-  if (yearlyUsd >= fullYear - 0.01) return null;
-  const pct = Math.round((1 - yearlyUsd / fullYear) * 100);
-  const monthsFree = Math.round((fullYear - yearlyUsd) / monthlyUsd);
-  if (monthsFree >= 2 && monthsFree <= 12) {
-    return `${monthsFree} months free`;
-  }
-  if (pct > 0) {
-    return null;
-  }
-  return null;
+  return monthlySats != null && yearlySats === monthlySats * 10
+    ? "12 months for the price of 10"
+    : null;
 }

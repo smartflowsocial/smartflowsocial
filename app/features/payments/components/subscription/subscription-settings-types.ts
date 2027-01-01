@@ -3,7 +3,7 @@ import type { BillingContext } from "~/features/payments/types/subscription-bill
 export interface Plan {
   id: string;
   name: string;
-  price: number;
+
   enableLifetimeAccess: boolean;
 }
 
@@ -12,6 +12,8 @@ export interface Subscription {
   planId: string | null;
   status: string;
   renewalMode?: string;
+  renewalPriceSats?: number | null;
+  currentRenewalOfferSats?: number | null;
   billingCadence?: string;
   accessDurationMonths?: number;
   billingPaymentMethod?: string;

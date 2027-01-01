@@ -11,6 +11,7 @@ import {
 import {
   countActiveSubscriptionsForPlan,
   getAllPlans,
+  getOpenSubscriptionPayment,
   getUserSubscription,
   listActivePlanPricesForPlans,
   PlanBillingModel,
@@ -26,33 +27,13 @@ import { yearlySavingsLabel } from "~/features/payments/types/plan-loader.types"
 import { getUserNWC } from "~/features/user";
 import { featureFlags } from "~/lib/feature-flags.server";
 
+import { isBtcpayConfigured } from "../btcpay.server";
+
 const GRID_CALLOUTS: Record<string, string[]> = {
-  free: [
-    "Full product access with strict hard caps",
-    "Bulk scheduling, up to 10 scheduled items",
-    "1 queue",
-    "Browse broadcasts (no sending)",
-    "Paid plans unlock full send volume",
-  ],
-  starter: [
-    "1 serious account",
-    "2 queues",
-    "5 GB storage / 20 GB uploads",
-    "50 MB max file size",
-    "Up to 50 scheduled items",
-  ],
-  creator: [
-    "Up to 2 accounts",
-    "More scheduling and queue headroom",
-    "Broadcast sending included",
-    "Hosted media included",
-  ],
-  pro: [
-    "Up to 5 accounts",
-    "Highest workflow and queue capacity",
-    "Largest hosted media allocation",
-    "Blastr fanout distribution included",
-  ],
+  free: ["1 account", "10 items scheduled at a time", "1 queue"],
+  starter: ["1 account", "50 items scheduled at a time", "2 queues"],
+  creator: ["2 accounts", "200 items scheduled at a time", "5 queues"],
+  pro: ["5 accounts", "1,000 items scheduled at a time", "15 queues"],
 };
 
 function calloutsForPlan(planId: string): string[] {
@@ -75,10 +56,10 @@ const FOUNDER_BENEFITS = [
 ];
 
 const PLAN_SUBTITLES: Record<string, string> = {
-  free: "Try everything with strict limits before you pay",
-  starter: "Cheapest paid tier for one serious account",
-  creator: "Best solo plan with more workflow headroom",
-  pro: "Multi-account tier with top infra and fanout",
+  free: "For one account with a small queue",
+  starter: "More room for one account",
+  creator: "For up to two accounts",
+  pro: "For up to five accounts",
 };
 
 function pricingPageDisplayName(planId: string, dbName: string): string {
@@ -107,35 +88,19 @@ function toBillingModelString(
 
 function buildCheckoutPricing(
   planId: string,
-  monthlyAutoRenewUsd: number,
-  yearlyAutoRenewUsd: number,
   priceIndex: Map<string, number>
 ): PricingPagePlan["checkoutPricing"] {
-  const lightning1 =
-    priceIndex.get(`${planId}:monthly:1:lightning_one_time`) ??
-    monthlyAutoRenewUsd;
-  const lightning3 =
-    priceIndex.get(`${planId}:monthly:3:lightning_one_time`) ??
-    monthlyAutoRenewUsd * 3;
-  const lightning6 =
-    priceIndex.get(`${planId}:monthly:6:lightning_one_time`) ??
-    monthlyAutoRenewUsd * 6;
-  const lightningYearly =
-    priceIndex.get(`${planId}:yearly:12:lightning_one_time`) ??
-    yearlyAutoRenewUsd;
-  const btcOnchainYearly =
-    priceIndex.get(`${planId}:yearly:12:btc_btcpay_onchain`) ?? null;
-
+  const price = (sku: string) => priceIndex.get(`${planId}:${sku}`) ?? null;
   return {
-    nwcAutoRenewMonthlyUsd: monthlyAutoRenewUsd,
-    nwcAutoRenewYearlyUsd: yearlyAutoRenewUsd,
-    lightningOneTimeMonthlyUsd: {
-      1: lightning1,
-      3: lightning3,
-      6: lightning6,
+    nwcAutoRenewMonthlySats: price("monthly:1:nwc_auto_renew"),
+    nwcAutoRenewYearlySats: price("yearly:12:nwc_auto_renew"),
+    lightningOneTimeMonthlySats: {
+      1: price("monthly:1:lightning_one_time"),
+      3: price("monthly:3:lightning_one_time"),
+      6: price("monthly:6:lightning_one_time"),
     },
-    lightningOneTimeYearlyUsd: lightningYearly,
-    btcOnchainYearlyUsd: btcOnchainYearly,
+    lightningOneTimeYearlySats: price("yearly:12:lightning_one_time"),
+    btcOnchainYearlySats: price("yearly:12:btc_btcpay_onchain"),
   };
 }
 
@@ -237,7 +202,7 @@ export async function loadPlansData(request: Request) {
   const priceIndex = new Map<string, number>();
   for (const row of planPrices) {
     const key = `${row.planId}:${row.billingCadence}:${row.accessDurationMonths}:${row.paymentMethod}`;
-    priceIndex.set(key, row.priceUsd);
+    priceIndex.set(key, row.priceSats);
   }
 
   let seatsClaimed = 0;
@@ -250,39 +215,29 @@ export async function loadPlansData(request: Request) {
     const isTeams = plan.id === "teams";
     const isRecurring = plan.planBillingModel === PlanBillingModel.recurring;
 
-    let monthlyPriceUsd = 0;
-    let yearlyPriceUsd = 0;
-    let yearlySavingsNote: string | null = null;
-    let checkoutPricing = buildCheckoutPricing(plan.id, 0, 0, priceIndex);
-
-    if (isRecurring) {
-      monthlyPriceUsd =
-        priceIndex.get(`${plan.id}:monthly:1:nwc_auto_renew`) ??
-        Number(plan.price);
-      yearlyPriceUsd =
-        priceIndex.get(`${plan.id}:yearly:12:nwc_auto_renew`) ??
-        monthlyPriceUsd * 10;
-      yearlySavingsNote = yearlySavingsLabel(monthlyPriceUsd, yearlyPriceUsd);
-      checkoutPricing = buildCheckoutPricing(
-        plan.id,
-        monthlyPriceUsd,
-        yearlyPriceUsd,
-        priceIndex
-      );
-    }
+    const checkoutPricing = buildCheckoutPricing(plan.id, priceIndex);
+    const monthlyPriceSats = isRecurring
+      ? (checkoutPricing.lightningOneTimeMonthlySats[1] ?? null)
+      : null;
+    const yearlyPriceSats = isRecurring
+      ? checkoutPricing.lightningOneTimeYearlySats
+      : null;
+    const yearlySavingsNote = yearlySavingsLabel(
+      monthlyPriceSats,
+      yearlyPriceSats
+    );
 
     const subtitle = PLAN_SUBTITLES[plan.id] ?? plan.description ?? "";
 
     return {
       id: plan.id,
       name: pricingPageDisplayName(plan.id, plan.name),
-      monthlyPriceUsd,
-      yearlyPriceUsd,
+      monthlyPriceSats,
+      yearlyPriceSats,
       yearlySavingsNote,
       checkoutPricing,
       description: subtitle,
       features,
-      isPopular: plan.id === "creator",
       planBillingModel: toBillingModelString(plan.planBillingModel),
       purchasable: plan.purchasable,
       isComingSoon: plan.isComingSoon,
@@ -312,28 +267,20 @@ export async function loadPlansData(request: Request) {
   if (founderPlan?.founderSeatCap != null) {
     const cap = founderPlan.founderSeatCap;
     const remaining = Math.max(0, cap - seatsClaimed);
-    const once = Number(founderPlan.price);
-    const founderMonthlyNwc =
-      priceIndex.get(`${founderPlan.id}:monthly:1:nwc_auto_renew`) ?? once;
-    const founderYearlyNwc =
-      priceIndex.get(`${founderPlan.id}:yearly:12:nwc_auto_renew`) ?? once;
+    const checkoutPricing = buildCheckoutPricing(founderPlan.id, priceIndex);
+    const once = checkoutPricing.lightningOneTimeYearlySats;
     founderOffering = {
       id: founderPlan.id,
       name: founderPlan.name,
       description: founderPlan.description ?? "",
-      oneTimePriceUsd: once,
+      oneTimePriceSats: once,
       seatCap: cap,
       seatsClaimed,
       seatsRemaining: remaining,
-      canPurchase: founderPlan.purchasable && remaining > 0,
+      canPurchase: founderPlan.purchasable && once !== null && remaining > 0,
       benefits: FOUNDER_BENEFITS,
       features: mapPlanFeatures(founderPlan),
-      checkoutPricing: buildCheckoutPricing(
-        founderPlan.id,
-        founderMonthlyNwc,
-        founderYearlyNwc,
-        priceIndex
-      ),
+      checkoutPricing,
     };
   }
 
@@ -357,15 +304,40 @@ export async function loadPlansData(request: Request) {
         })
       : false;
 
+  const openPayment =
+    user && !user.isChild
+      ? await getOpenSubscriptionPayment(
+          user.id,
+          currentSubscription?.lastPaymentDate
+        )
+      : null;
+
   return {
     mainGridPlans,
+    openPayment: openPayment
+      ? {
+          invoice: openPayment.invoice,
+          paymentHash: openPayment.paymentHash,
+          paymentId: openPayment.id,
+          amount: openPayment.amount,
+          amountUsd: openPayment.amountUsd?.toNumber() ?? null,
+          expiresAt: openPayment.expiresAt?.toISOString() ?? null,
+          checkoutKind: openPayment.btcpayInvoiceId
+            ? ("btcpay" as const)
+            : ("lightning" as const),
+          awaitingSettlement:
+            openPayment.walletChargeStartedAt != null ||
+            (!openPayment.fixedPrice &&
+              openPayment.billingPaymentMethod === "nwc_auto_renew"),
+        }
+      : null,
     comparisonTablePlans,
     founderOffering,
     user: user ? { id: user.id, isEnabled: user.isEnabled } : null,
     linkedChildAccount: Boolean(user?.isChild),
     nwc: user ? nwc : null,
     subscriptionCheckoutV2Enabled: featureFlags.subscriptionCheckoutV2Enabled,
-    btcpayYearlyOnChainEnabled: true,
+    btcpayYearlyOnChainEnabled: isBtcpayConfigured(),
     billingCadences: ["monthly", "yearly"] as const,
     manualDurationsByCadence: {
       monthly: [1, 3, 6],

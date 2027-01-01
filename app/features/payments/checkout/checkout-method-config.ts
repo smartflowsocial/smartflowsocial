@@ -6,7 +6,7 @@ export type CheckoutPaymentMethodId =
   "auto_renew" | "lightning_one_time" | "btc_onchain";
 
 export function defaultCheckoutPaymentMethod(): CheckoutPaymentMethodId {
-  return "auto_renew";
+  return "lightning_one_time";
 }
 
 export function getAvailableCheckoutMethods(params: {
@@ -36,5 +36,5 @@ export function getAvailableCheckoutMethods(params: {
 }
 
 export function isRecommendedMethod(method: CheckoutPaymentMethodId): boolean {
-  return method === "auto_renew";
+  return method === defaultCheckoutPaymentMethod();
 }

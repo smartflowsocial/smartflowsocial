@@ -27,20 +27,24 @@ import { normalizeError } from "~/lib/errors";
 import { trackProductEvent } from "~/lib/product-events.server";
 import { ensureServerWebSocket } from "~/lib/websocket-polyfill.server";
 
+import { manuallyVerifyPayment } from "../data/payment-manual-verify.server";
 import {
   claimSubscriptionRenewalAttempt,
+  listSubscriptionPaymentsForReconciliation,
+  markSubscriptionPaymentReconciled,
   findPlanById,
   updateSubscriptionCancelAtPeriodEndAndMetadata,
   updateSubscriptionDunningState,
   updateSubscriptionToCanceled,
 } from "../repositories/subscription-renewal-data.server";
 
+import { hostedBillingPaused } from "./hosted-billing-pause.server";
 import { NwcChargeError, nwcChargeFailureNotice } from "./nwc-user-pay.server";
+import { isAutoRenewChargeEligible } from "./subscription-auto-renew.server";
 import {
-  isAutoRenewChargeEligible,
-  isFreePlanPrice,
-} from "./subscription-auto-renew.server";
-import { chargeAutoRenewSubscription } from "./subscription-renewal-charge.server";
+  chargeAutoRenewSubscription,
+  reconcileRenewalPayment,
+} from "./subscription-renewal-charge.server";
 
 // ============================================================================
 // Helper Functions
@@ -175,7 +179,6 @@ async function handleRenewalWithNWC(
     cancelAtPeriodEnd: boolean;
     Plan?: {
       name: string;
-      price: string;
       enableLifetimeAccess?: boolean;
     } | null;
   },
@@ -187,7 +190,7 @@ async function handleRenewalWithNWC(
     return;
   }
 
-  if (!isFreePlanPrice(subscription.Plan?.price)) {
+  if (subscription.planId !== "free") {
     const claimed = await claimSubscriptionRenewalAttempt(user.id, now);
     if (!claimed) return;
   }
@@ -205,12 +208,9 @@ async function handleRenewalWithNWC(
       plan: subscription.plan,
       currentPeriodEnd: subscription.currentPeriodEnd,
       Plan:
-        subscription.Plan &&
-        "name" in subscription.Plan &&
-        "price" in subscription.Plan
+        subscription.Plan && "name" in subscription.Plan
           ? {
               name: String(subscription.Plan.name),
-              price: String(subscription.Plan.price),
             }
           : null,
       billingCadence: subscription.billingCadence ?? "monthly",
@@ -418,7 +418,6 @@ async function processUserSubscription(
       renewalMode: string;
       Plan?: {
         name: string;
-        price: string;
         enableLifetimeAccess?: boolean;
       } | null;
     } | null;
@@ -444,6 +443,14 @@ async function processUserSubscription(
   if (!isSubscriptionExpired(subscription)) {
     return;
   }
+
+  if (
+    subscription.currentPeriodEnd &&
+    (await reconcileRenewalPayment(user.id, subscription.currentPeriodEnd))
+  )
+    return;
+
+  if (hostedBillingPaused() && subscription.planId !== "free") return;
 
   results.expired++;
 
@@ -493,7 +500,7 @@ async function processUserSubscription(
   };
 
   const renewWithWallet =
-    (isFreePlanPrice(subscription.Plan?.price) &&
+    (subscription.planId === "free" &&
       user.nwcEnabled &&
       Boolean(user.encryptedNwc)) ||
     isAutoRenewChargeEligible({
@@ -534,6 +541,14 @@ export async function checkAndRenewSubscriptions(): Promise<
   }
   ensureServerWebSocket();
   try {
+    const now = new Date();
+    const outstanding = await listSubscriptionPaymentsForReconciliation(now);
+    await Promise.all(
+      outstanding.map(async ({ id }) => {
+        await markSubscriptionPaymentReconciled(id, now);
+        await manuallyVerifyPayment(id);
+      })
+    );
     const notif = await runSubscriptionNotifications();
     results.notificationSent = notif.sent;
     results.notificationFailed = notif.failed;
@@ -546,33 +561,7 @@ export async function checkAndRenewSubscriptions(): Promise<
 
     for (const user of users) {
       try {
-        await processUserSubscription(
-          user as Record<string, unknown> & {
-            id: string;
-            npub: string;
-            nwcEnabled: boolean;
-            encryptedNwc: string | null;
-            Subscription: {
-              id: string;
-              planId: string | null;
-              plan: string | null;
-              currentPeriodEnd: Date | null;
-              cancelAtPeriodEnd?: boolean;
-              metadata?: unknown;
-              paymentMethod: SubscriptionBillingPaymentMethod;
-              renewalMode: string;
-              gracePeriodEndsAt?: Date | null;
-              nextRenewalAttemptAt?: Date | null;
-              billingCadence?: "monthly" | "yearly" | null;
-              Plan?: {
-                name: string;
-                price: string;
-                enableLifetimeAccess?: boolean;
-              } | null;
-            } | null;
-          },
-          results
-        );
+        await processUserSubscription(user, results);
       } catch (userError: unknown) {
         const errorMsg = `Error processing user ${user.id}: ${
           userError instanceof Error ? userError.message : String(userError)
@@ -622,7 +611,7 @@ async function attemptRenewal(
     planId: string | null;
     plan: string | null;
     currentPeriodEnd: Date | null;
-    Plan: { name: string; price: string } | null;
+    Plan: { name: string } | null;
     billingCadence?: "monthly" | "yearly" | null;
   }
 ): Promise<void> {
@@ -636,7 +625,7 @@ async function attemptRenewal(
     throw new Error(`Plan ${planId} not found`);
   }
 
-  if (isFreePlanPrice(plan.price)) {
+  if (planId === "free") {
     await handleFreePlanRenewal(user, planId, plan.name);
     return;
   }
@@ -655,7 +644,6 @@ async function attemptRenewal(
     subscriptionId: subscription.id,
     planId,
     planName: plan.name,
-    planPriceUsd: Number(plan.price),
     periodEnd: new Date(subscription.currentPeriodEnd),
     billingCadence: cadence,
   });

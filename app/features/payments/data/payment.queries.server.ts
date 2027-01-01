@@ -1,3 +1,5 @@
+import type { Prisma } from "@prisma/client";
+
 /**
  * Payment read-only queries: plans, subscription, payment history, status.
  */
@@ -8,6 +10,11 @@ import {
   parentSubscriptionGrantsRelayFanout,
 } from "~/features/payments/linked-account-subscription";
 import { prisma } from "~/lib/prisma.server";
+
+import {
+  isSupportedHostedOffer,
+  type HostedOffer,
+} from "../checkout/hosted-offer";
 
 /**
  * Gets a plan by its ID
@@ -35,53 +42,95 @@ export async function countActiveSubscriptionsForPlan(planId: string) {
   });
 }
 
-export async function listActivePlanPricesForPlans(planIds: string[]): Promise<
-  Array<{
-    planId: string;
-    billingCadence: "monthly" | "yearly";
-    accessDurationMonths: number;
-    paymentMethod:
-      "nwc_auto_renew" | "lightning_one_time" | "btc_btcpay_onchain";
-    priceUsd: number;
-  }>
-> {
+export async function listActivePlanPricesForPlans(planIds: string[]) {
   if (planIds.length === 0) return [];
   const rows = await prisma.planPrice.findMany({
-    where: { planId: { in: planIds }, isActive: true },
+    where: { planId: { in: planIds }, isActive: true, priceSats: { gt: 0 } },
     select: {
       planId: true,
       billingCadence: true,
       accessDurationMonths: true,
       paymentMethod: true,
-      priceUsd: true,
+      priceSats: true,
     },
   });
-  return rows.map((r) => ({
-    planId: r.planId,
-    billingCadence: r.billingCadence,
-    accessDurationMonths: r.accessDurationMonths,
-    paymentMethod: r.paymentMethod,
-    priceUsd: Number(r.priceUsd),
-  }));
+  return rows.flatMap((row) =>
+    row.priceSats != null && isSupportedHostedOffer(row)
+      ? [{ ...row, priceSats: row.priceSats }]
+      : []
+  );
 }
 
-export async function getPlanPriceUsd(params: {
-  planId: string;
-  billingCadence: "monthly" | "yearly";
-  accessDurationMonths: number;
-  paymentMethod: "nwc_auto_renew" | "lightning_one_time" | "btc_btcpay_onchain";
-}): Promise<number | null> {
+export async function getPlanPriceSats(
+  offer: HostedOffer
+): Promise<number | null> {
+  if (!isSupportedHostedOffer(offer)) return null;
   const row = await prisma.planPrice.findFirst({
     where: {
-      planId: params.planId,
-      billingCadence: params.billingCadence,
-      accessDurationMonths: params.accessDurationMonths,
-      paymentMethod: params.paymentMethod,
+      ...offer,
       isActive: true,
+      priceSats: { gt: 0 },
+      Plan: {
+        isActive: true,
+        purchasable: true,
+        planBillingModel: { in: ["recurring", "lifetime"] },
+      },
     },
-    select: { priceUsd: true },
+    select: { priceSats: true },
   });
-  return row ? Number(row.priceUsd) : null;
+  return row?.priceSats ?? null;
+}
+
+export function unresolvedSubscriptionPayments(
+  userId: string,
+  lastPaymentDate?: Date | null
+): Prisma.PaymentWhereInput {
+  return {
+    userId,
+    purpose: "SUBSCRIPTION",
+    status: { in: ["PENDING", "EXPIRED"] },
+    amount: { gt: 0 },
+    OR: [
+      { walletChargeStartedAt: { not: null } },
+      { status: "PENDING", fixedPrice: true },
+      {
+        status: "PENDING",
+        billingPaymentMethod: "nwc_auto_renew",
+        fixedPrice: false,
+      },
+      {
+        status: "EXPIRED",
+        billingPaymentMethod: "nwc_auto_renew",
+        fixedPrice: false,
+        createdAt: lastPaymentDate ? { gte: lastPaymentDate } : undefined,
+        NOT: { failureReason: "Provider confirmed unpaid" },
+      },
+      { status: "PENDING", btcpayInvoiceId: { not: null } },
+      { status: "PENDING", expiresAt: { gt: new Date() } },
+    ],
+  };
+}
+
+export async function getOpenSubscriptionPayment(
+  userId: string,
+  lastPaymentDate?: Date | null
+) {
+  return prisma.payment.findFirst({
+    where: unresolvedSubscriptionPayments(userId, lastPaymentDate),
+    orderBy: { createdAt: "desc" },
+    select: {
+      id: true,
+      invoice: true,
+      amount: true,
+      amountUsd: true,
+      paymentHash: true,
+      expiresAt: true,
+      btcpayInvoiceId: true,
+      walletChargeStartedAt: true,
+      billingPaymentMethod: true,
+      fixedPrice: true,
+    },
+  });
 }
 
 /**
@@ -163,6 +212,7 @@ export async function getUserPaymentHistory(userId: string) {
     where: {
       userId,
       status: "COMPLETED",
+      purpose: "SUBSCRIPTION",
     },
     orderBy: { paidAt: "desc" },
     take: 20,
@@ -174,16 +224,6 @@ export async function getUserPaymentHistory(userId: string) {
       paidAt: true,
       paymentMethod: true,
       paymentHash: true,
-      Subscription: {
-        select: {
-          Plan: {
-            select: {
-              name: true,
-              price: true,
-            },
-          },
-        },
-      },
     },
   });
 }

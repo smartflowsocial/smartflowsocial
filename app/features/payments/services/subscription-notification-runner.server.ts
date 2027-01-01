@@ -2,6 +2,9 @@ import { findUsersForBillingNotifications } from "~/features/payments/repositori
 import { deliverSubscriptionNotificationDm } from "~/features/payments/services/subscription-notification-delivery.server";
 import { computeDueNotificationIntents } from "~/features/payments/services/subscription-notification-policy.server";
 
+import { FIXED_AUTO_RENEW_MODE } from "../checkout/hosted-offer";
+import { getPlanPriceSats } from "../data/payment.queries.server";
+
 export interface SubscriptionNotificationRunResult {
   usersScanned: number;
   intentsProcessed: number;
@@ -37,6 +40,17 @@ export async function runSubscriptionNotifications(
     }
 
     try {
+      const currentOffer =
+        sub.renewalMode === FIXED_AUTO_RENEW_MODE && sub.planId
+          ? await getPlanPriceSats({
+              planId: sub.planId,
+              billingCadence: sub.billingCadence,
+              accessDurationMonths: sub.billingCadence === "yearly" ? 12 : 1,
+              paymentMethod: "nwc_auto_renew",
+            })
+          : null;
+      const accepted =
+        currentOffer != null && currentOffer === sub.renewalPriceSats;
       const intents = computeDueNotificationIntents({
         now,
         user: {
@@ -48,7 +62,7 @@ export async function runSubscriptionNotifications(
           planId: sub.planId,
           status: sub.status,
           paymentMethod: sub.paymentMethod,
-          renewalMode: sub.renewalMode,
+          renewalMode: accepted ? sub.renewalMode : "manual",
           cancelAtPeriodEnd: sub.cancelAtPeriodEnd,
           currentPeriodStart: sub.currentPeriodStart,
           currentPeriodEnd: sub.currentPeriodEnd,
@@ -69,6 +83,9 @@ export async function runSubscriptionNotifications(
           dedupeKey: intent.dedupeKey,
           currentPeriodEnd: sub.currentPeriodEnd,
           gracePeriodEndsAt: sub.gracePeriodEndsAt,
+          renewalTerms: accepted
+            ? { amountSats: currentOffer, cadence: sub.billingCadence }
+            : undefined,
         });
         if (r.skipped) {
           result.skipped++;
